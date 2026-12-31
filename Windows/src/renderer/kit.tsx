@@ -178,7 +178,7 @@ export function TransitionBox({ label, value, set, usual }: { label: string; val
 }
 
 /** Media from the library's list, by folder. */
-export function MediaPicker({ show, value, set, none = 'None', kinds = ['image', 'video'] }: { show: M.ShowConfig; value?: M.MediaRef; set: (m: M.MediaRef | undefined) => void; none?: string; kinds?: M.MediaKind[] }) {
+export function MediaPicker({ show, value, set, none = 'None', kinds = ['image', 'video', 'camera', 'ndi'] }: { show: M.ShowConfig; value?: M.MediaRef; set: (m: M.MediaRef | undefined) => void; none?: string; kinds?: M.MediaKind[] }) {
   const all = show.media.filter(m => kinds.includes(m.kind)), hit = all.find(m => M.showsSame(m, value)), folders = [...new Set(all.map(m => m.folder ?? ''))].sort();
   return <select aria-label="Media" value={hit?.id ?? (value ? 'own' : '')} onChange={e => { if (e.target.value === 'own') return; const m = all.find(x => x.id === e.target.value); set(m && { ...m, id: M.uuid() }); }}>
     <option value="">{none}</option>{value && !hit && <option value="own">{M.mediaName(value)}</option>}

@@ -50,15 +50,15 @@ export function Looks({ s }: { s: AppState }) {
   return <section><h3>Look</h3><div className="chips">{s.show.looks.map(l => <button key={l.id} aria-pressed={l.id === s.show.lookID} onClick={() => perform({ setLook: { _0: l.id } })}>{l.name}</button>)}</div></section>;
 }
 
-const TABS = ['Media', 'Macros', 'Timers', 'Messages', 'Overlays'] as const;
+const TABS = ['Media', 'Music', 'Macros', 'Timers', 'Messages', 'Overlays'] as const;
 type PopMenu = (e: React.MouseEvent, items: MenuItem[]) => void;
-export function Tools({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: string) => void }) {
+export function Tools({ s, menu, toast, inputs }: { s: AppState; menu: PopMenu; toast: (t: string) => void; inputs: () => void }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Media');
   return <section className="tools"><Tabs value={tab} set={setTab} options={TABS} />
-    <div className="tab-body">{tab === 'Media' ? <MediaBin s={s} menu={menu} toast={toast} /> : tab === 'Macros' ? <Macros s={s} menu={menu} /> : tab === 'Timers' ? <Timers s={s} menu={menu} /> : tab === 'Messages' ? <Messages s={s} /> : <Overlays s={s} menu={menu} />}</div></section>;
+    <div className="tab-body">{tab === 'Media' ? <MediaBin s={s} menu={menu} toast={toast} inputs={inputs} /> : tab === 'Music' ? <MusicLists s={s} menu={menu} toast={toast} /> : tab === 'Macros' ? <Macros s={s} menu={menu} /> : tab === 'Timers' ? <Timers s={s} menu={menu} /> : tab === 'Messages' ? <Messages s={s} /> : <Overlays s={s} menu={menu} />}</div></section>;
 }
 
-function MediaBin({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: string) => void }) {
+function MediaBin({ s, menu, toast, inputs }: { s: AppState; menu: PopMenu; toast: (t: string) => void; inputs: () => void }) {
   const items = s.show.media, set = (media: M.MediaRef[]) => editShow({ media }), change = (m: M.MediaRef, x: Partial<M.MediaRef>) => set(items.map(y => (y.id === m.id ? { ...y, ...x } : y)));
   const [folder, setFolder] = useState<string>(), [find, setFind] = useState(''), [ask, setAsk] = useState<{ title: string; start?: string; ok: (v: string) => void }>(), [open, setOpen] = useState<string>();
   const folders = [...new Set([...(s.show.mediaFolders ?? []), ...items.map(m => m.folder).filter((f): f is string => !!f)])].sort((a, b) => a.localeCompare(b)), here = folder !== undefined && folders.includes(folder) ? folder : undefined;
@@ -67,7 +67,7 @@ function MediaBin({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: s
   const rename = (f: string) => setAsk({ title: 'Rename folder', start: f, ok: v => { editShow({ mediaFolders: folders.map(x => (x === f ? v : x)), media: items.map(m => (m.folder === f ? { ...m, folder: v } : m)) }); if (here === f) setFolder(v); } });
   const dropOn = (f?: string) => (e: React.DragEvent) => { const id = e.dataTransfer.getData('text/media'), m = items.find(x => x.id === id); if (m) { e.preventDefault(); e.stopPropagation(); change(m, { folder: f }); } };
   const over = (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/media')) e.preventDefault(); }, inspected = items.find(m => m.id === open);
-  return <><div className="row bar"><button onClick={() => void call('addMedia').then(l => { if (here && l.length) editShow({ media: [...items, ...l.filter(m => !items.some(x => x.path === m.path))].map(m => (l.some(x => x.path === m.path) ? { ...m, folder: here } : m)) }); }, e => toast(message(e)))}>Add…</button><button onClick={() => make()}>New folder</button><input className="grow" type="search" placeholder="Find" aria-label="Find media" value={find} onChange={e => setFind(e.target.value)} /></div>
+  return <><div className="row bar"><button onClick={() => void call('addMedia').then(l => { if (here && l.length) editShow({ media: [...items, ...l.filter(m => !items.some(x => x.path === m.path))].map(m => (l.some(x => x.path === m.path) ? { ...m, folder: here } : m)) }); }, e => toast(message(e)))}>Add…</button><button onClick={inputs} title="Cameras, capture cards and NDI">Camera…</button><button onClick={() => make()}>New folder</button><input className="grow" type="search" placeholder="Find" aria-label="Find media" value={find} onChange={e => setFind(e.target.value)} /></div>
     {here !== undefined && !words.length && <button className="quiet" onDragOver={over} onDrop={dropOn(undefined)} onClick={() => setFolder(undefined)}>‹ All media</button>}{here !== undefined && !words.length && <b> {here}</b>}
     {!items.length && <p className="muted">Drop pictures, video or music here. They're copied into the library, so they're there on every computer that opens it.</p>}
     <div className="media-grid">{here === undefined && !words.length && folders.map(f => { const l = items.filter(m => m.folder === f); return <button key={f} className="media-item folder" onClick={() => setFolder(f)} onDragOver={over} onDrop={dropOn(f)} onContextMenu={e => menu(e, [{ title: 'Rename…', run: () => rename(f) }, { title: 'Remove the folder, keep its media', danger: true, run: () => editShow({ mediaFolders: folders.filter(x => x !== f), media: items.map(m => (m.folder === f ? { ...m, folder: undefined } : m)) }) }])}><span className="media-thumb stack">{l.filter(m => m.kind !== 'audio').slice(0, 4).map(m => <span key={m.id}><Media m={m} live={false} /></span>)}</span><span className="media-name">▸ {f} ({l.length})</span></button>; })}
@@ -78,6 +78,23 @@ function MediaBin({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: s
         <span className="media-thumb">{m.kind === 'audio' ? <span className="note">♪</span> : <Media m={m} live={false} />}</span><span className="media-name">{M.mediaName(m)}</span></button>; })}</div>
     {words.length > 0 && !shown.length && <p className="muted">Nothing found.</p>}
     {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}{inspected && <MediaInspector m={inspected} show={s.show} where="Everywhere it's played from the media list" set={m => set(items.map(y => (y.id === m.id ? m : y)))} onClose={() => setOpen(undefined)} />}</>;
+}
+
+/** Lists of music for before and after the service. */
+function MusicLists({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: string) => void }) {
+  const lists = M.audioLists(s.show), set = (audioPlaylists: M.AudioPlaylist[]) => editShow({ audioPlaylists }), [open, setOpen] = useState<string>(), l = lists.find(x => x.id === open), [ask, setAsk] = useState<{ title: string; start?: string; ok: (v: string) => void }>(), now = s.live.music;
+  const edit = (x: Partial<M.AudioPlaylist>) => set(lists.map(y => (y.id === l!.id ? { ...y, ...x } : y))), track = (m: M.MediaRef): M.MediaRef => ({ ...m, id: M.uuid(), loop: false });
+  const add = () => void call('addMedia').then(r => { const a = r.filter(m => m.kind === 'audio'); if (a.length) edit({ tracks: [...l!.tracks, ...a.map(track)] }); else if (r.length) toast("Those aren't sound files. Pictures and video are under Media."); }, e => toast(message(e)));
+  const library = s.show.media.filter(m => m.kind === 'audio');
+  const move = (from: string, to: string) => { const t = [...l!.tracks], i = t.findIndex(x => x.id === from), k = t.findIndex(x => x.id === to); if (i < 0 || k < 0) return; const [m] = t.splice(i, 1); t.splice(k, 0, m); edit({ tracks: t }); };
+  return <>{l ? <><div className="row bar"><button className="quiet" onClick={() => setOpen(undefined)}>‹ All lists</button><b className="grow">{l.name}</b><button className="primary" disabled={!l.tracks.length} onClick={() => perform({ playAudioPlaylist: { _0: l.id } })}>Play</button></div>
+      <div className="row"><Check label="Shuffle" on={l.shuffle} set={shuffle => edit({ shuffle })} /><Check label="Start again at the end" on={l.loop} set={loop => edit({ loop })} /></div>
+      <div className="tracks">{l.tracks.map(t => { const on = now?.list === l.id && now.order[now.at] === t.id; return <button key={t.id} className={`row-button ${on ? 'live' : ''}`} draggable onDragStart={e => e.dataTransfer.setData('text/track', t.id)} onDragOver={e => { if (e.dataTransfer.types.includes('text/track')) e.preventDefault(); }} onDrop={e => { e.preventDefault(); move(e.dataTransfer.getData('text/track'), t.id); }}
+        title="Plays from here on" onClick={() => perform({ playAudioPlaylist: { _0: l.id, from: t.id } })} onContextMenu={e => menu(e, [{ title: 'Rename…', run: () => setAsk({ title: 'Rename', start: M.mediaName(t), ok: name => edit({ tracks: l.tracks.map(x => (x.id === t.id ? { ...x, name } : x)) }) }) }, { title: 'Take off this list', danger: true, run: () => edit({ tracks: l.tracks.filter(x => x.id !== t.id) }) }])}>{on ? '♪ ' : ''}{M.mediaName(t)}</button>; })}{!l.tracks.length && <p className="muted">Nothing on it yet.</p>}</div>
+      <div className="row"><button onClick={add}>Add files…</button>{library.length > 0 && <button onClick={e => menu(e, library.map(m => ({ title: M.mediaName(m), run: () => edit({ tracks: [...l.tracks, track(m)] }) })))}>Add from Media ▾</button>}</div></>
+    : <>{!lists.length && <p className="muted">A list of music plays one track after another, like before a service.</p>}{lists.map(x => <div key={x.id} className="row track-list" onContextMenu={e => menu(e, [{ title: 'Rename…', run: () => setAsk({ title: 'Rename', start: x.name, ok: name => set(lists.map(y => (y.id === x.id ? { ...y, name } : y))) }) }, { title: 'Delete', danger: true, run: () => set(lists.filter(y => y.id !== x.id)) }])}><button className="row-button grow" onClick={() => setOpen(x.id)}>{now?.list === x.id ? '♪ ' : ''}{x.name} <small className="muted">{x.tracks.length}</small></button><button disabled={!x.tracks.length} onClick={() => perform({ playAudioPlaylist: { _0: x.id } })}>Play</button></div>)}
+      <button onClick={() => { const n: M.AudioPlaylist = { id: M.uuid(), name: nextName('New list', lists.map(x => x.name)), tracks: [], shuffle: false, loop: false, crossfade: 0 }; set([...lists, n]); setOpen(n.id); }}>New list</button></>}
+    {now && <div className="row"><button onClick={() => perform({ nextTrack: {} })}>Next track</button><button onClick={() => perform({ stopAudio: {} })}>Stop music</button></div>}{ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}</>;
 }
 
 function Macros({ s, menu }: { s: AppState; menu: PopMenu }) {
@@ -146,6 +163,8 @@ export function Music({ m, paused, level, device }: { m?: M.MediaRef; paused: bo
     a.loop = m.loop; a.volume = full; now.current = music.el = a; box.current!.append(a);
     a.onended = () => bridge.ended('audio', m.id);
     a.onerror = () => bridge.ended('audio', m.id);
+    const tell = () => { if (now.current === a) void call('musicClock', { at: a.currentTime, long: Number.isFinite(a.duration) ? a.duration : 0, playing: !a.paused }); };
+    for (const e of ['loadedmetadata', 'playing', 'pause', 'seeked']) a.addEventListener(e, tell);
     void a.play().catch(() => {});
     return () => {
       now.current = null; if (music.el === a) music.el = undefined; a.onended = a.onerror = null;

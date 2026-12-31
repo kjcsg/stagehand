@@ -9,7 +9,7 @@ import { copyrightBox, copyrightWords } from '../core/view.ts';
 import { Designer } from './object.tsx';
 import { Pattern } from './patterns.tsx';
 import { Card, Row, Switch } from './card.tsx';
-import { Devices, Network } from './reach.tsx';
+import { Devices, Inputs, Network } from './reach.tsx';
 import { BiblePage } from './bibles.tsx';
 
 const PAGES: { id: string; icon: string; color: string; words: string; gap?: boolean }[] = [
@@ -51,7 +51,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
         <div className="row"><button className="primary" onClick={screens}>Set up outputs…</button><button onClick={looks}>Looks and layers…</button></div><TestPictures s={s} />{s.ndi && <p className="error">{s.ndi}</p>}</>}
       {page === 'Audio' && <Audio s={s} set={set} />}
       {page === 'Network' && <Network s={s} />}
-      {page === 'Inputs' && <Later>Cameras, capture cards and NDI feeds as something you can put on a layer.</Later>}
+      {page === 'Inputs' && <Inputs s={s} say={say} />}
       {page === 'Devices' && <Devices s={s} />}
       {page === 'Bibles' && <BiblePage s={s} say={say} />}
       {page === 'Media' && <MediaPage s={s} set={set} run={run} say={say} />}

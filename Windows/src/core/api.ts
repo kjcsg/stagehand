@@ -63,7 +63,7 @@ export interface AppState {
 /** A change to part of the state; presentations come one at a time. */
 export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** How far an import has come. */ importing?: string; /** Something to tell the operator. */ say?: string };
 
-export type ProPart = 'presentations' | 'services' | 'themes' | 'stage' | 'timers' | 'messages' | 'overlays' | 'macros' | 'colors' | 'media' | 'license';
+export type ProPart = 'presentations' | 'services' | 'themes' | 'stage' | 'timers' | 'messages' | 'overlays' | 'macros' | 'colors' | 'media' | 'music' | 'license';
 /** What a ProPresenter library or export has in it. `whole` is a library folder rather than an export. */
 export interface ProFound { name: string; whole: boolean; parts: [ProPart, number][] }
 export interface ProResult { added: Partial<Record<ProPart, number>>; copied: number; notes: string[] }
@@ -75,6 +75,8 @@ export interface Commands {
   /** Holds, carries on or jumps in the video that is on. */
   playback(x: { paused?: boolean; seek?: number }): void;
   pauseAudio(paused: boolean): void;
+  /** Where the music is, whenever it starts, stops or jumps. */
+  musicClock(x: { at: number; long: number; playing: boolean }): void;
   /** Says how long a video turned out to be. */
   mediaLength(path: string, seconds: number): void;
   /** Asks for a picture and makes it the logo. */
@@ -115,6 +117,8 @@ export interface Commands {
   /** Files dropped on the window. */
   addFiles(paths: string[]): { added: string[]; failed: string[]; media: M.MediaRef[] };
   scripture(bible: string, reference: string, numbers: boolean): M.Presentation;
+  /** NDI sources on the network, by name. */
+  ndiSources(): string[];
   bibles(): BibleInfo[];
   /** Every Bible that can be downloaded free, and those the church's API.Bible key can use. */
   bibleShop(): ShopBible[];

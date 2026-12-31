@@ -179,6 +179,12 @@ export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: Stag
       </>, [digits(text)]);
     }
     case 'videoCountdown': {
+      if (i.of === 'music') {
+        const a = s.music;
+        if (!a?.long) return null;
+        const text = formatTime(Math.ceil(Math.max(0, a.long - a.at - (a.since ? (now - a.since) / 1000 : 0))));
+        return fit((i.prefix ?? '') + text, [digits(text)]);
+      }
       const m = s.media, c = m && courseOf(m.ref, m.ref.duration ?? 0);
       if (!m || !c || !Number.isFinite(c.long)) return null;
       const w = where(m.ref, ((m.pausedAt ?? now) - m.startedAt) / 1000, m.ref.duration!), left = w.done ? 0 : (c.to - w.at) / c.speed, text = formatTime(Math.ceil(left));

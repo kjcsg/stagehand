@@ -13,7 +13,7 @@ export interface StageView {
   layout: M.StageLayout; current?: M.PlaySlide; next?: M.PlaySlide; currentTheme?: M.Theme; nextTheme?: M.Theme;
   itemName: string; key?: string; chartKey?: string; message?: string;
   /** The video that is on, for its countdown; and what other outputs show, for a layout that watches them. */
-  media?: ViewMedia; screens?: Record<string, ScreenView>;
+  media?: ViewMedia; music?: LiveState['musicClock']; screens?: Record<string, ScreenView>;
 }
 export interface ViewMedia { ref: M.MediaRef; startedAt: number; pausedAt?: number; /** Different each time it's started. */ play: string }
 /** What one layer has on one screen; the layers are drawn in order, the first at the bottom. */
@@ -151,6 +151,7 @@ export function stageView(lib: Lib, live: LiveState, layout: M.StageLayout, insi
     layout, current: ps, next, currentTheme: p && themeFor(show, p, ps?.slide), nextTheme: np && themeFor(show, np, next?.slide),
     itemName: p?.name ?? '', key: p && (p.playKey ?? chartKey(p)), chartKey: p && chartKey(p), message: live.stageMessage,
     ...(live.media?.kind === 'video' ? { media: { ref: live.media, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: String(live.mediaPlay) } } : {}),
+    ...(live.audio && live.musicClock ? { music: live.musicClock } : {}),
     ...(shown.length ? { screens: Object.fromEntries(shown.flatMap(id => { const v = screenView(lib, live, id, false, true); return v ? [[id, v]] : []; })) } : {}),
   };
 }

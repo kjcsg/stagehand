@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 type Koffi = typeof import('koffi');
-interface Lib { koffi: Koffi; create: any; destroy: any; send: any; frame: any }
+interface Lib { koffi: Koffi; create: any; destroy: any; send: any; sendAudio?: any; frame: any; audio: any; receive?: { find: any; sources: any; source: any; make: any; stop: any; capture: any; freeVideo: any; freeAudio: any } }
 
 const fourCC = (s: string) => s.charCodeAt(0) | (s.charCodeAt(1) << 8) | (s.charCodeAt(2) << 16) | (s.charCodeAt(3) << 24);
 const SYNTHESIZE = 0x7fffffffffffffffn;
@@ -28,16 +28,31 @@ function load(): Lib | undefined {
       xres: 'int', yres: 'int', FourCC: 'int', frame_rate_N: 'int', frame_rate_D: 'int', picture_aspect_ratio: 'float', frame_format_type: 'int', timecode: 'int64',
       p_data: 'uint8_t *', line_stride_in_bytes: 'int', p_metadata: 'const char *', timestamp: 'int64',
     });
+    const audio = koffi.struct('NDIlib_audio_frame_v2_t', { sample_rate: 'int', no_channels: 'int', no_samples: 'int', timecode: 'int64', p_data: 'float *', channel_stride_in_bytes: 'int', p_metadata: 'const char *', timestamp: 'int64' });
     if (!l.func('bool NDIlib_initialize()')()) throw new Error("this computer's processor isn't supported");
     lib = {
-      koffi, frame, create: l.func('NDIlib_send_create', 'void *', [koffi.pointer(create)]), destroy: l.func('NDIlib_send_destroy', 'void', ['void *']),
+      koffi, frame, audio, create: l.func('NDIlib_send_create', 'void *', [koffi.pointer(create)]), destroy: l.func('NDIlib_send_destroy', 'void', ['void *']),
       send: l.func('NDIlib_send_send_video_v2', 'void', ['void *', koffi.pointer(frame)]),
     };
+    // An odd runtime without these can still send.
+    try {
+      const source = koffi.struct('NDIlib_source_t', { p_ndi_name: 'const char *', p_url_address: 'const char *' });
+      const finder = koffi.struct('NDIlib_find_create_t', { show_local_sources: 'bool', p_groups: 'const char *', p_extra_ips: 'const char *' });
+      const recv = koffi.struct('NDIlib_recv_create_v3_t', { source_to_connect_to: source, color_format: 'int', bandwidth: 'int', allow_video_fields: 'bool', p_ndi_recv_name: 'const char *' });
+      const find = l.func('NDIlib_find_create_v2', 'void *', [koffi.pointer(finder)]), make = l.func('NDIlib_recv_create_v3', 'void *', [koffi.pointer(recv)]);
+      lib.sendAudio = l.func('NDIlib_send_send_audio_v2', 'void', ['void *', koffi.pointer(audio)]);
+      lib.receive = {
+        find, make, source, sources: l.func('NDIlib_find_get_current_sources', 'void *', ['void *', koffi.out(koffi.pointer('uint32_t'))]), stop: l.func('NDIlib_recv_destroy', 'void', ['void *']),
+        capture: l.func('NDIlib_recv_capture_v2', 'int', ['void *', koffi.out(koffi.pointer(frame)), koffi.out(koffi.pointer(audio)), 'void *', 'uint32_t']),
+        freeVideo: l.func('NDIlib_recv_free_video_v2', 'void', ['void *', koffi.pointer(frame)]), freeAudio: l.func('NDIlib_recv_free_audio_v2', 'void', ['void *', koffi.pointer(audio)]),
+      };
+    } catch { /* sends only */ }
     why = '';
   } catch (e) { why = `NDI couldn't start: ${(e as Error).message}`; }
   return lib;
 }
 
+export const ndiLib = () => load();
 /** Empty when NDI works, else what is wrong. */
 export function ndiProblem() { load(); return why; }
 
@@ -76,6 +91,11 @@ export class NdiSender {
       xres: p.w, yres: p.h, FourCC: fourCC(this.alpha ? 'BGRA' : 'BGRX'), frame_rate_N: whole ? this.fps * 1000 : Math.round(this.fps) * 1000, frame_rate_D: whole ? 1000 : 1001,
       picture_aspect_ratio: p.w / p.h, frame_format_type: 1, timecode: SYNTHESIZE, p_data: p.data, line_stride_in_bytes: p.w * 4, p_metadata: null, timestamp: 0n,
     }, () => { this.busy = false; if (this.closed) this.lib.destroy(this.at); });
+  }
+  /** Sound, each channel's samples after the last's. */
+  sound(rate: number, channels: number, samples: Float32Array) {
+    if (this.closed || !this.lib.sendAudio) return;
+    this.lib.sendAudio(this.at, { sample_rate: rate, no_channels: channels, no_samples: samples.length / channels, timecode: SYNTHESIZE, p_data: samples, channel_stride_in_bytes: (samples.length / channels) * 4, p_metadata: null, timestamp: 0n });
   }
   close() { if (this.closed) return; this.closed = true; clearInterval(this.timer); if (!this.busy) this.lib.destroy(this.at); }
 }

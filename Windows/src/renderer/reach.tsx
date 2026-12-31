@@ -6,8 +6,10 @@ import { mappingsOf, triggerName, type Mapping, type Trigger } from '../core/com
 import { call } from './bridge.ts';
 import { ActionFields, actionMenu, describe } from './actions.tsx';
 import { Card, Row, Secret, Switch } from './card.tsx';
-import { editShow, Field, MenuButton, message, Num } from './kit.tsx';
+import { cameras } from './feeds.tsx';
+import { Check, editShow, Field, MenuButton, message, Name, Num } from './kit.tsx';
 import { useMidiPorts } from './midi.ts';
+import { Media } from './slide.tsx';
 
 type P = { s: AppState };
 const PORTS = { http: 57133, tcp: 57130, udp: 57131, osc: 57132, ross: 7788 };
@@ -49,6 +51,17 @@ export function Devices({ s }: P) {
     <Card title="Obsidian Onyx"><p className="muted">Slides and macros can start and release cuelists. In Onyx Manager, turn on Telnet in the settings and note its port.</p>
       <Row title="Lighting computer" note="Its address on the network, like 192.168.1.50"><input aria-label="Onyx address" placeholder="192.168.1.50" defaultValue={onyx.host} key={onyx.host} onBlur={e => set({ onyx: { ...onyx, host: e.target.value.trim() } })} /><Num label="Onyx port" value={onyx.port} min={1} max={65535} set={port => set({ onyx: { ...onyx, port } })} /></Row>
       <Row title="Test the connection" note={lists ? `${lists.length} cuelists` : 'Asks Onyx for its cuelists.'}><button disabled={!onyx.host || busy} onClick={look}>{busy ? 'Asking…' : 'Ask Onyx'}</button></Row>{error && <p className="error">{error}</p>}{!!lists?.length && <div className="files">{lists.map(l => <div key={l.n}>{l.n}  {l.name}</div>)}</div>}</Card></>;
+}
+
+/** Cameras, capture cards and NDI sources, each shown as it is now, to put in the media list. */
+export function Inputs({ s, say }: P & { say: (t: string) => void }) {
+  const [cams, setCams] = useState<{ id: string; name: string }[]>(), [ndi, setNdi] = useState<string[]>(), [error, setError] = useState(''), [busy, setBusy] = useState(false), media = s.show.media, have = (path: string) => media.find(m => m.path === path);
+  useEffect(() => { const f = () => void cameras().then(setCams, e => setError(message(e))); f(); navigator.mediaDevices.addEventListener('devicechange', f); return () => navigator.mediaDevices.removeEventListener('devicechange', f); }, []);
+  const look = () => { setBusy(true); setError(''); void call('ndiSources').then(setNdi, e => setError(message(e))).finally(() => setBusy(false)); };
+  const item = (path: string, kind: 'camera' | 'ndi', name: string) => { const m: M.MediaRef = have(path) ?? { id: path, path, kind, name, device: name, loop: true, muted: true }, set = (x: Partial<M.MediaRef>) => editShow({ media: media.map(y => (y.path === path ? { ...y, ...x } : y)) });
+    return <div key={path} className="input-row"><div className="thumb still"><Media m={m} live /></div><div className="grow">{have(path) ? <><Name label="Name" value={M.mediaName(m)} set={n => set({ name: n })} /><Check label="Use its sound" on={!m.muted} set={on => set({ muted: !on })} /><small className="muted">In Media. Click it there to put it live, or drag it onto a slide.</small></> : <><div>{name}</div><button onClick={() => { editShow({ media: [...media, { ...m, id: M.uuid() }] }); say(`${name} is in Media now.`); }}>Add to Media</button></>}</div></div>; };
+  return <>{error && <p className="error" role="alert">{error}</p>}<Card title="Cameras and capture cards">{cams?.map(c => item('camera:' + c.id, 'camera', c.name))}{cams && !cams.length && <p className="muted">None is connected.</p>}</Card>
+    <Card title="NDI"><Row title="NDI sources on the network" note="Cameras, ProPresenter, OBS and others that send NDI."><button disabled={busy} onClick={look}>{busy ? 'Looking…' : ndi ? 'Look again' : 'Look'}</button></Row>{[...new Set([...(ndi ?? []), ...media.filter(m => m.kind === 'ndi').map(m => m.path.slice(4))])].map(n => item('ndi:' + n, 'ndi', n))}{ndi && !ndi.length && <p className="muted">None found. They have to be on the same network as this computer.</p>}</Card></>;
 }
 
 /** What a key, pedal, note or message from outside does. */

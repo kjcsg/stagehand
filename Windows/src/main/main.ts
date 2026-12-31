@@ -18,6 +18,7 @@ import { checkUpdates, releasePage } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
 import { ndiProblem } from './ndi.ts';
 import { Bibles } from './bibles.ts';
+import { Feeds } from './feeds.ts';
 import { Reach } from './reach.ts';
 import { secretsSet, setSecret, type SecretName } from './secrets.ts';
 
@@ -32,6 +33,7 @@ else void app.whenReady().then(start);
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
+const feeds = new Feeds();
 let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, quitting = false, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
@@ -343,7 +345,7 @@ function handleCommands() {
     editShow: patch => store.editShow(patch),
     undo: () => store.undo(), redo: () => store.redo(),
     playback: x => live.playback(x),
-    mediaLength: (p, n) => live.mediaLength(p, n), pauseAudio: audioPaused => live.pauseAudio(audioPaused),
+    mediaLength: (p, n) => live.mediaLength(p, n), musicClock: x => live.musicClock(x), pauseAudio: audioPaused => live.pauseAudio(audioPaused),
     setSurfaces: s => {
       const ids = (l: Surface[]) => l.flatMap(o => o.regions.map(r => r.screenID)), now = new Set(ids(s)), gone = ids(settings.surfaces).filter(id => !now.has(id));
       settings.surfaces = s; saveSettings();
@@ -414,6 +416,7 @@ function handleCommands() {
       if (m) store.editShow({ logo: m, ...(store.show.media.some(x => x.path === m.path) ? {} : { media: [...store.show.media, m] }) });
     },
     scripture: (id, ref, numbers) => bibles.scripture(id, ref, numbers),
+    ndiSources: () => feeds.sources(),
     bibles: () => bibles.list(), bibleShop: () => bibles.shop(), bibleOnline: () => bibles.online(), bibleDownload: b => bibles.download(b), bibleRemove: id => bibles.remove(id),
     setKey: (k, v) => { setSecret(k as SecretName, v); reach.server.apply(); push({}); },
     learn: on => { reach.learning = on; reach.heard = undefined; push({}); },
@@ -427,6 +430,7 @@ function handleCommands() {
   });
   ipcMain.on('ready', e => outputs.ready(e.sender));
   ipcMain.on('ended', (e, kind: string, id: string) => { if (mine(e.sender) || outputs.has(e.sender)) { if (kind === 'audio') live.audioEnded(id); else live.mediaEnded(id); } });
+  ipcMain.on('feeds', e => { if (mine(e.sender) || outputs.has(e.sender)) feeds.attach(e.sender); });
   ipcMain.on('midi', (e, name: string, bytes: number[]) => { if (mine(e.sender) && Array.isArray(bytes)) reach.midi(String(name), bytes.map(Number)); });
   ipcMain.on('key', (e, k: string) => { if (outputs.has(e.sender) && (k === 'next' || k === 'previous')) live.perform({ [k]: {} }); });
 }

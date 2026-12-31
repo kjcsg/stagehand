@@ -6,7 +6,7 @@ export function mediaIn(data: unknown, out: MediaRef[] = []): MediaRef[] {
   if (Array.isArray(data)) for (const x of data) mediaIn(x, out);
   else if (data && typeof data === 'object') {
     const o = data as Record<string, unknown>;
-    if (typeof o.path === 'string' && typeof o.kind === 'string' && o.path && o.kind !== 'color') out.push(o as unknown as MediaRef);
+    if (typeof o.path === 'string' && typeof o.kind === 'string' && o.path && !['color', 'camera', 'ndi', 'window'].includes(o.kind)) out.push(o as unknown as MediaRef);
     for (const v of Object.values(o)) mediaIn(v, out);
   }
   return out;

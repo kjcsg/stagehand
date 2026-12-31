@@ -63,7 +63,7 @@ function Inspector({ m: given, show, set: save, onClose, where, deck }: Paramete
   const store = () => { clearTimeout(waiting.current); waiting.current = undefined; keep.current(now.current); };
   const set = (x: Partial<M.MediaRef>) => { now.current = { ...now.current, ...x }; setM(now.current); waiting.current ??= setTimeout(store, 100); }, adjust = (x: Partial<M.MediaAdjust>) => set({ adjust: { ...now.current.adjust, ...x } });
   useEffect(() => () => { if (waiting.current) store(); }, []);
-  const a = m.adjust ?? {}, video = m.kind === 'video', plays = !!deck, long = m.duration ?? 0, from = a.inPoint ?? 0, to = a.outPoint ?? long, here = () => frameAt(deck!.time, fps) / fps;
+  const a = m.adjust ?? {}, video = m.kind === 'video', input = m.kind === 'camera' || m.kind === 'ndi', plays = !!deck, long = m.duration ?? 0, from = a.inPoint ?? 0, to = a.outPoint ?? long, here = () => frameAt(deck!.time, fps) / fps;
   const tabs = TABS.filter(t => (t !== 'Effects' || m.kind !== 'audio') && (t !== 'Markers' || video));
   useEffect(() => { void call('state').then(s => setPrefs(s.prefs)); if (video) void call('frameRate', m.path).then(n => { if (n) { setFps(n); setKnown(true); } }); }, []);
   useLayoutEffect(() => deck?.set(m), [m]);
@@ -90,14 +90,14 @@ function Inspector({ m: given, show, set: save, onClose, where, deck }: Paramete
     {cropping && <>{trim('Left', 'l')}{trim('Right', 'r')}{trim('Top', 't')}{trim('Bottom', 'b')}</>}</>;
   return <Dialog title={M.mediaName(m)} size="wide" onClose={onClose} footer={<><span className="grow muted">{where}</span><button className="primary" onClick={onClose}>Done</button></>}>
     <div className="split inspector"><div>
-      <div className="thumb still">{bad ? <div className="fill missing">Missing: {M.mediaName(m)}</div> : video ? <Preview deck={deck!} m={m} /> : m.kind === 'audio' ? <span className="note">♪</span> : <Media m={m} live={false} />}</div>
+      <div className="thumb still">{bad ? <div className="fill missing">Missing: {M.mediaName(m)}</div> : video ? <Preview deck={deck!} m={m} /> : m.kind === 'audio' ? <span className="note">♪</span> : <Media m={m} live={m.kind === 'camera' || m.kind === 'ndi'} />}</div>
       {plays && <Transport deck={deck} m={m} fps={fps} long={long} adjust={adjust} />}
     </div><div>
       <Tabs value={tab} set={setTab} options={tabs} />
       {tab === 'Info' && <>
         <Field label="Name"><input value={m.name ?? ''} placeholder={M.mediaName({ ...m, name: undefined })} onChange={e => set({ name: e.target.value || undefined })} /></Field>
-        <dl><dt>File</dt><dd>{m.path}</dd><dt>Type</dt><dd>{(/\.([^.]+)$/.exec(m.path)?.[1] ?? m.kind).toUpperCase()}</dd>{size && <><dt>Size</dt><dd>{size}</dd></>}{long > 0 && <><dt>Length</dt><dd>{timecode(long, fps)}</dd></>}{video && <><dt>Frame rate</dt><dd>{known ? `${Math.round(fps * 100) / 100} a second` : 'Not in the file, so times count 30 a second'}</dd></>}</dl>
-        <div className="row"><button onClick={() => void call('showFile', m.path)}>Show the file</button>{video && <button onClick={() => set({ thumbAt: deck!.time })}>Use this moment as its picture</button>}</div></>}
+        <dl>{input ? <><dt>Input</dt><dd>{m.device ?? m.path}</dd></> : <><dt>File</dt><dd>{m.path}</dd></>}<dt>Type</dt><dd>{(input ? m.kind : /\.([^.]+)$/.exec(m.path)?.[1] ?? m.kind).toUpperCase()}</dd>{size && <><dt>Size</dt><dd>{size}</dd></>}{long > 0 && <><dt>Length</dt><dd>{timecode(long, fps)}</dd></>}{video && <><dt>Frame rate</dt><dd>{known ? `${Math.round(fps * 100) / 100} a second` : 'Not in the file, so times count 30 a second'}</dd></>}</dl>
+        <div className="row">{!input && <button onClick={() => void call('showFile', m.path)}>Show the file</button>}{video && <button onClick={() => set({ thumbAt: deck!.time })}>Use this moment as its picture</button>}</div></>}
       {tab === 'Playback' && <>{m.kind !== 'audio' && picture}
         {video && <><hr /><div className="row"><Field label="Playback"><Pick label="Playback" value={kind} set={v => play(v, after)} options={[{ id: 'stop', title: 'Play once' }, { id: 'loop', title: 'Loop' }, { id: 'count', title: 'Loop by count' }, { id: 'time', title: 'Loop by time' }]} /></Field>
             {kind === 'count' && <Field label="Times"><Num label="Times" value={a.playCount ?? 2} min={1} max={999} set={v => adjust({ playCount: Math.round(v) })} /></Field>}{kind === 'time' && <Field label="For"><Time label="Loop for" fps={fps} value={a.playTime ?? 60} set={v => adjust({ playTime: Math.max(1 / fps, v) })} /></Field>}
@@ -108,7 +108,7 @@ function Inspector({ m: given, show, set: save, onClose, where, deck }: Paramete
             <span>Duration</span><Time label="Duration" fps={fps} value={Math.max(0, to - from)} max={Math.max(0, long - from)} set={v => ends(from + v)} /><span /><span>Delay</span><Time label="Delay" fps={fps} value={a.delay ?? 0} max={3600} set={v => adjust({ delay: v || undefined })} /><span /></div>
           <div className="row rate">{slide('Speed', 'speed', 1, 0.25, 4, '%', 0.01, [0.1, 8])}</div></>}
         {m.kind === 'audio' && <Check label="Loop" on={m.loop} set={loop => set({ loop, adjust: { ...now.current.adjust, playback: undefined, end: loop ? 'loop' : 'hold' } })} />}
-        {plays && <>{slide('Volume', 'volume', 1, 0, 1, '%')}<Check label="Mute" on={m.muted} set={muted => set({ muted })} /></>}</>}
+        {(plays || input) && <>{slide('Volume', 'volume', 1, 0, 1, '%')}<Check label="Mute" on={m.muted} set={muted => set({ muted })} /></>}</>}
       {tab === 'Effects' && <>
         {M.moving(m) && <p className="muted">This video has markers with effects of their own, which are used in place of these.</p>}{effects(a, adjust)}
         <Field label="Tint"><ColorBox label="Tint" value={a.tint ?? M.rgba(1, 1, 1, 0)} set={tint => adjust({ tint })} /></Field>

@@ -16,6 +16,8 @@ export interface LiveState {
   audio?: M.MediaRef; audioPaused: boolean;
   /** The list the music is coming from: the order it plays in, and how far along it is. */
   music?: { list: string; order: string[]; at: number };
+  /** Where the music is: `since` is when it was at `at`, while it plays. */
+  musicClock?: { at: number; long: number; since?: number };
   props: string[]; message?: { id: string; text: string }; stageMessage?: string; logo: boolean;
   lastMacroID?: string; momentID?: string; stageLayouts: Record<string, string>; timers: Record<string, TimerRun>;
   slideTransition: M.Transition; mediaTransition: M.Transition; announceTransition: M.Transition;
@@ -155,7 +157,11 @@ export class Live {
       case 'resumeMedia': this.playback({ paused: false }); return this.set({ audioPaused: false });
       case 'playAudioPlaylist': {
         const l = M.audioLists(show).find(x => x.id === v._0);
-        if (l?.tracks.length) this.track(l, this.order(l), 0);
+        if (!l?.tracks.length) return;
+        // From one picked track, the rest follow it.
+        const order = this.order(l), at = v.from ? order.indexOf(v.from) : 0;
+        if (l.shuffle && at > 0) order.splice(0, 0, ...order.splice(at, 1));
+        this.track(l, order, l.shuffle ? 0 : Math.max(0, at));
         return;
       }
       case 'nextTrack': return this.nextTrack(true);
@@ -354,6 +360,7 @@ export class Live {
     return again === 'keep' || m.kind !== 'video' || !m.duration || !where(m, ((pausedAt ?? this.now()) - startedAt) / 1000, m.duration).done;
   }
 
+  musicClock(x: { at: number; long: number; playing: boolean }) { if (this.state.audio) this.set({ musicClock: { at: x.at, long: x.long, ...(x.playing ? { since: this.now() } : {}) } }); }
   pauseAudio(audioPaused: boolean) { this.set({ audioPaused }); }
 
   /** Holds, carries on or jumps to a time in the video that is on, without starting it over. */

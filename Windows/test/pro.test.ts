@@ -33,6 +33,7 @@ const theme = pb([[3, [[1, canvas([[[1, [uid(1), box(100, 540, 1720, 400), [5, {
 const list = pb([[3, [[2, 'PLAYLIST'], [12, [[1, [[2, 'SERVICES'], [12, [[1, [uid(1), [2, 'Sunday'], [13, [
   [1, [uid(2), [2, 'Worship'], [3, [[1, color(0, 0, 1)]]]]],
   [1, [uid(3), [2, 'Test Song'], [4, [[1, [[4, [[2, 'Libraries/Songs/Test Song.pro']]]]], [2, [[1, id(6)]]]]]]],
+  [1, [uid(5), [2, 'Filled'], [8, [[1, [[1, id(6)], [2, 'Test Song'], [4, [[1, [[4, [[2, 'Libraries/Songs/Test Song.pro']]]]]]]]]]]]],
   [1, [uid(4), [2, 'Gone'], [4, [[1, [[4, [[2, 'Libraries/Songs/Gone.pro']]]]]]]]],
 ]]]]]]]]]]]]]);
 const shape: F[] = [[1, [uid(2), box(0, 0, 1920, 200), [5, { d: 1 }], [9, [[1, color(0, 1, 0)], [4, 1]]]]]];
@@ -44,6 +45,10 @@ const files: Record<string, Buffer> = {
   'Configuration/Stage': pb([[2, [uid(1), [2, 'Band'], [3, canvas([[[1, [uid(1), box(0, 0, 960, 540), [5, { d: 1 }], words('x')]], [6, [[10, [[1, 1]]]]]], [[1, [uid(2), box(960, 0, 960, 540), [5, { d: 1 }], words('x')]], [6, [[3, [[1, [[1, id(1)], [2, 'Sermon']]]]]]]], [[1, [uid(3), box(0, 540, 960, 540), [5, { d: 1 }], words('x')]], [6, [[5, []]]]]])]]]]),
   'Configuration/Macros': pb([[2, [uid(7), [2, 'Start'], [3, color(1, 1, 0)], [4, [[9, 3], [25, [[4, [[1, [[1, id(1)]]]]]]]]], [4, [[9, 5], [26, [[2, 5]]]]], [4, [[9, 18], [2, 'Look'], [37, [[1, [[2, 'nowhere']]]]]]]]]]),
 };
+files['Playlists/Audio'] = pb([[3, [[12, [[1, [uid(2), [2, 'Walk in'], [13, [[1, [uid(3), [2, 'One'], [5, [[10, [[9, 2], [20, [picture('one.mp3')]]]]]]]]]]]]]]]]]);
+files['Media/Assets/one.mp3'] = Buffer.from('a tune');
+// Everything but music and media, in ProPresenter's own numbers for its layers.
+files['Configuration/ClearGroups'] = pb([[2, [uid(4), [2, 'All But Audio'], ...[7, 4, 5, 3].map((n): F => [3, [[2, n]]])]]]);
 const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pro-'));
 function folder() { const d = temp(); for (const [n, b] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, n)), { recursive: true }); fs.writeFileSync(path.join(d, n), b); } return d; }
 /** A zip with one file packed and the rest stored. */
@@ -63,20 +68,23 @@ const empty = () => { const s = new Store(temp()); s.editShow({ ...starterShow()
 
 test('a ProPresenter library comes over whole, and only once', async () => {
   const src = await openFolder(folder()), s = empty(), parts = (await look(src)).parts;
-  assert.deepEqual(Object.fromEntries(parts), { presentations: 1, services: 1, themes: 1, stage: 1, timers: 1, macros: 1 });
+  assert.deepEqual(Object.fromEntries(parts), { presentations: 1, services: 1, themes: 1, stage: 1, timers: 1, macros: 1, music: 1 });
   const r = await bring(src, parts.map(([p]) => p), true, s, () => {}), p = s.presentations.find(x => x.id === id(1))!, show = s.show;
   assert.equal(p.name, 'Test Song'); assert.equal(p.folder, 'Songs');
   // The shape behind the words comes first, and the slide keeps its macro.
   assert.deepEqual(p.groups[0].slides[0].elements.map(e => e.kind), ['shape', 'text']);
   assert.deepEqual(p.groups[0].slides[0].actions, [{ macro: { _0: id(7) } }]);
-  assert.deepEqual(show.playlists.map(l => [l.name, l.folder, l.items.map(i => Object.keys(i.kind)[0]), l.items[1].arrangementID]), [['Sunday', 'SERVICES', ['header', 'presentation', 'placeholder'], id(6)]]);
+  assert.deepEqual(show.playlists.map(l => [l.name, l.folder, l.items.map(i => Object.keys(i.kind)[0]), l.items[1].arrangementID]), [['Sunday', 'SERVICES', ['header', 'presentation', 'presentation', 'placeholder'], id(6)]]);
   const t = show.themes[0];
   assert.deepEqual([t.name, t.folder, t.textBox, t.text.font, t.text.uppercase, t.elements!.length], ['Lower', 'Church', { x: 100, y: 540, w: 1720, h: 400 }, 'Georgia', true, 1]);
   assert.equal(path.normalize(t.media!.path), path.join(s.mediaDir, 'back.png')); assert.equal(fs.readFileSync(t.media!.path, 'utf8'), 'a picture');
-  assert.deepEqual(show.stageLayouts[0].items.map(i => i.kind).sort(), ['nextText', 'timer']);
+  assert.deepEqual(show.stageLayouts[0].items.map(i => i.kind).sort(), ['currentText', 'nextText', 'timer']);
+  assert.deepEqual(show.stageLayouts[0].items.map(i => i.showChords && i.kind).filter(k => k === 'currentText' || k === 'nextText'), ['currentText']);
+  assert.deepEqual((show.audioPlaylists as { name: string; tracks: { name: string }[] }[]).map(l => [l.name, l.tracks.map(t => t.name)]), [['Walk in', ['One']]]);
+  assert.deepEqual(show.macros.find(m => m.name === 'All But Audio')!.actions.map(a => a.clear._0), ['messages', 'props', 'slide']);
   assert.deepEqual(show.timers.map(x => [x.name, x.kind, x.duration, x.allowsOverrun]), [['Sermon', 'countdown', 1800, true]]);
   assert.deepEqual(show.macros[0].actions, [{ startTimer: { _0: id(1) } }, { clear: { _0: 'slide' } }, { setLook: { _0: show.looks.find(l => l.name === 'nowhere')!.id } }]);
-  assert.equal(r.copied, 1); assert.ok(r.notes.some(n => n.includes('Gone'))); assert.ok(r.notes.some(n => n.includes('nowhere'))); assert.ok(show.looks.some(l => l.name === 'nowhere')); assert.ok(r.notes.some(n => n.includes('chord charts')));
+  assert.equal(r.copied, 2); assert.ok(r.notes.some(n => n.includes('Gone'))); assert.ok(r.notes.some(n => n.includes('nowhere'))); assert.ok(show.looks.some(l => l.name === 'nowhere'));
   s.update({ ...p, name: 'Renamed' });
   const again = await bring(src, parts.map(([x]) => x), true, s, () => {});
   assert.deepEqual(again.added, {}); assert.equal(s.presentations.find(x => x.id === id(1))!.name, 'Renamed');

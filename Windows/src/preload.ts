@@ -5,12 +5,15 @@ const on = (channel: string) => (f: (v: any) => void) => {
   ipcRenderer.on(channel, g);
   return () => { ipcRenderer.off(channel, g); };
 };
+// Pictures from NDI come straight from the main process to the page, without being copied on the way.
+ipcRenderer.on('feeds', e => window.postMessage('feeds', '*', e.ports));
 contextBridge.exposeInMainWorld('screens', {
   call: (name: string, ...args: unknown[]) => ipcRenderer.invoke('command', name, args),
   onPatch: on('patch'), onView: on('view'), onMidi: on('midi'),
   ready: () => ipcRenderer.send('ready'),
   ended: (kind: 'media' | 'audio', id: string) => ipcRenderer.send('ended', kind, id),
   key: (name: 'next' | 'previous') => ipcRenderer.send('key', name),
+  openFeeds: () => ipcRenderer.send('feeds'),
   midi: (name: string, bytes: number[]) => ipcRenderer.send('midi', name, bytes),
   pathFor: (f: File) => webUtils.getPathForFile(f),
 });

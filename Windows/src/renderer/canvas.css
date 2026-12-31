@@ -10,3 +10,4 @@ html, body, #root { margin: 0; height: 100%; }
 body.output { background: #000; overflow: hidden; user-select: none; }
 body.output.display { cursor: none; }
 body.output.ndi { background: transparent; }
+.input { display: grid; place-content: center; justify-items: center; gap: 4px; background: #16242b; color: #9fc4d4; font-size: 12px; text-align: center; } .input span { font-size: 20px; }

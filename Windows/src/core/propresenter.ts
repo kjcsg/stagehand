@@ -28,7 +28,9 @@ export function things(base: PB | undefined, find: FindMedia): { things: Thing[]
     const g = e.message(1);
     if (!g) return [];
     const at = g.message(3)?.message(1), dim = g.message(3)?.message(2), t = g.message(13), a = t?.message(3), font = a?.message(1), rtf = t?.bytes(5), r = rtf ? readRTF(rtf) : undefined, l = r?.look, fontName = font?.string(1) || l?.font || '';
-    const x = at?.double(1) ?? 0, y = at?.double(2) ?? 0, bw = positive(dim?.double(1)) ?? w, bh = positive(dim?.double(2)) ?? h, fill = g.message(9), on = !!fill?.bool(4), picture = on ? mediaOf(fill?.message(3), find) : undefined, stroke = g.message(10), line = stroke?.bool(5) || stroke?.bool(4);
+    const x = at?.double(1) ?? 0, y = at?.double(2) ?? 0, bw = positive(dim?.double(1)) ?? w, bh = positive(dim?.double(2)) ?? h, fill = g.message(9), on = !!fill?.bool(4), inside = on ? fill?.message(3) : undefined,
+      // A fill with neither a file nor a color is a video input; which one isn't said.
+      picture = mediaOf(inside, find) ?? (inside?.has(7) && !inside.has(2) ? M.anyCamera() : undefined), stroke = g.message(10), line = stroke?.bool(5) || stroke?.bool(4);
     const links = e.messages(6), words = !!r?.text || links.length > 0, shape = (['rectangle', 'rectangle', 'ellipse', 'triangle'] as const)[g.message(8)?.message(3)?.int(1) ?? 1] ?? 'rectangle', color = on ? colorOf(fill?.message(1)) : undefined;
     // A box with no words, picture or color shows nothing.
     if (!words && !picture && !color && !line) return [];
@@ -78,7 +80,9 @@ export function readServices(data: Uint8Array, lib: Library): { services: M.Play
     const list = n.message(13);
     if (!list) return;
     const items = list.messages(1).flatMap((i): M.PlaylistItem[] => {
-      const name = i.string(2) ?? '', id = ownID(i), doc = i.message(4), cue = i.message(5);
+      const name = i.string(2) ?? '', id = ownID(i), cue = i.message(5);
+      // A placeholder that has been filled holds the presentation one level further in.
+      const doc = i.message(4) ?? i.message(8)?.message(1)?.message(4);
       if (i.has(3)) return [{ id, kind: { header: { _0: name } }, ...(solid(i.message(3)?.message(1)) ? { color: solid(i.message(3)?.message(1)) } : {}) }];
       if (doc) {
         const u = doc.message(1), p = lib.presentation(u?.message(4)?.string(2) ?? u?.string(1) ?? '') ?? lib.presentation(`${name}.pro`), arr = p?.arrangements.find(a => a.id === idOf(doc.message(2)?.string(1))) ?? p?.arrangements.find(a => a.name === doc.string(5));
@@ -101,6 +105,31 @@ export function readMediaList(data: Uint8Array, find: FindMedia): { media: M.Med
     if (m) media.push({ ...m, ...(name ? { name } : {}), ...(place ? { folder: place } : {}) }); else missing++;
   } });
   return { media, missing };
+}
+
+/** Lists of music. Whether a list goes round isn't known, so each plays once through. */
+export function readMusic(data: Uint8Array, find: FindMedia): { lists: M.AudioPlaylist[]; missing: number } {
+  const lists: M.AudioPlaylist[] = [], root = new PB(data).message(3); let missing = 0;
+  if (root) node(root, (n, folder) => {
+    if (!n.has(13)) return;
+    const tracks = (n.message(13)?.messages(1) ?? []).flatMap((i): M.MediaRef[] => {
+      const m = mediaOf(i.message(5)?.messages(10).map(a => a.message(20)?.message(5)).find(Boolean), find), name = i.string(2);
+      if (m?.kind !== 'audio') { missing++; return []; }
+      return [{ ...m, id: ownID(i), loop: false, ...(name ? { name } : {}) }];
+    });
+    lists.push({ id: ownID(n), name: [folder, n.string(2) || 'Music'].filter(Boolean).join(' / '), tracks, shuffle: false, loop: false, crossfade: 0 });
+  });
+  return { lists, missing };
+}
+
+/** What each clear group clears. Its targets are numbers for layers, the same ones a clear action has. */
+export function readClearGroups(data: Uint8Array): { id: string; name: string; color?: M.RGBA; actions: M.Action[] }[] {
+  return new PB(data).messages(2).map(g => {
+    const t = g.messages(3), has = (n: number) => t.some(x => x.int(2) === n), actions = [7, 4, 5, 2, 1].filter(has).map(n => CLEARS[n]);
+    if (t.some(x => x.int(4) === 1)) actions.push({ clear: { _0: 'announcements' } });
+    // One that takes everything is the app's own Clear all.
+    return { id: ownID(g), name: g.string(2) || 'Clear', color: solid(g.message(8)), actions: actions.length === 6 ? [{ clearAll: {} }] : actions };
+  });
 }
 
 // MARK: Timers, messages, overlays, labels
@@ -143,7 +172,9 @@ export function readStage(data: Uint8Array, screens: { id: string; name: string 
       const st = el.style, put = (kind: string, x: Partial<M.StageItem> = {}) => { let i = M.stageItem({ id: el.id, kind, box: el.box, size: st?.size ?? 80, color: st?.color ?? M.WHITE, ...(el.fill ? { fill: el.fill } : {}), ...(el.stroke ? { borderColor: el.stroke, borderWidth: el.strokeWidth } : {}), ...x }); if (st) i = M.withStageStyle(i, { font: st.font, weight: st.weight, italic: st.italic, hAlign: st.hAlign, vAlign: st.vAlign, uppercase: st.uppercase }); items.push(i); };
       const k = links[0];
       if (!k) { extras.push(el); continue; }
-      if (k.has(10)) { const s = k.message(10)!; put(s.int(2) ? 'notes' : s.int(1) ? 'nextText' : 'currentText'); }
+      if (k.has(10)) { const s = k.message(10)!; put(s.int(2) ? 'notes' : s.int(1) ? 'nextText' : 'currentText', { showChords: false }); }
+      else if (k.has(5)) put(k.message(5)!.int(1) ? 'nextText' : 'currentText', { showChords: true });
+      else if (k.has(23)) put('videoCountdown', { prefix: '', of: 'music' });
       else if (k.has(15) || k.has(16)) put((k.message(15) ?? k.message(16))!.int(1) ? 'nextGroup' : 'groupName', { prefix: '' });
       else if (k.has(4)) put('clock', { clockFormat: 'h:mm:ss' });
       else if (k.has(3)) put('timer', { timerID: idOf(k.message(3)!.message(1)?.string(1)), showLabel: false });
@@ -152,7 +183,7 @@ export function readStage(data: Uint8Array, screens: { id: string; name: string 
       else if (k.has(24)) put('playlistItem', { prefix: '' });
       else if (k.has(6)) { const name = k.message(6)!.string(2) ?? 'unnamed', c = screens.find(x => x.name.toLowerCase() === name.toLowerCase()); put('screen', { ...(c ? { screenID: c.id } : {}), screenName: name }); if (!c) waiting.add(name); }
       else if (k.has(13)) put(k.message(13)!.int(1) ? 'nextSlide' : 'currentSlide');
-      else drop(k.has(23) ? 'music countdowns' : k.has(5) ? 'chord charts' : k.has(7) ? 'Planning Center items' : 'items of another kind');
+      else drop(k.has(7) ? 'Planning Center items' : 'items of another kind');
     }
     return { id: ownID(l), name: l.string(2) || 'Stage layout', folder: 'ProPresenter', background: background ?? M.BLACK, items, ...(extras.length ? { extras } : {}), ...(Math.abs(size.w / size.h - 16 / 9) > 0.01 ? { shape: size } : {}) };
   });
@@ -161,7 +192,7 @@ export function readStage(data: Uint8Array, screens: { id: string; name: string 
 
 // MARK: Macros and the actions on slides
 
-export interface Known { show: Pick<M.ShowConfig, 'looks' | 'macros' | 'props' | 'timers' | 'stageLayouts' | 'screens'>; macros: { id: string }[]; find: FindMedia; /** Told what couldn't be brought over. */ lost: (what: string) => void; /** Told of an output that isn't set up here yet. */ waiting?: (output: string) => void }
+export interface Known { show: Pick<M.ShowConfig, 'looks' | 'macros' | 'props' | 'timers' | 'stageLayouts' | 'screens' | 'audioPlaylists'>; macros: { id: string }[]; find: FindMedia; /** What its own clear groups clear. */ clears?: { id: string; name: string; actions: M.Action[] }[]; /** Told what couldn't be brought over. */ lost: (what: string) => void; /** Told of an output that isn't set up here yet. */ waiting?: (output: string) => void }
 const CLEARS: Record<number, M.Action> = { 1: { stopAudio: {} }, 2: { clear: { _0: 'media' } }, 4: { clear: { _0: 'props' } }, 5: { clear: { _0: 'slide' } }, 7: { clear: { _0: 'messages' } } };
 /** One ProPresenter action as the ones here. What it is about has to be in the library already. */
 export function readAction(a: PB, k: Known): M.Action[] {
@@ -179,7 +210,8 @@ export function readAction(a: PB, k: Known): M.Action[] {
     case 6: { const p = a.message(28), called = p?.message(3)?.string(2) ?? 'unnamed', given = id(p?.message(3)?.message(1)), x = has(s.props, given) ? given : s.props.find(y => y.name === called)?.id; if (!x) { k.lost(`prop “${called}”`); return []; } return [{ toggleProp: { _0: x, on: !p!.has(5) } }]; }
     case 18: { const n = a.message(37)?.message(1)?.string(2) ?? name, l = s.looks.find(x => x.name.toLowerCase() === n.toLowerCase()); if (!l) k.lost(`look “${n}”`); return l ? [{ setLook: { _0: l.id } }] : []; }
     case 23: { const x = id(a.message(40)?.message(1)?.message(1)); if (!has(k.macros, x)) { k.lost('macro'); return []; } return [{ macro: { _0: x } }]; }
-    case 24: { const n = a.message(41)?.message(1)?.string(2) ?? name; if (/^clear all$/i.test(n)) return [{ clearAll: {} }]; if (/^clear all but (audio|music)$/i.test(n)) return ['messages', 'props', 'announcements', 'slide', 'media'].map(_0 => ({ clear: { _0 } })); k.lost(`clear group “${n}”`); return []; }
+    case 24: { const n = a.message(41)?.message(1)?.string(2) ?? name, given = id(a.message(41)?.message(1)?.message(1)), own = k.clears?.find(c => c.id === given) ?? k.clears?.find(c => c.name === n); if (own) return own.actions; if (/^clear all$/i.test(n)) return [{ clearAll: {} }]; if (/^clear all but (audio|music)$/i.test(n)) return ['messages', 'props', 'announcements', 'slide', 'media'].map(_0 => ({ clear: { _0 } })); k.lost(`clear group “${n}”`); return []; }
+    case 20: { const g = a.message(17), given = id(g?.message(1)), l = M.audioLists(s), x = l.find(y => y.id === given) ?? l.find(y => y.name === g?.string(2)); if (!x) k.lost(`music playlist “${g?.string(2) ?? 'unnamed'}”`); return x ? [{ playAudioPlaylist: { _0: x.id } }] : []; }
     // The slide itself, which every cue has.
     case 11: case undefined: return [];
     default: k.lost(`“${name || 'an action'}”`); return [];

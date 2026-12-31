@@ -6,7 +6,8 @@ import { Check, Dialog, message } from './kit.tsx';
 
 const NAMES: Record<ProPart, [string, string, string?]> = {
   presentations: ['presentation', 'presentations', 'Songs and slides, with their groups, arrangements, notes, pictures and actions'], services: ['service', 'services', 'With their headers, folders and chosen arrangements. The presentations in them come along'],
-  themes: ['theme slide', 'theme slides'], stage: ['stage layout', 'stage layouts'], timers: ['timer', 'timers'], messages: ['message', 'messages'], overlays: ['prop', 'props', 'Called overlays here'], macros: ['macro', 'macros'],
+  themes: ['theme slide', 'theme slides'], stage: ['stage layout', 'stage layouts'], timers: ['timer', 'timers'], messages: ['message', 'messages'], overlays: ['prop', 'props', 'Called overlays here'], macros: ['macro', 'macros', 'And its clear groups, as macros'],
+  music: ['music playlist', 'music playlists', 'Under Music, on the right'],
   colors: ['label and group color', 'label and group colors'], media: ['picture and video from the media list', 'pictures and videos from the media list', 'With their folders'], license: ['CCLI license number', 'CCLI license number'],
 };
 const amount = (p: ProPart, n: number) => (p === 'license' ? NAMES[p][0] : `${n.toLocaleString()} ${NAMES[p][n === 1 ? 0 : 1]}`);
@@ -26,7 +27,7 @@ export function ProImport({ s, onClose }: { s: AppState & { importing?: string }
         {found.whole && <div className="part copy"><Check label="Copy the pictures and videos they use into this library" on={copy} set={setCopy} /><small className="muted">Leave this on if the folder is a backup, or on a drive that may not always be there</small></div>}
         <p className="muted">Anything imported before is left as it is now, so your changes here are safe. Undo takes the whole import back out.</p></>}
       {busy && <p role="status" className="busy">{s.importing || busy}</p>}{error && <p className="error">{error}</p>}
-      {came && <><h3>{came.length ? 'Imported' : 'Nothing new to import'}</h3>{came.length ? <ul>{came.map(([p, n]) => <li key={p}>{amount(p, n)}</li>)}{done.copied > 0 && <li>{done.copied.toLocaleString()} pictures and videos copied</li>}</ul> : <p>Everything you picked is already in this library.</p>}
+      {came && <><h3>{came.length ? 'Imported' : 'Nothing new to import'}</h3>{came.length ? <ul>{came.map(([p, n]) => <li key={p}>{amount(p, n)}</li>)}{done.copied > 0 && <li>{done.copied.toLocaleString()} media files copied</li>}</ul> : <p>Everything you picked is already in this library.</p>}
         {done.notes.length > 0 && <><h3>Worth knowing</h3><ul className="notes">{done.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></>}</>}
     </div>
   </Dialog>;

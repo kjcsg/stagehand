@@ -4,6 +4,7 @@ import * as M from '../core/model.ts';
 import { afterOf } from '../core/playing.ts';
 import { bridge, mediaURL } from './bridge.ts';
 import { Deck, type Sound } from './deck.ts';
+import { Camera, NDI } from './feeds.tsx';
 import { Fit, Scrolling, V, Words, type Clock } from './words.tsx';
 
 export { mediaURL };
@@ -75,6 +76,9 @@ export const Media = memo(function Media({ m, live, play, startedAt, pausedAt, s
   useEffect(() => deck.current?.hear(sound), [m.path, own, sound?.volume, sound?.device, !sound]);
 
   if (m.kind === 'color') return <div className="fill" style={{ background: M.css(M.hex(m.path) ?? M.BLACK) }} />;
+  if (live && m.kind === 'camera') return <Camera m={m} sound={sound} />;
+  if (live && m.kind === 'ndi') return <NDI m={m} sound={sound} />;
+  if (m.kind === 'camera' || m.kind === 'ndi') return <div className="fill input"><span>◉</span>{M.mediaName(m)}</div>;
   // A missing file is black in the room and named in the operator's previews.
   if (bad || (m.kind !== 'image' && m.kind !== 'video')) return live ? null : <div className="fill missing">{bad ? 'Missing: ' : ''}{M.mediaName(m)}</div>;
   if (drawn) return <Drawn m={m} play={play} startedAt={startedAt} pausedAt={pausedAt} sound={sound} bad={() => setBad(true)} />;

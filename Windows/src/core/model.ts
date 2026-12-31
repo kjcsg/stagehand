@@ -52,7 +52,7 @@ export interface MediaAdjust {
 /** Runs its actions as a video passes a moment. With a `look`, the video has those effects there and moves between them on the way from one marker to the next. */
 export interface Marker { id: string; at: number; name: string; color: RGBA; actions: Action[]; look?: Partial<MediaAdjust>; ease?: 'even' | 'smooth' | 'jump' }
 export interface MediaRef { id: string; path: string; kind: MediaKind; loop: boolean; muted: boolean; adjust?: Partial<MediaAdjust>;
-  name?: string; folder?: string; duration?: number; thumbAt?: number; markers?: Marker[] }
+  name?: string; folder?: string; duration?: number; /** What a camera calls itself, to find it by when it gets a new number. */ device?: string; thumbAt?: number; markers?: Marker[] }
 
 export type FillSource = { media?: { _0: MediaRef }; screen?: { _0: string }; currentSlide?: object; nextSlide?: object };
 export type ElementBuild = { theme?: object; off?: object; own?: { _0: TextAnimation } };
@@ -146,6 +146,8 @@ export interface StageItem {
   padding?: number; labelColor?: RGBA; showLabel?: boolean; overrunColor?: RGBA; prefix?: string; showKey?: boolean; clockFormat?: string;
   /** The output it is for, by name, until this computer has one called that. */
   screenName?: string;
+  /** A countdown of the music rather than the video. */
+  of?: 'music';
   /** What a text style has beyond the fields above. Only this version writes it. */
   more?: Partial<TextStyle>;
 }
@@ -175,7 +177,7 @@ export const copyrightOf = (s: ShowConfig): Copyright => ({ on: false, where: 'f
 
 /** Music that plays one track after another. */
 export interface AudioPlaylist { id: string; name: string; tracks: MediaRef[]; shuffle: boolean; loop: boolean; crossfade: number }
-export const audioLists = (s: ShowConfig) => (Array.isArray(s.audioPlaylists) ? s.audioPlaylists : []) as AudioPlaylist[];
+export const audioLists = (s: Pick<ShowConfig, 'audioPlaylists'>) => (Array.isArray(s.audioPlaylists) ? s.audioPlaylists : []) as AudioPlaylist[];
 
 /** One key, the action's name, holding its values: {"setLook": {"_0": id}}. */
 export type Action = Record<string, any>;
@@ -186,7 +188,7 @@ export interface ShowConfig {
   slideTransition: Transition; mediaTransition: Transition; typeThemes?: Record<string, string>;
   lowerThirds: LowerThird[]; serviceTimes: ServiceTime[];
   layers?: LayerDef[]; mainLayerID?: string; mainMediaLayerID?: string; mainScreenID?: string; folders?: string[]; serviceFolders?: string[]; mediaFolders?: string[]; themeFolders?: string[]; stageFolders?: string[];
-  copyright?: Copyright; sections?: NamedColor[]; labels?: NamedColor[]; favoriteTransitions?: Transition[]; noBackgrounds?: boolean; [other: string]: unknown;
+  copyright?: Copyright; sections?: NamedColor[]; labels?: NamedColor[]; favoriteTransitions?: Transition[]; noBackgrounds?: boolean; audioPlaylists?: AudioPlaylist[]; [other: string]: unknown;
 }
 
 // MARK: Making values
@@ -446,7 +448,7 @@ export function styleOf(e: SlideElement, themeText: TextStyle): TextStyle {
 }
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-export const mediaName = (m: MediaRef) => m.name || (m.kind === 'color' ? m.path : fileName(m.path));
+export const mediaName = (m: MediaRef) => m.name || (m.kind === 'color' ? m.path : m.kind === 'camera' || m.kind === 'ndi' ? m.device ?? m.path.replace(/^(camera|ndi):/, '') : fileName(m.path));
 /** The library folder a presentation shows in. */
 export const folderOf = (p: Presentation) => p.folder || (KINDS.find(k => k.id === p.kind)?.plural ?? 'Other');
 const sorted = (v: any): any => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => [k, sorted(v[k])])) : v);
@@ -463,6 +465,8 @@ for (const e of ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac', 'opus']) EXT[e] = 'a
 export const MEDIA_EXTENSIONS = Object.keys(EXT);
 export const kindOfFile = (path: string): MediaKind | undefined => EXT[(/\.([^.\\/]+)$/.exec(path)?.[1] ?? '').toLowerCase()];
 /** Paths are kept with forward slashes, which Windows takes and the Mac app's Media folder matching needs. */
+/** The first camera or capture card there is, until one is chosen. */
+export const anyCamera = (): MediaRef => ({ id: uuid(), path: 'camera:', kind: 'camera', loop: true, muted: true, name: 'Video input' });
 export function mediaFromFile(path: string): MediaRef | undefined {
   const kind = kindOfFile(path);
   return kind && { id: uuid(), path: path.replace(/\\/g, '/'), kind, loop: kind === 'video', muted: false };

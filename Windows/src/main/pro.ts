@@ -37,7 +37,7 @@ export async function openFolder(chosen: string): Promise<ProSource> {
   const root = libraryFolder(chosen);
   if (!root) throw new Error("That isn't a ProPresenter library. Choose the folder that has Libraries, Playlists and Themes in it.");
   const [libraries, themes, media, playlists, settings] = await Promise.all(['Libraries', 'Themes', 'Media', 'Playlists', 'Configuration'].map(d => under(root, d)));
-  const wanted = ['Library', 'Media'].map(f => path.join('Playlists', f)).concat(['Stage', 'Timers', 'Messages', 'Props', 'Macros', 'Labels', 'Groups', 'CCLI'].map(f => path.join('Configuration', f)));
+  const wanted = ['Library', 'Media', 'Audio'].map(f => path.join('Playlists', f)).concat(['Stage', 'Timers', 'Messages', 'Props', 'Macros', 'Labels', 'Groups', 'ClearGroups', 'CCLI'].map(f => path.join('Configuration', f)));
   const items = [...libraries.filter(f => /\.pro$/i.test(f)), ...themes.filter(f => path.basename(f) === 'Theme'), ...[...playlists, ...settings].filter(f => wanted.includes(f))].map(f => onDisk(root, f));
   const key = (f: string) => f.replace(/\\/g, '/').toLowerCase(), byPlace = new Map<string, string>(), byName = new Map<string, string>(), known = new Map<string, string | undefined>();
   for (const f of [...media, ...themes]) if (M.kindOfFile(f)) { byPlace.set(key(f), path.join(root, f)); const n = last(key(f)); if (!byName.has(n)) byName.set(n, path.join(root, f)); }
@@ -81,7 +81,8 @@ export async function look(s: ProSource): Promise<ProFound> {
   const parts: ProFound['parts'] = [
     ['presentations', songs(s).length], ['services', await count('Playlists/Library', d => P.readServices(d, nothing).services)], ['themes', themes],
     ['stage', await count('Configuration/Stage', d => P.readStage(d, []).layouts)], ['timers', await count('Configuration/Timers', P.readTimers)], ['messages', await count('Configuration/Messages', P.readMessages)], ['overlays', await count('Configuration/Props', d => P.readOverlays(d, s.find))],
-    ['macros', await count('Configuration/Macros', d => P.readMacros(d, { show: { looks: [], macros: [], props: [], timers: [], stageLayouts: [], screens: [] }, find: s.find }).macros)],
+    ['macros', await count('Configuration/Macros', d => P.readMacros(d, { show: { looks: [], macros: [], props: [], timers: [], stageLayouts: [], screens: [], audioPlaylists: [] }, find: s.find }).macros)],
+    ['music', await count('Playlists/Audio', d => P.readMusic(d, s.find).lists)],
     ['colors', await count('Configuration/Labels', P.readLabels) + await count('Configuration/Groups', P.readSections)], ['media', await count('Playlists/Media', d => P.readMediaList(d, s.find).media)], ['license', quietly(() => (P.readCopyright(ccli ?? new Uint8Array()).license ? 1 : 0), 0)],
   ];
   return { name: s.name, whole: s.whole, parts: parts.filter(([, n]) => n > 0) };
@@ -115,13 +116,20 @@ export async function bring(s: ProSource, parts: ProPart[], copy: boolean, store
     for (const t of all) { if (seen.has(t.id)) { const h = createHash('sha1').update(`${t.folder}/${t.name}/${t.id}`).digest('hex').toUpperCase(); t.id = `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-A${h.slice(17, 20)}-${h.slice(20, 32)}`; } seen.add(t.id); }
     add('themes', 'themes', all); folders('themeFolders', patch.themes?.map(t => t.folder) ?? []);
   }
-  const known = () => ({ looks: patch.looks ?? show.looks, macros: patch.macros ?? show.macros, props: patch.props ?? show.props, timers: patch.timers ?? show.timers, stageLayouts: patch.stageLayouts ?? show.stageLayouts, screens: show.screens });
+  if (on('music')) {
+    const r = await read('Playlists/Audio', d => P.readMusic(d, find), { lists: [], missing: 0 }), now = M.audioLists(show), n = fresh(now, r.lists);
+    if (n.length) { patch.audioPlaylists = [...now, ...n]; added.music = n.length; }
+  }
+
+  const clears = on('macros') || on('presentations') || on('services') ? await read('Configuration/ClearGroups', P.readClearGroups, []) : [];
+  const known = () => ({ looks: patch.looks ?? show.looks, macros: patch.macros ?? show.macros, props: patch.props ?? show.props, timers: patch.timers ?? show.timers, stageLayouts: patch.stageLayouts ?? show.stageLayouts, screens: show.screens, audioPlaylists: patch.audioPlaylists ?? show.audioPlaylists });
   if (on('macros')) {
     // Its looks can't be read, so each one a macro switches to starts as a copy of the look in use, ready to be set up.
     const base = show.looks.find(l => l.id === show.lookID) ?? show.looks[0], news = base ? (await read('Configuration/Macros', P.lookNames, [])).filter(n => !show.looks.some(l => l.name.toLowerCase() === n.toLowerCase())) : [];
     if (news.length) { patch.looks = [...show.looks, ...news.map(name => ({ ...structuredClone(base), id: M.uuid(), name }))]; notes.push(`Looks: ProPresenter's own can't be brought over, so ${news.map(n => `“${n}”`).join(', ')} ${news.length === 1 ? 'was' : 'were'} made as ${news.length === 1 ? 'a copy' : 'copies'} of “${base.name}”. Set ${news.length === 1 ? 'it' : 'each'} up once under Outputs, Looks and Layers, and the macros that use ${news.length === 1 ? 'it' : 'them'} will work.`); }
-    const r = await read('Configuration/Macros', d => P.readMacros(d, { show: known(), find, waiting: w => waiting.add(w) }), { macros: [], lost: new Map<string, string[]>() });
-    add('macros', 'macros', r.macros);
+    const r = await read('Configuration/Macros', d => P.readMacros(d, { show: known(), find, clears, waiting: w => waiting.add(w) }), { macros: [], lost: new Map<string, string[]>() });
+    // Its clear groups were buttons of their own; here a button that does several things is a macro.
+    add('macros', 'macros', [...r.macros, ...clears.filter(c => c.actions.length && !c.actions[0].clearAll).map((c): M.Macro => ({ id: c.id, name: c.name, color: c.color ?? M.hex('#B9605B')!, moment: false, actions: c.actions }))]);
     if (added.macros) for (const [what, names] of r.lost) notes.push(`Macros without their ${what} step: ${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}.`);
   }
   if (on('colors')) {
@@ -132,7 +140,7 @@ export async function bring(s: ProSource, parts: ProPart[], copy: boolean, store
 
   // Songs: also those a chosen service needs.
   const files = songs(s), here = new Map(store.presentations.map(p => [p.id, p])), made: M.Presentation[] = [], byPath = new Map<string, M.Presentation>(), short = (n: string) => n.replace(/^.*?Libraries\//i, '').toLowerCase();
-  const slideActions = { show: known(), macros: known().macros, find, lost: (w: string) => void lost.add(w), waiting: (w: string) => void waiting.add(w) };
+  const slideActions = { show: known(), macros: known().macros, find, clears, lost: (w: string) => void lost.add(w), waiting: (w: string) => void waiting.add(w) };
   let ahead: Promise<Uint8Array>[] = [];
   if (on('presentations') || on('services')) for (const [i, f] of files.entries()) {
     if (i % 16 === 0) { say(`Reading presentation ${i + 1} of ${files.length}…`); await rest(); ahead = files.slice(i, i + 16).map(x => x.read()); for (const a of ahead) a.catch(() => {}); }
@@ -151,8 +159,8 @@ export async function bring(s: ProSource, parts: ProPart[], copy: boolean, store
     const lib = { find, presentation: (x: string) => { const k = short(plain(x)); return byPath.get(k) ?? [...byPath].find(([n]) => last(n) === last(k))?.[1] ?? store.presentations.find(p => `${p.name}.pro`.toLowerCase() === last(k)); } };
     const r = await read('Playlists/Library', d => P.readServices(d, lib), { services: [], missing: [] });
     add('playlists', 'services', r.services); folders('serviceFolders', patch.playlists?.map(l => l.folder) ?? []);
-    const names = [...new Set(r.missing)];
-    if (names.length) notes.push(`${names.length} ${names.length === 1 ? "item in a service has" : "items in services have"} no file here, so ${names.length === 1 ? 'its name is' : 'their names are'} kept as a placeholder: ${names.slice(0, 6).join(', ')}${names.length > 6 ? '…' : ''}`);
+    const names = [...new Set(r.missing)], n = r.missing.length;
+    if (n && added.services) notes.push(`${n} ${n === 1 ? 'item in a service has' : 'items in services have'} no file here, so ${n === 1 ? 'its name is' : 'their names are'} kept as a placeholder: ${names.slice(0, 6).join(', ')}${names.length > 6 ? '…' : ''}`);
     if (!on('presentations')) { const used = new Set((patch.playlists ?? []).flatMap(l => l.items.map(i => i.kind.presentation?._0))); keep = made.filter(p => used.has(p.id)); }
   }
   folders('folders', keep.map(p => p.folder));
@@ -169,12 +177,14 @@ export async function bring(s: ProSource, parts: ProPart[], copy: boolean, store
     try { const to = await place(f, last(p), store.mediaDir); moved.set(p, to.file.replace(/\\/g, '/')); if (to.fresh) copied++; } catch (e) { const why = (e as NodeJS.ErrnoException).code === 'ENOSPC' ? 'the drive is full' : (e as Error).message; notes.push(`${last(p)} wasn't copied (${why}).`); if (why === 'the drive is full') throw new Error('The drive is full, so nothing was brought over. The pictures already copied are in the library’s Media folder.'); }
   }
   for (const m of used) m.path = moved.get(m.path) ?? m.path;
-  if (waiting.size) notes.push(`Name your outputs as they were in ProPresenter (${[...waiting].map(w => `“${w}”`).join(', ')}) and the stage layouts and macros that use them connect by themselves.`);
-  if (missing.size) notes.push(`${missing.size} ${missing.size === 1 ? "picture or video wasn't" : "pictures or videos weren't"} found, so what used ${missing.size === 1 ? 'it' : 'them'} comes without: ${[...missing].slice(0, 5).join(', ')}${missing.size > 5 ? '…' : ''}`);
-  if (lost.size) notes.push(`Some slides had actions this app can't do yet, which were left off: ${[...lost].slice(0, 8).join(', ')}.`);
+  // Reading it all a second time adds nothing, so there is nothing to say about it.
+  const some = Object.keys(added).length > 0;
+  if (some && waiting.size) notes.push(`Name your outputs as they were in ProPresenter (${[...waiting].map(w => `“${w}”`).join(', ')}) and the stage layouts and macros that use them connect by themselves.`);
+  if (some && missing.size) notes.push(`${missing.size} ${missing.size === 1 ? "picture, video or track wasn't" : "pictures, videos or tracks weren't"} found, so what used ${missing.size === 1 ? 'it' : 'them'} comes without: ${[...missing].slice(0, 5).join(', ')}${missing.size > 5 ? '…' : ''}`);
+  if (some && lost.size) notes.push(`Some slides had actions this app can't do yet, which were left off: ${[...lost].slice(0, 8).join(', ')}.`);
   say('Saving…'); await rest();
   // Services were edited here while media was copying? They are added to what is there now.
-  for (const k of ['themes', 'playlists', 'stageLayouts', 'props', 'messages', 'timers', 'macros', 'media', 'looks'] as const) if (patch[k]) { const now = store.show[k] as { id: string }[], was = new Set((show[k] as { id: string }[]).map(x => x.id)); (patch as Record<string, unknown>)[k] = [...now, ...(patch[k] as { id: string }[]).filter(x => !was.has(x.id))]; }
+  for (const k of ['themes', 'playlists', 'stageLayouts', 'props', 'messages', 'timers', 'macros', 'media', 'looks', 'audioPlaylists'] as const) if (patch[k]) { const now = (store.show[k] ?? []) as { id: string }[], was = new Set(((show[k] ?? []) as { id: string }[]).map(x => x.id)); (patch as Record<string, unknown>)[k] = [...now, ...(patch[k] as { id: string }[]).filter(x => !was.has(x.id))]; }
   for (const k of ['folders', 'serviceFolders', 'mediaFolders', 'themeFolders', 'stageFolders'] as const) if (patch[k]) patch[k] = [...new Set([...(store.show[k] ?? []), ...patch[k]!])];
   store.addAll(keep, patch);
   return { added, copied, notes };
