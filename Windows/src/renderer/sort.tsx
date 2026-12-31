@@ -10,7 +10,7 @@ export function useSort(id: string, { usual = 'as' as Order, date }: { usual?: O
   const order = useSyncExternalStore(watch, () => read(id, usual));
   const set = (o: Order) => { localStorage.setItem(`sort ${id}`, o); watching.forEach(f => f()); };
   const button = <MenuButton className="quiet sort" label="⇅" title={`Sort: ${ORDERS.find(o => o.id === order)!.title}`} items={() => ORDERS.filter(o => o.id !== 'as' || usual === 'as').map(o => ({ title: date && (o.id === 'new' || o.id === 'old') ? `${o.title}, ${date}` : o.title, on: o.id === order, run: () => set(o.id) }))} />;
-  return { order, button, sort: <T,>(l: T[], name: (x: T) => string, when?: (x: T) => string | undefined) => ordered(l, order, name, when) };
+  return { order, set, button, sort: <T,>(l: T[], name: (x: T) => string, when?: (x: T) => string | undefined) => ordered(l, order, name, when) };
 }
 /** Folders follow the list's names; by date they stay in order of name. */
 export const folderOrder = (o: Order): Order => (o === 'za' ? 'za' : o === 'as' ? 'as' : 'az');

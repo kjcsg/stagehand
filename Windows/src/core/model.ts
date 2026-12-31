@@ -457,6 +457,12 @@ export function partFor(s: Slide, layerID: string, main: string, screenID?: stri
   return { ...rest, elements };
 }
 
+/** A theme with only the things it puts on one layer. Those that name no layer go with the words. */
+export function themeOn(t: Theme, layerID: string, main: string, screenID?: string): Theme {
+  const elements = t.elements?.filter(e => (e.layerID ?? main) === layerID && (!screenID || !e.screenIDs?.length || e.screenIDs.includes(screenID)));
+  return elements?.length === t.elements?.length ? t : { ...t, elements };
+}
+
 /** The slide as one block of words in the theme's own box, for lower thirds. */
 export function flattened(s: Slide): Slide {
   const words = s.elements.filter(e => e.kind === 'text' && e.text.trim()).map(e => e.text).join('\n');

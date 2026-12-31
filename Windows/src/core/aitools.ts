@@ -256,6 +256,7 @@ overlay: elements, a list; read one first to see how they are written. autoClear
 message: template with {fields}, fill, style, box.
 look: screens, by output name: {"Center": {"layers": ["Slide", "Media"], "theme": "Lyrics", "stage_layout": null}}.
 stage_layout: items and extras, lists; read one first. An item has rotation in degrees, and groupName and nextGroup have groupColor (true takes the color of the group). words, on videoCountdown, clock, groupName, nextGroup and playlistItem, is the text around it, with {value} where it goes: "Video Time Left\\n{value}".
+An element of a theme or slide may have layerID, the layer it shows on; without it, the layer the words are on.
 bySize, on themes, elements, items and messages, holds places for screens of another shape than 16:9, by width divided by height with two decimals: {"1.20": {"box": {x,y,w,h}, "turn": 0, "style": {"size": 90}}}. A 1152 by 960 screen shows x 0 to 1920 and y -260 to 1340.
 lower_third: read one first.`;
 

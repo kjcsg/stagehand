@@ -107,6 +107,7 @@ function DrawLayer({ l, v, clock, sound }: { l: ViewLayer; v: ScreenView; clock:
       {(x, leaving) => <Media m={x.ref} live play={x.play} startedAt={x.startedAt} pausedAt={x.pausedAt} clock={x.clock} sound={leaving ? undefined : sound} />}
     </LayerOf>
     <Canvas top>
+      <LayerOf id={l.themed?.key} item={l.themed} transition={v.slideTransition}>{slide}</LayerOf>
       <LayerOf id={l.slide?.key} item={l.slide} transition={v.slideTransition}>{slide}</LayerOf>
       <LayerOf id={l.extra?.key} item={l.extra} transition={v.slideTransition}>{slide}</LayerOf>
       <LayerOf id={l.announcement?.key} item={l.announcement} transition={v.announceTransition}>{slide}</LayerOf>

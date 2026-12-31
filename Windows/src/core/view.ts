@@ -19,7 +19,7 @@ export interface StageView {
 }
 export interface ViewMedia { ref: M.MediaRef; startedAt: number; pausedAt?: number; /** Different each time it's started. */ play: string; /** Which clock it runs on, for the player that is heard to set it by. */ clock?: string }
 /** What one layer has on one screen; the layers are drawn in order, the first at the bottom. */
-export interface ViewLayer { id: string; media?: ViewMedia; slide?: ShownSlide; announcement?: ShownSlide; extra?: ShownSlide; props?: M.Prop[]; message?: M.SlideElement }
+export interface ViewLayer { id: string; media?: ViewMedia; slide?: ShownSlide; announcement?: ShownSlide; extra?: ShownSlide; /** What the slide's theme has for this layer. */ themed?: ShownSlide; props?: M.Prop[]; message?: M.SlideElement }
 export interface ScreenView {
   screenID: string; name: string; role: 'audience' | 'stage'; width: number; height: number;
   layers: ViewLayer[]; mediaTransition: M.Transition; slideTransition: M.Transition; announceTransition: M.Transition; defaultTheme: M.Theme; stage?: StageView;
@@ -86,6 +86,7 @@ function copyrightLine(show: M.ShowConfig, p: M.Presentation, index: number): M.
   return text ? { ...copyrightBox(c), text } : undefined;
 }
 
+const NOTHING = M.slide({ id: 'nothing', elements: [] });
 /** One output. A stage display can show others, but not one that is itself inside another. */
 export function screenView(lib: Lib, live: LiveState, screenID: string, transparent = false, inside = false): ScreenView | undefined {
   const { show } = lib, screen = find(show.screens, screenID);
@@ -107,13 +108,15 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
   }
 
   const on = M.layersOf(show).filter(l => look.layers.includes(l.id)), main = M.mainLayer(show), mainMedia = M.mainMediaLayer(show);
-  const slideTheme = p && ps && themeFor(show, p, ps.slide);
+  const slideTheme = p && ps && themeFor(show, p, ps.slide), looks = p && look.themeID ? find(show.themes, p.streamThemeID) ?? find(show.themes, look.themeID) : undefined;
+  /** The theme this screen really uses. A lower third has none. */
+  const theme = slideTheme && at(looks ? withBuild(looks, p!) : slideTheme), themed = find(show.lowerThirds, look.lowerThirdID) ? undefined : theme;
   const mediaOn = (id: string): ViewMedia | undefined => {
     if (id === mainMedia) {
       const ref = live.media ?? (live.logo ? show.logo : undefined);
       if (ref) return { ref, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: live.media ? String(live.mediaPlay) : 'logo', ...(live.media ? { clock: `main ${live.mediaPlay}` } : {}) };
     }
-    const l = live.layers[id], own = slideTheme?.layerMedia?.[id];
+    const l = live.layers[id], own = id !== mainMedia && live.off?.includes(id) ? undefined : slideTheme?.layerMedia?.[id];
     const by = (clock: string, at: number) => ({ startedAt: at + (live.late?.[clock] ?? 0), clock });
     return l?.media ? { ref: l.media, ...by(`${id} ${l.mediaAt}`, l.mediaAt), play: String(l.mediaAt) } : own && { ref: own, ...by(`theme ${live.slideShownAt}`, live.slideShownAt), play: 'theme' };
   };
@@ -127,25 +130,38 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
       const small = !!lowerThird || !!look.themeID, s = small ? M.flattened(part) : part;
       // No empty bar for a slide with no words.
       if (!small || s.elements.length) {
-        const own = look.themeID ? find(show.themes, p.streamThemeID) ?? find(show.themes, look.themeID) : undefined, theme = at(own ? withBuild(own, p) : slideTheme!);
         const line = lowerThird ? undefined : copyrightLine(show, p, live.slide!.index), s2 = line ? { ...s, elements: [...s.elements, elementAt(line, shape)] } : s;
-        out.slide = { key: [s.id, theme.id, lowerThird?.id ?? ''].join('|'), slide: show.noBackgrounds ? { ...s2, background: undefined } : s2, theme, start: live.slideShownAt, transition: base.slideTransition, themeBackground, lowerThird };
+        out.slide = { key: [s.id, theme!.id, lowerThird?.id ?? ''].join('|'), slide: show.noBackgrounds ? { ...s2, background: undefined } : s2, theme: M.themeOn(theme!, id, main, screenID), start: live.slideShownAt, transition: base.slideTransition, themeBackground, lowerThird };
       }
     }
     if (id === 'announcements' && ap && as) {
       const part = slideAt(M.partFor(as.slide, id, id, screenID), shape);
-      out.announcement = { key: part.id, slide: part, theme: at(themeFor(show, ap, as.slide)), start: live.announceShownAt, transition: base.announceTransition, themeBackground: !transparent && !show.noBackgrounds && !on.some(l => mediaOn(l.id)) };
+      out.announcement = { key: part.id, slide: part, theme: M.themeOn(at(themeFor(show, ap, as.slide)), id, id, screenID), start: live.announceShownAt, transition: base.announceTransition, themeBackground: !transparent && !show.noBackgrounds && !on.some(l => mediaOn(l.id)) };
     }
     const more = live.layers[id], xp = find(lib.presentations, more?.cue?.presentationID), xs = playSlide(lib, more?.cue);
     if (more && xp && xs) {
       const part = slideAt(M.partFor(xs.slide, id, '', screenID), shape);
-      if (part.elements.length) out.extra = { key: part.id, slide: part, theme: at(themeFor(show, xp, xs.slide)), start: more.at, transition: base.slideTransition, themeBackground: false };
+      if (part.elements.length) out.extra = { key: part.id, slide: part, theme: { ...at(themeFor(show, xp, xs.slide)), elements: undefined }, start: more.at, transition: base.slideTransition, themeBackground: false };
+    }
+    if (id !== main && themed && !live.off?.includes(id)) {
+      const t = M.themeOn(themed, id, main, screenID);
+      if (t.elements?.length) out.themed = { key: t.id, slide: NOTHING, theme: t, start: live.slideShownAt, transition: base.slideTransition, themeBackground: false };
     }
     if (id === 'props') out.props = show.props.filter(x => live.props.includes(x.id)).map(x => { const elements = elementsAt(x.elements, shape); return elements === x.elements ? x : { ...x, elements }; });
     if (id === 'messages' && def && live.message) out.message = elementAt(M.element({ id: def.id, text: live.message.text, box: def.box, style: def.style, fill: def.fill, rotation: def.rotation, bySize: def.bySize }), shape);
     return out;
   });
   return { ...base, layers };
+}
+
+/** The layers the live slide's theme has something on, on any output, that a clear can take off. */
+export function themeFills(lib: Lib, live: LiveState): string[] {
+  const { show } = lib, p = find(lib.presentations, live.slide?.presentationID), ps = playSlide(lib, live.slide);
+  if (!p || !ps) return [];
+  const main = M.mainLayer(show), own = themeFor(show, p, ps.slide), set = find(show.looks, show.lookID) ?? show.looks[0];
+  const others = show.screens.filter(c => c.role === 'audience').flatMap(c => M.lookFor(set, c.id).themeID ?? []).map(id => find(show.themes, p.streamThemeID) ?? find(show.themes, id));
+  const ids = [...Object.keys(own.layerMedia ?? {}).filter(id => id !== M.mainMediaLayer(show)), ...[own, ...others].flatMap(t => t?.elements ?? []).map(e => e.layerID ?? main)];
+  return [...new Set(ids)].filter(id => id !== main && !live.off?.includes(id));
 }
 
 /** The video a countdown counts: the main one, or else the top one on another layer. */

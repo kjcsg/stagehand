@@ -1,11 +1,12 @@
 // What the phone remote and the browser stage view are told: what is live, what is next, and the names of things.
 import * as M from './model.ts';
+import { themeFills } from './view.ts';
 import { formatTime, step, timerValue, type LiveState } from './live.ts';
 
 type Lib = { show: M.ShowConfig; presentations: M.Presentation[] };
 export function status(lib: Lib, live: LiveState, now: number) {
   const show = lib.show, pres = (id?: string) => lib.presentations.find(p => p.id === id), at = live.slide ?? live.announcement, p = pres(at?.presentationID), o = p ? M.ordered(p) : [], on = at && o[at.index], cue = at && step(lib, at, 1, true), next = cue && M.ordered(pres(cue.presentationID)!)[cue.index], shown = p ?? pres(live.focus?.presentationID);
-  const lit = M.layersOf(show).map(l => l.id).filter(id => live.layers[id] || (id === M.mainLayer(show) && live.slide) || (id === M.mainMediaLayer(show) && live.media) || (id === 'announcements' && live.announcement) || (id === 'props' && live.props.length) || (id === 'messages' && live.message));
+  const themed = themeFills(lib, live), lit = M.layersOf(show).map(l => l.id).filter(id => live.layers[id] || themed.includes(id) || (id === M.mainLayer(show) && live.slide) || (id === M.mainMediaLayer(show) && live.media) || (id === 'announcements' && live.announcement) || (id === 'props' && live.props.length) || (id === 'messages' && live.message));
   return {
     presentation: p?.name ?? '', presentationID: p?.id ?? '', shownPresentationID: shown?.id ?? '', shownModified: shown?.modified ?? '', arrangement: shown?.arrangementID ?? '', slideIndex: at && p ? at.index : -1, slideNumber: at && p ? at.index + 1 : 0, slideCount: o.length,
     current: M.plainText(on?.slide), next: M.plainText(next?.slide), group: on?.group.name ?? '', nextGroup: next?.group.name ?? '', lookID: show.lookID ?? '', stageMessage: live.stageMessage ?? '', logo: live.logo, lit, overlays: live.props,

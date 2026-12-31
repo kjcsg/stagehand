@@ -197,14 +197,6 @@ export function TransitionBox({ label, value, set, usual }: { label: string; val
     {moves && <Pick label={`${label} direction`} value={value.direction} set={direction => set({ ...value, direction })} options={[{ id: 'left', title: 'Left' }, { id: 'right', title: 'Right' }, { id: 'up', title: 'Up' }, { id: 'down', title: 'Down' }]} />}</span></Field>;
 }
 
-/** Media from the library's list, by folder. */
-export function MediaPicker({ show, value, set, none = 'None', kinds = ['image', 'video', 'camera', 'ndi'] }: { show: M.ShowConfig; value?: M.MediaRef; set: (m: M.MediaRef | undefined) => void; none?: string; kinds?: M.MediaKind[] }) {
-  const all = show.media.filter(m => kinds.includes(m.kind)), hit = all.find(m => M.showsSame(m, value)), folders = az([...new Set(all.map(m => m.folder ?? ''))]);
-  return <select aria-label="Media" value={hit?.id ?? (value ? 'own' : '')} onChange={e => { if (e.target.value === 'own') return; const m = all.find(x => x.id === e.target.value); set(m && { ...m, id: M.uuid() }); }}>
-    <option value="">{none}</option>{value && !hit && <option value="own">{M.mediaName(value)}</option>}
-    {folders.map(f => { const o = ordered(all.filter(m => (m.folder ?? '') === f), 'az', M.mediaName).map(m => <option key={m.id} value={m.id}>{M.mediaName(m)}</option>); return f ? <optgroup key={f} label={f}>{o}</optgroup> : o; })}</select>;
-}
-
 /** Asks for a line of text: window.prompt isn't there in this kind of app. */
 export function Ask({ title, start = '', ok, onClose, label = 'Name' }: { title: string; start?: string; ok: (v: string) => void; onClose: () => void; label?: string }) {
   const [v, set] = useState(start), go = () => { if (v.trim()) { onClose(); ok(v.trim()); } };

@@ -5,7 +5,7 @@ import { az, byName, ordered } from '../core/sort.ts';
 import { PlayMark } from './plays.tsx';
 import { useSort } from './sort.tsx';
 import { formatTime, messageFields, renderMessage, timerColor, timerValue } from '../core/live.ts';
-import { layoutView, screenView } from '../core/view.ts';
+import { layoutView, screenView, themeFills } from '../core/view.ts';
 import { nextName } from '../core/names.ts';
 import type { AppState, Surface } from '../core/api.ts';
 import { mixOf, type Mix } from '../core/mix.ts';
@@ -54,7 +54,7 @@ export function OutputsMenu({ s, outputs, looks, stage }: { s: AppState; outputs
 const KEYS: Record<string, string> = Object.fromEntries(M.LAYERS.map((x, i) => [x.id, `F${6 - i}`]));
 export function Clears({ s }: { s: AppState }) {
   const l = s.live, main = M.mainLayer(s.show), mainMedia = M.mainMediaLayer(s.show);
-  const lit = (id: string) => !!l.layers[id] || (id === main && !!l.slide) || (id === mainMedia && !!l.media) || (id === 'announcements' && !!l.announcement) || (id === 'props' && l.props.length > 0) || (id === 'messages' && !!l.message);
+  const themed = themeFills(s, l), lit = (id: string) => !!l.layers[id] || themed.includes(id) || (id === main && !!l.slide) || (id === mainMedia && !!l.media) || (id === 'announcements' && !!l.announcement) || (id === 'props' && l.props.length > 0) || (id === 'messages' && !!l.message);
   return <section className="clears"><button className="clear-all" onClick={() => perform({ clearAll: {} })}>Clear all <kbd>F1</kbd></button>
     {[...M.layersOf(s.show)].reverse().map(x => <button key={x.id} className={lit(x.id) ? 'lit' : ''} disabled={!lit(x.id)} onClick={() => perform({ clear: { _0: x.id } })}>{x.name} {KEYS[x.id] && <kbd>{KEYS[x.id]}</kbd>}</button>)}
     <button disabled={!s.show.logo} className={l.logo ? 'lit' : ''} title={s.show.logo ? undefined : 'Choose a logo in Settings, or right-click a picture in Media'} onClick={() => perform({ clearToLogo: {} })}>Logo</button></section>;

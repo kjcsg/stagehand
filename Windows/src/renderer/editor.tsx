@@ -13,9 +13,10 @@ import { MediaInspector } from './inspector.tsx';
 import { changeElement, elementAt, plainAt, slideAt, spread, themeAt } from '../core/sizes.ts';
 import { hasOwn, SizeBar, useSize } from './sizes.tsx';
 import { Board, Place } from './board.tsx';
-import { Check, ColorBox, Dialog, Field, MediaPicker, MenuButton, Num, Pick, Tabs, ThemePicker, TransitionBox } from './kit.tsx';
+import { Check, ColorBox, Dialog, Field, MenuButton, Num, Pick, Tabs, ThemePicker, TransitionBox } from './kit.tsx';
+import { MediaPicker } from './pickmedia.tsx';
 import { Measure, useMeasured } from './words.tsx';
-import { boxOf, drawnBox, heldBy, nameOf, newObjects, ObjectLook, placed, turnOf } from './object.tsx';
+import { boxOf, drawnBox, heldBy, nameOf, newObjects, ObjectLook, OnLayer, placed, turnOf } from './object.tsx';
 import { Canvas, Element, Media, Slide } from './slide.tsx';
 
 const TABS = ['Object', 'Slide', 'Actions', 'Chords'] as const;
@@ -40,7 +41,7 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = e => {
     const t = e.target as HTMLElement;
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    if (document.querySelector('.browse') || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
     if (!el || el.locked) return;
     const by = e.shiftKey ? 20 : 2, to = ({ ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] } as Record<string, number[]>)[e.key], b = drawnBox(el, theme, measured);
     if (to) { e.preventDefault(); editEl({ box: { ...b, x: b.x + to[0], y: b.y + to[1] } }); }
@@ -60,19 +61,17 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
           <div className="row"><button className="quiet" title={hidden.includes(l.id) ? 'Show while editing' : 'Hide while editing'} onClick={() => setHidden(h => (h.includes(l.id) ? h.filter(y => y !== l.id) : [...h, l.id]))}>{hidden.includes(l.id) ? '○' : '●'}</button><b className="grow">{l.name}</b>{l.id === main && <small>main</small>}
             <MenuButton className="quiet" label="+" title={`Add to ${l.name}`} items={() => newObjects(y => add(y, l.id))} /></div>
           {[...els].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={e.id === pick} onClick={() => { setPick(e.id); setTab('Object'); }}>{nameOf(e)}{e.screenIDs?.length ? ' ◧' : ''}</button>)}
-          <div className="row"><MediaPicker show={show} value={m} none={l.id === mainMedia ? 'Keeps what is playing' : 'No media'} set={v => setMedia(l.id, v)} />{m && <button title="Media settings" onClick={() => setInspect(l.id)}>⚙</button>}</div></div>; })}</div>
+          <MediaPicker show={show} value={m} title={`Media for ${l.name}`} none={l.id === mainMedia ? 'Keeps what is playing' : 'No media'} set={v => setMedia(l.id, v)}>{m && <button type="button" className="quiet" title="Media settings" onClick={() => setInspect(l.id)}>⚙</button>}</MediaPicker></div>; })}</div>
       <div className="stage-side"><div className="row bar"><span className="muted">Slide {at + 1} of {all.length}</span></div><SizeBar size={size} show={show} role="audience" usual="Every layer, 1920 × 1080" own={hasOwn(size.key, x.elements)} spread={() => edit({ elements: x.elements.map(e => changeElement(e, size.key, { box: spread(boxOf(e, usual), size.aspect), rotation: turnOf(e, usual) })) })} plain={() => edit({ elements: x.elements.map(e => plainAt(e, size.key!)) })} />
         <Measure value={measure}><Board aspect={size.aspect} turn={(id, rotation) => editOne(id, { rotation })} pick={pick} setPick={id => { setPick(id); if (id) setTab('Object'); }} move={(id, box) => editOne(id, { box })}
           items={drawing.flatMap(l => l.elements).map(e => heldBy(e, theme, measured))} under={<>{!drawing.some(l => l.media) && <>{theme.background.a > 0 && <div className="fill" style={{ background: M.css(theme.background) }} />}{theme.media && <Media m={theme.media} live={false} />}</>}
             {drawing.map(l => <div key={l.id} className="fill">{l.media && <Media m={l.media} live={false} />}{l.id === main && x.background && <div className="fill" style={{ background: M.css(x.background) }} />}
-              <div className="fill"><Canvas top><div className="canvas">{l.id === main && theme.elements?.map(e => <Element key={e.id} e={e} theme={theme} themeBox={false} live={false} />)}{l.elements.map(e => <Element key={e.id} e={e} theme={theme} live={false} />)}</div></Canvas></div></div>)}</>} /></Measure></div>
+              <div className="fill"><Canvas top><div className="canvas">{M.themeOn(theme, l.id, main, screen?.id).elements?.map(e => <Element key={e.id} e={e} theme={theme} themeBox={false} live={false} />)}{l.elements.map(e => <Element key={e.id} e={e} theme={theme} live={false} />)}</div></Canvas></div></div>)}</>} /></Measure></div>
       <div className="props"><Tabs value={tab} set={setTab} options={TABS} />
         {tab === 'Object' && (!el ? <p className="muted">Nothing is selected.</p> : <>
           {el.kind === 'text' && <Field label="Words"><textarea rows={4} value={el.text} onChange={e => (M.isWords(el) ? set(withWords(x, e.target.value, el.id)) : editEl({ text: e.target.value, spans: undefined }))} /></Field>}
           <Field label="Name"><input value={el.name} placeholder={nameOf(el)} onChange={e => editEl({ name: e.target.value })} /></Field>
-          <Field label="Layer"><Pick label="Layer" value={el.layerID ?? main} set={v => editEl({ layerID: v === main ? undefined : v })} options={layers.map(l => ({ id: l.id, title: l.name + (l.id === main ? ' (main)' : '') }))} /></Field>
-          <div className="field"><span>Outputs</span><div><Check label="Every output with this layer" on={!el.screenIDs?.length} set={v => editEl({ screenIDs: v ? undefined : show.screens.slice(0, 1).map(c => c.id) })} />
-            {!!el.screenIDs?.length && show.screens.filter(c => c.role === 'audience').map(c => <Check key={c.id} label={c.name} on={el.screenIDs!.includes(c.id)} set={v => { const n = v ? [...el.screenIDs!, c.id] : el.screenIDs!.filter(y => y !== c.id); if (n.length) editEl({ screenIDs: n }); }} />)}</div></div>
+          <OnLayer el={el} set={editEl} show={show} main={main} />
           <Place b={drawnBox(el, theme, measured)} set={box => editEl({ box })} turn={turnOf(el, theme)} setTurn={rotation => editEl({ rotation })} off={size.off} />
           <ObjectLook el={el} set={editEl} show={show} theme={theme} plain drawn={measured[el.id]?.k} inspect={() => setInspect('el')} />
           <div className="row"><button onClick={() => { const n = x.elements.filter(e => e !== base); edit({ elements: [...n, base!] }); }}>To front</button><button onClick={() => { const n = x.elements.filter(e => e !== base); edit({ elements: [base!, ...n] }); }}>To back</button><button onClick={twin}>Duplicate</button><button className="danger" onClick={() => { edit({ elements: x.elements.filter(e => e !== base) }); setPick(undefined); }}>Delete</button></div></>)}

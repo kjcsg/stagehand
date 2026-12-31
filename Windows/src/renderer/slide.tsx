@@ -132,18 +132,23 @@ export function Element({ e, theme, themeBox = true, live, start, clock }: { e: 
 }
 
 /** `slideMedia` draws the media a slide fires under its words, for thumbnails. */
+/** How far back one of the usual layers is. */
+const depth = (e: M.SlideElement) => M.LAYERS.findIndex(l => l.id === e.layerID);
 export const Slide = memo(function Slide({ slide, theme, themeBackground = true, live = false, slideMedia = false, start, clock }: {
   slide: M.Slide; theme: M.Theme; themeBackground?: boolean; live?: boolean; slideMedia?: boolean; start?: number; clock?: Clock;
 }) {
   const own = slideMedia ? [slide.media, ...Object.values(slide.layerMedia ?? {})].find(m => m && m.kind !== 'audio') : undefined;
+  // An output is given one layer's things at a time. A small picture of a slide has them all, those on other layers in front.
+  const things = (front: boolean) => theme.elements?.filter(e => front === (!live && !!e.layerID && e.layerID !== 'media')).sort((a, b) => (front ? depth(b) - depth(a) : 0)).map(e => <Element key={e.id} e={e} theme={theme} themeBox={false} live={live} clock={clock} />);
   return <div className="canvas">
     {own ? <Media m={own} live={false} /> : themeBackground && <>
       {theme.background.a > 0 && <div className="fill" style={{ background: M.css(theme.background) }} />}
       {theme.media && <Media m={theme.media} live={live} startedAt={start} />}
     </>}
     {slide.background && <div className="fill" style={{ background: M.css(slide.background) }} />}
-    {theme.elements?.map(e => <Element key={e.id} e={e} theme={theme} themeBox={false} live={live} clock={clock} />)}
+    {things(false)}
     {slide.elements.map(e => <Element key={e.id} e={e} theme={theme} live={live} start={start} clock={clock} />)}
+    {things(true)}
   </div>;
 });
 

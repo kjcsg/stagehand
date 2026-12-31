@@ -5,7 +5,8 @@ import * as M from '../core/model.ts';
 import { changeElement, elementAt, plainAt, spread } from '../core/sizes.ts';
 import { Board, Place, type Held } from './board.tsx';
 import { hasOwn, SizeBar, useSize } from './sizes.tsx';
-import { Check, ColorBox, Dialog, Field, MediaPicker, MenuButton, Num, Slider, type MenuItem } from './kit.tsx';
+import { Pick, Check, ColorBox, Dialog, Field, MenuButton, Num, Slider, type MenuItem } from './kit.tsx';
+import { MediaPicker } from './pickmedia.tsx';
 import { Element } from './slide.tsx';
 import { TextStyleBox } from './style.tsx';
 import { Measure, useMeasured, type Measured } from './words.tsx';
@@ -25,12 +26,20 @@ const NEW: [string, () => Partial<M.SlideElement>][] = [
 /** Everything that can be put on a canvas, as a menu. */
 export const newObjects = (add: (e: Partial<M.SlideElement>) => void): MenuItem[] => [...NEW.map(([title, make]) => ({ title, run: () => add(make()) })), { title: 'Shape', items: (['rectangle', 'ellipse', 'triangle', 'line'] as const).map(shape => ({ title: shape[0].toUpperCase() + shape.slice(1), run: () => add({ kind: 'shape', shape, box: { x: 760, y: 390, w: 400, h: 300 } }) })) }];
 
+/** Which layer a thing is on, and which outputs show it there. */
+export function OnLayer({ el, set, show, main }: { el: M.SlideElement; set: (x: Partial<M.SlideElement>) => void; show: M.ShowConfig; main: string }) {
+  const outs = show.screens.filter(c => c.role === 'audience');
+  return <><Field label="Layer"><Pick label="Layer" value={el.layerID ?? main} set={v => set({ layerID: v === main ? undefined : v })} options={[...M.layersOf(show)].reverse().map(l => ({ id: l.id, title: l.name + (l.id === main ? ' (main)' : '') }))} /></Field>
+    <div className="field"><span>Outputs</span><div><Check label="Every output with this layer" on={!el.screenIDs?.length} set={v => set({ screenIDs: v ? undefined : outs.slice(0, 1).map(c => c.id) })} />
+      {!!el.screenIDs?.length && outs.map(c => <Check key={c.id} label={c.name} on={el.screenIDs!.includes(c.id)} set={v => { const n = v ? [...el.screenIDs!, c.id] : el.screenIDs!.filter(y => y !== c.id); if (n.length) set({ screenIDs: n }); }} />)}</div></div></>;
+}
+
 /** Everything about a thing but its place. `theme` is what words without a style of their own follow. */
 export function ObjectLook({ el, set, show, theme, inspect, plain, drawn }: { el: M.SlideElement; set: (x: Partial<M.SlideElement>) => void; show: M.ShowConfig; theme?: M.Theme; inspect?: () => void; /** Leaves out the words themselves. */ plain?: boolean; /** How much bigger or smaller than set the words are drawn. */ drawn?: number }) {
   const style = M.styleOf(el, (theme ?? show.themes[0]).text);
   return <>
     {el.kind === 'text' && !plain && <Field label="Words"><textarea rows={3} value={el.text} onChange={e => set({ text: e.target.value, spans: undefined })} /></Field>}
-    {el.kind !== 'text' && el.kind !== 'shape' && <div className="row end"><Field label="Shows"><MediaPicker show={show} value={el.source?.media?._0} set={m => set({ source: m && { media: { _0: m } } })} /></Field>{inspect && el.source?.media && <button title="Media settings" onClick={inspect}>⚙</button>}</div>}
+    {el.kind !== 'text' && el.kind !== 'shape' && <div className="row end"><div className="field"><span>Shows</span><MediaPicker show={show} value={el.source?.media?._0} settings={inspect ? undefined : 'In this box'} set={m => set({ source: m && { media: { _0: m } } })} /></div>{inspect && el.source?.media && <button title="Media settings" onClick={inspect}>⚙</button>}</div>}
     {el.kind === 'text' && <><h3>Text</h3>{theme && <Check label="Follow Presentation Theme" on={!el.style} set={v => set({ style: v ? undefined : structuredClone(theme.text) })} />}{theme && !el.style && <small className="muted">The theme is “{theme.name}”.</small>}
       {(!theme || el.style) && <TextStyleBox t={style} drawn={drawn} show={show} set={v => set({ style: { ...structuredClone(style), ...v }, ...(v.paint?.kind === 'cut' && !el.fill && !el.source ? { fill: M.BLACK } : style.paint?.kind === 'cut' && 'paint' in v && v.paint?.kind !== 'cut' && el.fill && M.css(el.fill) === M.css(M.BLACK) ? { fill: undefined } : {}) })} />}</>}
     <h3>{el.kind === 'text' ? 'Its box' : 'Look'}</h3>
@@ -46,7 +55,8 @@ export function ObjectLook({ el, set, show, theme, inspect, plain, drawn }: { el
 export function useNudge(b: M.Box | undefined, move: (b: M.Box) => void, remove?: () => void) {
   const f = useRef<(e: KeyboardEvent) => void>(() => {});
   f.current = e => {
-    if (!b || (e.target as HTMLElement).isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName)) return;
+    // Another window over the editor has the keys.
+    if (!b || document.querySelector('.browse') || (e.target as HTMLElement).isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName)) return;
     const by = e.shiftKey ? 20 : 2, to = ({ ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] } as Record<string, number[]>)[e.key];
     if (to) { e.preventDefault(); move({ ...b, x: b.x + to[0], y: b.y + to[1] }); }
     if (e.key === 'Delete' && remove) { e.preventDefault(); remove(); }

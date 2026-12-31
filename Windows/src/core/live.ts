@@ -27,6 +27,8 @@ export interface LiveState {
   focus?: Cue; activity: string[];
   /** What a slide has put on layers other than the main ones. */
   layers: Record<string, LayerLive>;
+  /** Layers cleared since the slide went up: what its theme has for them stays away until the next slide. */
+  off?: string[];
   /** How long the videos that have played are, in seconds, by path: the library often doesn't say. */
   lengths?: Record<string, number>;
 }
@@ -117,6 +119,7 @@ export class Live {
         clearTimeout(this.layerWaits.get(v._0));
         if (this.state.layers[v._0]) { const { [v._0 as string]: _, ...layers } = this.state.layers; this.set({ layers }); }
         if (v._0 === M.mainLayer(show)) return this.clearSlide();
+        if (this.state.slide && !this.state.off?.includes(v._0)) this.state = { ...this.state, off: [...(this.state.off ?? []), v._0] };
         if (v._0 === M.mainMediaLayer(show)) return this.stopMedia(true);
         switch (v._0 as M.Layer) {
           case 'slide': return this.clearSlide();
@@ -254,7 +257,7 @@ export class Live {
         this.clearAnnouncement();
         if (!s.media && M.showsSame(card, this.state.media)) { this.state = { ...this.state, mediaTransition: words }; this.stopMedia(); }
       }
-      this.state = { ...this.state, slide: cue, slideShownAt: now, focus: cue };
+      this.state = { ...this.state, slide: cue, slideShownAt: now, focus: cue, off: undefined };
       this.scheduleAdvance(p, cue, s, false);
     }
     if (s.media) this.playMedia(s.media, mediaT);
