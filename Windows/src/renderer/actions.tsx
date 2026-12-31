@@ -97,7 +97,7 @@ export function actionMenu(s: M.ShowConfig, add: (a: M.Action) => void): MenuIte
 export function ActionList({ show, actions, set, empty = 'Nothing yet.' }: { show: M.ShowConfig; actions: M.Action[]; set: (a: M.Action[]) => void; empty?: string }) {
   const move = (i: number, by: number) => { const n = [...actions]; [n[i], n[i + by]] = [n[i + by], n[i]]; set(n); };
   return <div className="actions">{!actions.length && <p className="muted">{empty}</p>}
-    {actions.map((a, i) => <div key={i} className="action"><span className="grow">{describe(a, show)}</span>
+    {actions.map((a, i) => <div key={i} className="action">{a.macro && <i className="swatch" style={{ background: M.css(show.macros.find(m => m.id === a.macro._0)?.color ?? M.CLEAR) }} />}<span className="grow">{describe(a, show)}</span>
       {a.wait && <Num label="Seconds" value={a.wait._0} min={0} step={0.5} set={_0 => set(actions.map((x, k) => (k === i ? { wait: { _0 } } : x)))} />}
       <button className="quiet" aria-label="Earlier" disabled={!i} onClick={() => move(i, -1)}>↑</button><button className="quiet" aria-label="Later" disabled={i === actions.length - 1} onClick={() => move(i, 1)}>↓</button>
       <button className="quiet" aria-label="Remove" onClick={() => set(actions.filter((_, k) => k !== i))}>✕</button><ActionFields a={a} show={show} set={n => set(actions.map((x, k) => (k === i ? n : x)))} /></div>)}

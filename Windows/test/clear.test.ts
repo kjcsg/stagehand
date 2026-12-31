@@ -46,3 +46,10 @@ test('stepping round a slideshow by hand does not start the music over', () => {
   const t = setup(); t.p.groups[0].slides[0].actions = [{ macro: { _0: t.macro.id } }]; t.go(); const music = t.live.state.audio!.id;
   for (let i = 0; i < 3; i++) t.live.perform({ next: {} }); assert.equal(t.live.state.slide?.index, 0); assert.equal(t.live.state.audio!.id, music); t.end();
 });
+
+test('a sermon macro on a slide sets the look, clears and starts the clock, and the slide stays', () => {
+  const t = setup(), look = t.show.looks[1] ?? t.show.looks[0], timer = t.show.timers[0]; let on = ''; (t.live as any).lib.setLook = (id: string) => { on = id; };
+  t.macro.actions = [{ setLook: { _0: look.id } }, { clearAll: {} }, { startTimer: { _0: timer.id } }]; t.p.slideshow = undefined; t.p.groups[0].slides[0].actions = [{ macro: { _0: t.macro.id } }];
+  t.live.perform({ triggerSlide: { presentation: t.old.id, index: 0 } }); t.live.perform({ playMedia: { _0: t.back } }); t.go();
+  assert.equal(t.live.state.slide?.presentationID, t.p.id); assert.equal(on, look.id); assert.ok(t.live.state.timers[timer.id].running); assert.equal(t.live.state.media, undefined);
+});

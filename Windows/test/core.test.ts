@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import * as M from '../src/core/model.ts';
 import { applyLyrics, lyricsText, parseLyrics } from '../src/core/lyrics.ts';
 import { starterPlaylist, starterPresentations, starterShow } from '../src/core/defaults.ts';
-import { Live, formatTime, messageFields, nextService, renderMessage, timerValue, fillWords } from '../src/core/live.ts';
+import { Live, formatTime, messageFields, nextService, renderMessage, readLength, timerColor, timerValue, fillWords } from '../src/core/live.ts';
 import { screenView } from '../src/core/view.ts';
 import { importFile } from '../src/core/import.ts';
 import { readRTF } from '../src/core/rtf.ts';
@@ -327,4 +327,13 @@ test('bibles from services: free downloads, ESV text and API.Bible pieces', asyn
   const text = (t: string, id?: string) => ({ type: 'text', text: t, attrs: id ? { verseId: id } : {} }), num = (n: number) => ({ name: 'verse', type: 'tag', attrs: { number: String(n), style: 'v' }, items: [text(String(n))] });
   const got = apiBible([{ name: 'para', type: 'tag', attrs: { style: 's1' }, items: [text('Heading')] }, { name: 'para', type: 'tag', attrs: { style: 'q1' }, items: [num(16), text('For God', 'JHN.3.16')] }, { name: 'para', type: 'tag', attrs: { style: 'q2' }, items: [{ name: 'char', type: 'tag', items: [text('so loved', 'JHN.3.16')] }, text(',', 'JHN.3.16'), num(17), text('the world.')] }], s);
   assert.deepEqual(got.map(v => [v.verse, v.text]), [[16, 'For God so loved,'], [17, 'the world.']]);
+});
+
+test('a timer turns the colors it was given, and may stop at zero', () => {
+  const o = M.hex('#FF9F0A')!, r = M.hex('#FF453A')!, def = { id: 'T', name: 'T', kind: 'countdown', duration: 300, target: '', allowsOverrun: true, cues: [], colors: [{ id: '1', at: 0, color: r }, { id: '2', at: 120, color: o }] } as M.TimerDef;
+  assert.deepEqual([300, 121, 120.9, 1, 0.9, -5].map(v => timerColor(def, v)), [undefined, undefined, o, o, r, r]);
+  assert.equal(timerColor({ ...def, colors: [def.colors![1]] }, -5), undefined, 'the usual color for being over is left to the screen');
+  assert.deepEqual([99, 100, 400].map(v => timerColor({ ...def, kind: 'elapsed', colors: [{ id: '1', at: 100, color: o }, { id: '2', at: 300, color: r }] }, v)), [undefined, o, r]);
+  assert.equal(timerValue({ ...def, allowsOverrun: false }, { running: true, startedAt: 1000, banked: 0 }, 401_000), 0); assert.equal(timerValue(def, { running: true, startedAt: 1000, banked: 0 }, 401_000), -100);
+  assert.deepEqual(['2:00', '90', '-0:30', '1:00:05', 'x'].map(readLength), [120, 90, -30, 3605, undefined]);
 });

@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { clock12, onFrame, readClock, readTime, timecode } from '../core/timecode.ts';
+import { formatTime, readLength } from '../core/live.ts';
 import type { AppState, Patch } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { Canvas, Slide } from './slide.tsx';
@@ -62,6 +63,14 @@ export function Num({ value, set, min = 0, max = 9999, step = 1, label, late, di
   useEffect(() => () => { if (!wait.current) return; clearTimeout(wait.current); if (late) latest.current.set(parseFloat(latest.current.t)); }, []);
   const done = () => { clearTimeout(wait.current); wait.current = undefined; const n = parseFloat(t); if (Number.isFinite(n)) { const c = Math.min(max, Math.max(min, n)); setT(String(c)); if (c !== value) set(c); } else setT(String(value)); };
   return <input type="number" disabled={disabled} aria-label={label} value={t} min={min} max={max} step={step} onChange={e => ((e.nativeEvent as InputEvent).inputType ? setT(e.target.value) : step1(e.target.value))} onBlur={done} onKeyDown={e => { if (e.key === 'Enter') done(); }} />;
+}
+/** So many minutes and seconds, like 2:00. The arrow keys go a second at a time, or ten with Shift. */
+export function Length({ value, set, label, below }: { value: number; set: (v: number) => void; label: string; /** Less than nothing is allowed. */ below?: boolean }) {
+  const shown = formatTime(value), [t, setT] = useState(shown), put = (v: number) => { const n = below ? v : Math.max(0, v); setT(formatTime(n)); if (n !== value) set(n); };
+  useEffect(() => setT(shown), [shown]);
+  const done = () => { if (t === shown) return; const v = readLength(t); if (v === undefined) setT(shown); else put(v); };
+  return <input className="time short" aria-label={label} title="Minutes and seconds, like 2:00" value={t} onFocus={e => e.target.select()} onChange={e => setT(e.target.value)} onBlur={done}
+    onKeyDown={e => { if (e.key === 'Enter') done(); if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); put((readLength(t) ?? value) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)); } }} />;
 }
 /** A time to the frame. The arrow keys go a frame at a time, or ten with Shift. */
 export function Time({ value, set, fps, label, max = Infinity, disabled }: { value: number; set: (v: number) => void; fps: number; label: string; max?: number; disabled?: boolean }) {

@@ -14,7 +14,7 @@ const ADJUST = ['alignX', 'alignY', 'rotation', 'hue', 'grayscale', 'sepia', 'in
 const OURS: Record<string, string[]> = {
   '': ['slideshow', 'folder', 'layers', 'mainLayerID', 'mainMediaLayerID', 'mainScreenID', 'folders', 'serviceFolders', 'mediaFolders', 'themeFolders', 'stageFolders', 'copyright', 'sections', 'labels', 'favoriteTransitions', 'noBackgrounds'],
   adjust: ADJUST, elements: ['layerID', 'screenIDs'], slides: ['layerMedia', 'themeID', 'afterMedia', 'everyRound'], themes: ['folder', 'layerMedia', 'elements'],
-  playlists: ['folder'], items: ['screenName', 'of', 'more'], stageLayouts: ['folder', 'extras', 'shape'],
+  playlists: ['folder'], timers: ['colors'], items: ['screenName', 'of', 'more'], stageLayouts: ['folder', 'extras', 'shape'],
 };
 const plain = (v: Any) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isMedia = (v: Any) => typeof v.path === 'string' && typeof v.kind === 'string', isStyle = (v: Any) => 'hAlign' in v && 'lineSpacing' in v;

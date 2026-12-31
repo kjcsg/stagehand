@@ -654,6 +654,18 @@ export function timerValue(def: M.TimerDef, run: TimerRun | undefined, now: numb
   return def.allowsOverrun ? left : Math.max(0, left);
 }
 
+/** The color a timer has turned by now, if any. It turns as the time it was given for comes up on the screen. */
+export function timerColor(def: M.TimerDef, v: number): M.RGBA | undefined {
+  const l = def.colors ?? [], up = def.kind === 'elapsed', due = l.filter(c => (up ? v >= c.at : Math.floor(v) <= c.at)).sort((a, b) => (up ? b.at - a.at : a.at - b.at))[0];
+  // Past zero, a color meant for before it gives way to the one for being over, where there is one.
+  return due && !up && v <= -1 && due.at > 0 ? undefined : due?.color;
+}
+/** "2:00", "90" or "-0:30" as seconds. */
+export function readLength(s: string): number | undefined {
+  const m = /^\s*([-−]?)\s*(?:(\d+):)?(?:(\d+):)?(\d+)\s*$/.exec(s); if (!m) return undefined;
+  const [, minus, a, b, c] = m, n = (b === undefined ? Number(a ?? 0) * 60 : Number(a) * 3600 + Number(b) * 60) + Number(c); return minus && n ? -n : n;
+}
+
 export function formatTime(s: number): string {
   const t = Math.floor(Math.abs(s)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), p = (n: number) => String(n).padStart(2, '0');
   return (s < 0 && t > 0 ? '-' : '') + (h ? `${h}:${p(m)}:${p(t % 60)}` : `${m}:${p(t % 60)}`);

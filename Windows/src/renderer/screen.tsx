@@ -2,7 +2,7 @@
 import type { Sound } from './mix.ts';
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
-import { formatTime, seconds, timerValue } from '../core/live.ts';
+import { formatTime, seconds, timerColor, timerValue } from '../core/live.ts';
 import { courseOf, where } from '../core/playing.ts';
 import { stageChords } from '../core/chords.ts';
 import type { ScreenView, ShownSlide, StageView, ViewLayer, ViewMedia } from '../core/view.ts';
@@ -173,10 +173,10 @@ export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: Stag
     case 'timer': {
       const t = clock.timers.find(x => x.def.id === i.timerID);
       if (!t) return null;
-      const n = timerValue(t.def, t.run, now, clock.serviceTimes), text = formatTime(n);
+      const n = timerValue(t.def, t.run, now, clock.serviceTimes), text = formatTime(n), turned = timerColor(t.def, n);
       return fit(<>
         {(i.showLabel ?? true) && <div style={{ fontSize: '0.3em', color: M.css(i.labelColor ?? M.rgba(0.55, 0.55, 0.55)) }}>{t.def.name.toUpperCase()}</div>}
-        <div style={{ color: n < 0 ? M.css(i.overrunColor ?? M.rgba(1, 0.27, 0.23)) : undefined }}>{text}</div>
+        <div style={{ color: turned ? M.css(turned) : n < 0 ? M.css(i.overrunColor ?? M.rgba(1, 0.27, 0.23)) : undefined }}>{text}</div>
       </>, [digits(text)]);
     }
     case 'videoCountdown': {

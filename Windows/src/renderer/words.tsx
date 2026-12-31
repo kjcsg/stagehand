@@ -1,7 +1,7 @@
 // Words on a slide: styled, formatted, shrunk to fit, filled in when live, and built on as the slide goes live.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
-import { fillWords, formatTime, hasLiveWords, timerValue } from '../core/live.ts';
+import { fillWords, formatTime, hasLiveWords, timerColor, timerValue } from '../core/live.ts';
 import type { TimerInfo } from '../core/view.ts';
 
 /** What live words need to fill themselves in. */
@@ -116,6 +116,11 @@ export function Words({ text, spans, style, clock = NO_CLOCK, start }: { text: s
   const live = hasLiveWords(text), now = useNow(live && clock !== NO_CLOCK);
   // Formatting belongs to the words it was made for; when they were changed elsewhere it is left off.
   let runs: Run[] = spans?.length && spans.map(s => s.text).join('') === text ? spans : [{ text }];
+  // A timer that has turned a color stands out from the words around it.
+  if (live) runs = runs.flatMap(r => r.text.split(/(\{timer:[^}]+\})/i).filter(Boolean).map(t => {
+    const name = /^\{timer:([^}]+)\}$/i.exec(t)?.[1].trim().toLowerCase(), d = name ? clock.timers.find(x => x.def.name.toLowerCase() === name) : undefined, color = d && timerColor(d.def, timerValue(d.def, d.run, now, clock.serviceTimes));
+    return { ...r, text: t, ...(color ? { color } : {}) };
+  }));
   runs = runs.map(r => ({ ...r, text: M.cased(style, live ? fillWords(r.text, now, timerNamed(clock, now)) : r.text) }));
   runs = M.lined(style, runs);
   const mark = MARKER[style.list];

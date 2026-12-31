@@ -174,6 +174,8 @@ export interface ServiceTime { id: string; weekday: number; hour: number; minute
 export interface TimerDef {
   id: string; name: string; kind: 'countdown' | 'countdownToTime' | 'elapsed' | 'toNextService';
   duration: number; target: string; allowsOverrun: boolean; cues: { at: number; actions: Action[] }[];
+  /** The color its time turns, from so many seconds left, or counted when it counts up. Below zero is past the end. */
+  colors?: { id: string; at: number; color: RGBA }[];
 }
 export interface Macro { id: string; name: string; color: RGBA; actions: Action[]; moment: boolean; icon?: string; stepsBy?: string }
 export interface LowerThird {

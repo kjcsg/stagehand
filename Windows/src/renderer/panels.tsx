@@ -1,7 +1,7 @@
 // The right side of the operator window: what is live, what clears it, and the tools for the service.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as M from '../core/model.ts';
-import { formatTime, messageFields, renderMessage, timerValue } from '../core/live.ts';
+import { formatTime, messageFields, renderMessage, timerColor, timerValue } from '../core/live.ts';
 import { layoutView, screenView } from '../core/view.ts';
 import { nextName } from '../core/names.ts';
 import type { AppState, Surface } from '../core/api.ts';
@@ -16,7 +16,7 @@ import { music, Playing } from './playing.tsx';
 import { Screen } from './screen.tsx';
 import { isMultiview } from './stage.tsx';
 import { useNow } from './words.tsx';
-import { Ask, Check, ClockTime, editShow, Field, type MenuItem, message, Num, perform, Pick, Popover, Tabs } from './kit.tsx';
+import { Ask, Check, ClockTime, ColorBox, editShow, Field, Length, type MenuItem, message, Num, perform, Pick, Popover, Tabs } from './kit.tsx';
 
 /** What the preview can show: any output, or a layout that watches several. */
 export function Monitor({ s, shows, setShows, edit }: { s: AppState; shows?: string; setShows: (id: string) => void; edit: (layout: string) => void }) {
@@ -106,15 +106,22 @@ function Macros({ s, menu }: { s: AppState; menu: PopMenu }) {
     <button style={{ marginTop: 8 }} onClick={() => { const m: M.Macro = { id: M.uuid(), name: 'New macro', color: M.hex('#8FD0C0')!, actions: [], moment: false }; editShow({ macros: [...l, m] }); setOpen(m.id); }}>New macro</button>{l.length > 0 && <p className="muted hint">Click to run one, drag it onto a slide, or right-click to edit it.</p>}{open && <MacroEditor show={s.show} id={open} onClose={() => setOpen(undefined)} />}</>;
 }
 
+const ORANGE = M.hex('#FF9F0A')!, RED = M.hex('#FF453A')!;
 function Timers({ s, menu }: { s: AppState; menu: PopMenu }) {
   const now = useNow(true), set = (timers: M.TimerDef[]) => void call('editShow', { timers });
   const change = (t: M.TimerDef, x: Partial<M.TimerDef>) => set(s.show.timers.map(y => (y.id === t.id ? { ...y, ...x } : y)));
-  return <>{s.show.timers.map(t => { const run = s.live.timers[t.id], v = timerValue(t, run, now, s.show.serviceTimes), at = new Date(t.target); return <div key={t.id} className="timer" onContextMenu={e => menu(e, [{ title: 'Delete timer', danger: true, run: () => set(s.show.timers.filter(x => x.id !== t.id)) }])}>
-    <div className="row"><input className="grow plain" aria-label="Timer name" key={t.name} defaultValue={t.name} onBlur={e => { if (e.target.value.trim() && e.target.value !== t.name) change(t, { name: e.target.value.trim() }); }} /><strong className={v < 0 ? 'over' : ''}>{formatTime(v)}</strong></div>
+  const [open, setOpen] = useState<string>();
+  const more = (t: M.TimerDef) => { const up = t.kind === 'elapsed', l = t.colors ?? [], put = (colors: M.TimerDef['colors']) => change(t, { colors: colors?.length ? colors : undefined }), one = (id: string, x: Partial<(typeof l)[number]>) => put(l.map(c => (c.id === id ? { ...c, ...x } : c)));
+    return <div className="timer-more">{!up && <Check label="Keep counting past zero" on={t.allowsOverrun} set={allowsOverrun => change(t, { allowsOverrun })} />}
+      {l.map(c => <div key={c.id} className="row"><span className="muted">At</span><Length label="Changes color at" below={!up} value={c.at} set={at => one(c.id, { at })} /><span className="muted">{up ? 'counted' : c.at < 0 ? 'past the end' : 'left'}, turn</span><ColorBox label="Turns this color" alpha={false} value={c.color} set={color => one(c.id, { color })} /><span className="grow" /><button className="quiet" aria-label="Remove this color change" onClick={() => put(l.filter(x => x !== c))}>✕</button></div>)}
+      <button onClick={() => put([...l, up ? { id: M.uuid(), at: 300, color: ORANGE } : l.some(c => c.at === 120) ? { id: M.uuid(), at: l.some(c => c.at === 0) ? 60 : 0, color: RED } : { id: M.uuid(), at: 120, color: ORANGE }])}>Add a color change</button></div>; };
+  return <>{s.show.timers.map(t => { const run = s.live.timers[t.id], v = timerValue(t, run, now, s.show.serviceTimes), at = new Date(t.target), turned = timerColor(t, v); return <div key={t.id} className="timer" onContextMenu={e => menu(e, [{ title: 'Delete timer', danger: true, run: () => set(s.show.timers.filter(x => x.id !== t.id)) }])}>
+    <div className="row"><input className="grow plain" aria-label="Timer name" key={t.name} defaultValue={t.name} onBlur={e => { if (e.target.value.trim() && e.target.value !== t.name) change(t, { name: e.target.value.trim() }); }} /><strong className={v < 0 ? 'over' : ''} style={turned && { color: M.css(turned) }}>{formatTime(v)}</strong></div>
     <div className="row"><Pick label="Kind" value={t.kind} set={kind => change(t, { kind })} options={[{ id: 'countdown', title: 'Count down' }, { id: 'countdownToTime', title: 'To a time' }, { id: 'elapsed', title: 'Count up' }, ...(s.show.serviceTimes.length ? [{ id: 'toNextService' as const, title: 'To next service' }] : [])]} />
       {t.kind === 'countdown' && <><Num label="Minutes" value={t.duration / 60} step={1} max={600} set={m => change(t, { duration: Math.round(m * 60) })} /><span className="muted">min</span></>}
       {t.kind === 'countdownToTime' && <ClockTime label="Time" hour={at.getHours()} minute={at.getMinutes()} set={(h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); change(t, { target: M.isoDate(d) }); }} />}
-      <span className="grow" /><button onClick={() => perform({ [run?.running ? 'stopTimer' : 'startTimer']: { _0: t.id } })}>{run?.running ? 'Stop' : 'Start'}</button><button onClick={() => perform({ resetTimer: { _0: t.id } })}>Reset</button></div></div>; })}
+      <span className="grow" /><button onClick={() => perform({ [run?.running ? 'stopTimer' : 'startTimer']: { _0: t.id } })}>{run?.running ? 'Stop' : 'Start'}</button><button onClick={() => perform({ resetTimer: { _0: t.id } })}>Reset</button></div>
+    <button className="quiet timer-options" title="Colors and what happens at zero" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? undefined : t.id)}>{open === t.id ? '▾' : '▸'} Options</button>{open === t.id && more(t)}</div>; })}
     <button onClick={() => set([...s.show.timers, { id: M.uuid(), name: 'New timer', kind: 'countdown', duration: 300, target: M.isoDate(), allowsOverrun: true, cues: [] }])}>Add a timer</button></>;
 }
 
