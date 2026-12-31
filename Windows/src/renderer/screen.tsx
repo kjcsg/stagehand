@@ -196,8 +196,9 @@ export function StageItem({ i, s, clock, now, sound, sample }: { sample?: string
       return text === undefined ? null : fit(cased(around(text)), [digits(text)]);
     }
     case 'screen': {
-      const v = i.screenID ? s.screens?.[i.screenID] : undefined, k = v ? v.width / v.height / (i.box.w / i.box.h) : 1;
-      return <div style={{ ...box, padding: 0, background: i.fill ? M.css(i.fill) : '#000', overflow: 'hidden' }}>{v && <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: k >= 1 ? '100%' : `${k * 100}%`, height: k >= 1 ? `${100 / k}%` : '100%', overflow: 'hidden' }}><Screen v={v} sound={sound} /></div>}</div>;
+      // The frame is the output's own shape, so any black in it is on that screen too.
+      const v = i.screenID ? s.screens?.[i.screenID] : undefined, b = M.outputBox({ ...i.box, x: 0, y: 0 }, v);
+      return <div style={{ ...box, inset: undefined, left: b.x, top: b.y, width: b.w, height: b.h, padding: 0, background: i.fill ? M.css(i.fill) : '#000', overflow: 'hidden' }}>{v && <Screen v={v} sound={sound} />}</div>;
     }
     case 'stageMessage': return s.message ? fit(cased(s.message), [s.message], i.borderColor || i.fill ? undefined : { border: `${i.borderWidth ?? 4}px solid ${M.css(i.color)}`, borderRadius: i.cornerRadius ?? 16 }) : null;
     case 'groupName': return words(around((s.current?.group.name ?? '') + ((i.showKey ?? true) && s.current?.slide.chords && s.key ? `  ·  Key ${s.key}` : '')));

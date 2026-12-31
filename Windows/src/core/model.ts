@@ -555,15 +555,58 @@ export function withStageStyle(i: StageItem, x: Partial<TextStyle>): StageItem {
   return { ...i, ...own, ...(Object.keys(more).length ? { more: { ...i.more, ...more } } : {}) };
 }
 
+const shapeOf = (c: { width: number; height: number }) => (c.width > 0 && c.height > 0 ? c.width / c.height : 16 / 9);
+/** The part of its box that a picture of an output takes: as big as fits, in the middle, in the output's own shape. */
+export function outputBox(b: Box, c?: { width: number; height: number }): Box {
+  if (!c) return b;
+  const a = shapeOf(c), w = Math.min(b.w, b.h * a), h = w / a;
+  return { x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2, w, h };
+}
+/** After a side was pulled or a number typed, the other one follows, so the box stays in the output's shape. */
+export function keepShape(was: Box, now: Box, c?: { width: number; height: number }): Box {
+  if (!c) return now;
+  const a = shapeOf(c), dw = Math.abs(now.w - was.w), dh = Math.abs(now.h - was.h);
+  return dw < 0.01 && dh < 0.01 ? now : dw >= dh ? { ...now, h: now.w / a } : { ...now, w: now.h * a };
+}
+const GAP = 16, NAME = 48;
+/** Places for all outputs in their own shapes, in rows, as big as they go in the space, each with room for its name below. */
+export function packed(outputs: { width: number; height: number }[], W = 1920, H = 900): Box[] {
+  const n = outputs.length; if (!n) return [];
+  const shapes = outputs.map(shapeOf), ways: number[][] = [];
+  // Every way to break the list into rows; with a great many, only rows of equal length.
+  if (n <= 12) for (let m = 0; m < 1 << (n - 1); m++) { const rows = [1]; for (let i = 0; i < n - 1; i++) if (m >> i & 1) rows.push(1); else rows[rows.length - 1]++; ways.push(rows); }
+  else for (let k = 1; k <= n; k++) ways.push(Array.from({ length: Math.ceil(n / k) }, (_, r) => Math.min(k, n - r * k)));
+  let best: Box[] = [], most = -1;
+  for (const rows of ways) {
+    const room = H - rows.length * (NAME + GAP) - GAP; if (room <= 0) continue;
+    let at = 0; const list = rows.map(k => shapes.slice(at, (at += k))), full = list.map(r => (W - GAP * (r.length + 1)) / r.reduce((x, y) => x + y, 0));
+    if (full.some(h => h <= 0)) continue;
+    // No row higher than its share allows: the rows that are too high give way first, so the pictures come out alike in size.
+    let low = 0, high = Math.max(...full); for (let i = 0; i < 40; i++) { const cap = (low + high) / 2; if (full.reduce((x, h) => x + Math.min(h, cap), 0) > room) high = cap; else low = cap; }
+    const heights = full.map(h => Math.min(h, low)), area = list.reduce((x, r, k) => x + r.reduce((y, a) => y + Math.sqrt(a) * heights[k], 0), 0); if (area <= most) continue;
+    most = area; best = []; let y = GAP + (room - heights.reduce((x, h) => x + h, 0)) / 2;
+    list.forEach((r, k) => { const h = heights[k]; let x = (W - r.reduce((t, a) => t + a * h, 0) - GAP * (r.length - 1)) / 2; for (const a of r) { best.push({ x, y, w: a * h, h }); x += a * h + GAP; } y += h + NAME + GAP; });
+  }
+  return best.map(b => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) }));
+}
+const nameUnder = (b: Box): Box => ({ x: b.x, y: b.y + b.h + 4, w: b.w, h: 40 });
 /** Each output shows its own list of things, so a new layout for watching them all starts with every one on it. */
 export function multiview(s: ShowConfig): StageLayout {
-  const n = s.screens.length, across = n <= 1 ? 1 : n <= 4 ? 2 : 3, down = Math.ceil(n / across), W = 1920 / across, H = 900 / down, label = (text: string, box: Box) => element({ text, box, style: textStyle({ size: 34, weight: 600, shadow: false, shrinkToFit: true, vAlign: 'middle' }) });
-  const at = (k: number): Box => ({ x: (k % across) * W + 12, y: Math.floor(k / across) * H + 12, w: W - 24, h: H - 66 });
+  const at = packed(s.screens), label = (text: string, box: Box) => element({ text, box, style: textStyle({ size: 34, weight: 600, shadow: false, shrinkToFit: true, vAlign: 'middle' }) });
   return { id: uuid(), name: 'Multiview', folder: 'Multiviews', background: rgba(0.05, 0.055, 0.06), items: [
-    ...s.screens.map((c, k) => stageItem({ kind: 'screen', screenID: c.id, box: at(k) })),
+    ...s.screens.map((c, k) => stageItem({ kind: 'screen', screenID: c.id, box: at[k] })),
     stageItem({ kind: 'clock', box: { x: 12, y: 912, w: 620, h: 156 }, size: 110 }), stageItem({ kind: 'videoCountdown', box: { x: 650, y: 912, w: 620, h: 156 }, size: 110, color: REFRESH }),
     ...(s.timers[0] ? [stageItem({ kind: 'timer', timerID: s.timers[0].id, box: { x: 1288, y: 912, w: 620, h: 156 }, size: 100 })] : []),
-  ], extras: s.screens.map((c, k) => { const b = at(k); return label(c.name, { x: b.x, y: b.y + b.h + 4, w: b.w, h: 44 }); }) };
+  ], extras: s.screens.map((c, k) => label(c.name, nameUnder(at[k]))) };
+}
+/** Puts the outputs of a layout in rows in their own shapes, over the space they take now, and their names below them. All else stays. */
+export function rearranged(l: StageLayout, screens: ScreenConfig[]): StageLayout {
+  const on = l.items.flatMap(i => { const c = i.kind === 'screen' ? screens.find(c => c.id === i.screenID) : undefined; return c ? [{ i, c }] : []; }); if (!on.length) return l;
+  // Each name is the text nearest below its output.
+  const names = new Map<string, string>(); for (const { i, c } of on) { const e = (l.extras ?? []).filter(e => e.kind === 'text' && !names.has(e.id) && e.text.trim() === c.name.trim()).sort((a, b) => Math.hypot(a.box.x - i.box.x, a.box.y - i.box.y - i.box.h) - Math.hypot(b.box.x - i.box.x, b.box.y - i.box.y - i.box.h))[0]; if (e) names.set(e.id, i.id); }
+  const all = [...on.map(o => o.i.box), ...(l.extras ?? []).filter(e => names.has(e.id)).map(e => e.box)], x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y)), w = Math.max(...all.map(b => b.x + b.w)) - x, h = Math.max(...all.map(b => b.y + b.h)) - y;
+  const spots = packed(on.map(o => o.c), w + 2 * GAP, h + 2 * GAP), at = new Map(on.map((o, k) => [o.i.id, spots[k] && { ...spots[k], x: spots[k].x + x - GAP, y: spots[k].y + y - GAP }])); if (!spots.length) return l;
+  return { ...l, items: l.items.map(i => (at.get(i.id) ? { ...i, box: at.get(i.id)! } : i)), ...(l.extras ? { extras: l.extras.map(e => (names.has(e.id) ? { ...e, box: nameUnder(at.get(names.get(e.id)!)!) } : e)) } : {}) };
 }
 
 // MARK: Effects that move with a video
