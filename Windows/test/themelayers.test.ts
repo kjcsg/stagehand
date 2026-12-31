@@ -36,6 +36,7 @@ test("a look's theme gives its output its media, which carries on from slide to 
   const at = () => screenView(r.lib as never, r.live.state, 'B')!.layers.find(l => l.id === 'props')?.media;
   r.go(0); assert.equal(at()?.ref.id, 'led'); assert.equal(at()?.startedAt, 1000); assert.equal(r.media('A', 'props'), undefined); assert.equal(r.media('B', 'announcements'), 'ann', 'the rest comes from the slide');
   assert.ok(themeFills(r.lib as never, r.live.state).includes('props'));
-  now = 9000; r.go(1); assert.equal(at()?.startedAt, 1000); r.live.perform({ clear: { _0: 'props' } }); assert.equal(at(), undefined);
+  let told = 0; const was = r.live.onChange; r.live.onChange = () => { told++; was(); };
+  now = 9000; r.go(1); told = 0; r.live.perform({ clear: { _0: 'announcements' } }); assert.ok(told > 0, 'the screens hear of it'); assert.equal(at()?.startedAt, 1000); r.live.perform({ clear: { _0: 'props' } }); assert.equal(at(), undefined);
   r.live.perform({ clear: { _0: 'slide' } }); now = 12000; r.go(0); assert.equal(at()?.startedAt, 12000);
 });

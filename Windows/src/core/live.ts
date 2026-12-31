@@ -122,7 +122,7 @@ export class Live {
         clearTimeout(this.layerWaits.get(v._0));
         if (this.state.layers[v._0]) { const { [v._0 as string]: _, ...layers } = this.state.layers; this.set({ layers }); }
         if (v._0 === M.mainLayer(show)) return this.clearSlide();
-        if (this.state.slide && !this.state.off?.includes(v._0)) this.state = { ...this.state, off: [...(this.state.off ?? []), v._0] };
+        if (this.state.slide && !this.state.off?.includes(v._0)) this.set({ off: [...(this.state.off ?? []), v._0] });
         if (v._0 === M.mainMediaLayer(show)) return this.stopMedia(true);
         switch (v._0 as M.Layer) {
           case 'slide': return this.clearSlide();

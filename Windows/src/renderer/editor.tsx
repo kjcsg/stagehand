@@ -50,7 +50,9 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
   };
   useEffect(() => { const f = (e: KeyboardEvent) => keys.current(e); addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, []);
   if (!x) return null;
-  const drawing = [...layers].reverse().filter(l => drawn(l.id)).map(l => ({ id: l.id, media: mediaOn(l.id) ?? theme.layerMedia?.[l.id], elements: M.partFor(seen, l.id, main, screen?.id).elements }));
+  // An output's own theme in the look gives it its media and objects, as it does live.
+  const looks = look?.themeID ? show.themes.find(t => t.id === d.streamThemeID) ?? show.themes.find(t => t.id === look.themeID) : undefined, there = looks ? (size.key ? themeAt(looks, size.key) : looks) : theme;
+  const drawing = [...layers].reverse().filter(l => drawn(l.id)).map(l => ({ id: l.id, media: mediaOn(l.id) ?? there.layerMedia?.[l.id] ?? theme.layerMedia?.[l.id], elements: M.partFor(seen, l.id, main, screen?.id).elements }));
   const at = all.indexOf(x), inspected = inspect !== undefined ? (inspect === 'el' ? el?.source?.media?._0 : mediaOn(inspect)) : undefined;
 
   return <Dialog title={`Edit slides: ${d.name}`} size="full" onClose={save} footer={<>{undoing}<span className="grow muted">{pick ? 'Drag to move, pull a corner to resize. Hold Alt to turn snapping off. Arrow keys nudge.' : 'Click something on the slide to change it.'}</span><button onClick={leave}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
@@ -66,7 +68,7 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
         <Measure value={measure}><Board aspect={size.aspect} turn={(id, rotation) => editOne(id, { rotation })} pick={pick} setPick={id => { setPick(id); if (id) setTab('Object'); }} move={(id, box) => editOne(id, { box })}
           items={drawing.flatMap(l => l.elements).map(e => heldBy(e, theme, measured))} under={<>{!drawing.some(l => l.media) && <>{theme.background.a > 0 && <div className="fill" style={{ background: M.css(theme.background) }} />}{theme.media && <Media m={theme.media} live={false} />}</>}
             {drawing.map(l => <div key={l.id} className="fill">{l.media && <Media m={l.media} live={false} />}{l.id === main && x.background && <div className="fill" style={{ background: M.css(x.background) }} />}
-              <div className="fill"><Canvas top><div className="canvas">{M.themeOn(theme, l.id, main, screen?.id).elements?.map(e => <Element key={e.id} e={e} theme={theme} themeBox={false} live={false} />)}{l.elements.map(e => <Element key={e.id} e={e} theme={theme} live={false} />)}</div></Canvas></div></div>)}</>} /></Measure></div>
+              <div className="fill"><Canvas top><div className="canvas">{M.themeOn(there, l.id, main, screen?.id).elements?.map(e => <Element key={e.id} e={e} theme={there} themeBox={false} live={false} />)}{l.elements.map(e => <Element key={e.id} e={e} theme={theme} live={false} />)}</div></Canvas></div></div>)}</>} /></Measure></div>
       <div className="props"><Tabs value={tab} set={setTab} options={TABS} />
         {tab === 'Object' && (!el ? <p className="muted">Nothing is selected.</p> : <>
           {el.kind === 'text' && <Field label="Words"><textarea rows={4} value={el.text} onChange={e => (M.isWords(el) ? set(withWords(x, e.target.value, el.id)) : editEl({ text: e.target.value, spans: undefined }))} /></Field>}
