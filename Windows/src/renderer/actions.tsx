@@ -10,14 +10,14 @@ export function describe(a: M.Action, s: M.ShowConfig): string {
   switch (k) {
     case 'macro': return `Macro: ${named(s.macros, id)}`;
     case 'setLook': return `Look: ${named(s.looks, id)}`;
-    case 'setStageLayout': return `Stage layout: ${named(s.stageLayouts, v.layout)}${v.screen ? ` on ${named(s.screens, v.screen)}` : ''}`;
+    case 'setStageLayout': return `Stage layout: ${named(s.stageLayouts, v.layout)}${v.screen ? ` on ${named(s.screens, v.screen)}` : v.screenName ? ` on ${v.screenName}` : ''}`;
     case 'startTimer': return `Start ${named(s.timers, id)}`;
     case 'stopTimer': return `Stop ${named(s.timers, id)}`;
     case 'resetTimer': return `Reset ${named(s.timers, id)}`;
     case 'clearAll': return 'Clear everything';
     case 'clearToLogo': return 'Clear to logo';
     case 'clear': return `Clear ${named(M.layersOf(s), id)}`;
-    case 'toggleProp': return `Overlay: ${named(s.props, id)}`;
+    case 'toggleProp': return `${v.on === true ? 'Show overlay' : v.on === false ? 'Hide overlay' : 'Overlay'}: ${named(s.props, id)}`;
     case 'showMessage': return `Message: ${named(s.messages, id)}`;
     case 'hideMessage': return 'Hide the message';
     case 'stageMessage': return `To stage: ${id}`;
@@ -45,8 +45,8 @@ export function actionMenu(s: M.ShowConfig, add: (a: M.Action) => void): MenuIte
     { title: 'Clear', items: [one('Everything', { clearAll: {} }), one('To logo', { clearToLogo: {} }), ...each([...M.layersOf(s)].reverse(), _0 => ({ clear: { _0 } }))] },
     { title: 'Timer', items: s.timers.map(t => ({ title: t.name, items: [one('Start', { startTimer: { _0: t.id } }), one('Stop', { stopTimer: { _0: t.id } }), one('Reset', { resetTimer: { _0: t.id } })] })) },
     { title: 'Message', items: [...s.messages.map(m => one(m.name, { showMessage: { _0: m.id, _1: Object.fromEntries(messageFields(m.template).map(f => [f.name, f.start])) } })), one('Hide', { hideMessage: {} })] },
-    { title: 'Overlay', items: each(s.props, _0 => ({ toggleProp: { _0 } })) },
-    { title: 'Stage layout', items: each(s.stageLayouts, layout => ({ setStageLayout: { layout } })) },
+    { title: 'Overlay', items: s.props.map(p => ({ title: p.name, items: [one('Show', { toggleProp: { _0: p.id, on: true } }), one('Hide', { toggleProp: { _0: p.id, on: false } }), one('Show or hide', { toggleProp: { _0: p.id } })] })) },
+    { title: 'Stage layout', items: s.stageLayouts.map(l => ({ title: l.name, items: [one('On every stage display', { setStageLayout: { layout: l.id } }), ...s.screens.filter(c => c.role === 'stage').map(c => one(`On ${c.name}`, { setStageLayout: { screen: c.id, layout: l.id } }))] })) },
     { title: 'Media', items: [...s.media.map(m => one(M.mediaName(m), { playMedia: { _0: m } })), one('Pause', { pauseMedia: {} }), one('Resume', { resumeMedia: {} }), one('Stop music', { stopAudio: {} })] },
     { title: 'Wait', items: [0.5, 1, 2, 3, 5, 10].map(n => one(`${n} second${n === 1 ? '' : 's'}`, { wait: { _0: n } })) },
   ];

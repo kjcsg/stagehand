@@ -1,7 +1,7 @@
 // Small pieces the operator window is made of.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
-import { onFrame, readTime, timecode } from '../core/timecode.ts';
+import { clock12, onFrame, readClock, readTime, timecode } from '../core/timecode.ts';
 import type { AppState, Patch } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { Canvas, Slide } from './slide.tsx';
@@ -63,15 +63,25 @@ export function Time({ value, set, fps, label, max = Infinity, disabled }: { val
   return <input className="time" aria-label={label} title="Hours, minutes, seconds and frames. You can also type seconds, like 5.5" disabled={disabled} value={t} onFocus={e => e.target.select()} onChange={e => setT(e.target.value)} onBlur={done}
     onKeyDown={e => { if (e.key === 'Enter') done(); if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); put(onFrame((readTime(t, fps) ?? value) + ((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)) / fps, fps)); } }} />;
 }
+/** A time of day, typed any way people write one. */
+export function ClockTime({ hour, minute, set, label }: { hour: number; minute: number; set: (hour: number, minute: number) => void; label: string }) {
+  const shown = clock12(hour, minute), [t, setT] = useState(shown);
+  useEffect(() => setT(shown), [shown]);
+  const done = () => { const v = t === shown ? undefined : readClock(t, { hour, minute }); setT(v ? clock12(v.hour, v.minute) : shown); if (v && (v.hour !== hour || v.minute !== minute)) set(v.hour, v.minute); };
+  const by = (n: number) => { const v = readClock(t, { hour, minute }) ?? { hour, minute }, all = (v.hour * 60 + v.minute + n + 1440) % 1440; set(Math.floor(all / 60), all % 60); };
+  return <input className="clock-time" aria-label={label} title="Type it like 9:30 am, 6 pm or 18:30. The arrow keys go 5 minutes at a time." value={t} onFocus={e => e.target.select()} onChange={e => setT(e.target.value)} onBlur={done} onKeyDown={e => { if (e.key === 'Enter') done(); if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); by(e.key === 'ArrowUp' ? 5 : -5); } }} />;
+}
 /** A text box that saves when it is left or Enter is pressed. An empty name goes back to what it was. */
 export function Name({ value, set, label, className }: { value: string; set: (v: string) => void; label: string; className?: string }) {
   return <input key={value} className={className} aria-label={label} defaultValue={value} onBlur={e => { const v = e.target.value.trim(); if (v && v !== value) set(v); else e.target.value = value; }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = value; e.currentTarget.blur(); e.stopPropagation(); } }} />;
 }
-export function Slider({ label, value, set, min, max, step = 0.01, show, reset }: { label: string; value: number; set: (v: number) => void; min: number; max: number; step?: number; show?: (v: number) => string; reset?: number }) {
+/** A slider with its number beside it, which can be typed. `limits` is how far typing can go when that is past the slider. */
+export function Slider({ label, value, set, min, max, step = 0.01, unit = '', reset, limits = [min, max] }: { label: string; value: number; set: (v: number) => void; min: number; max: number; step?: number; unit?: '%' | '°' | ''; reset?: number; limits?: [number, number] }) {
+  const k = unit === '%' ? 100 : 1;
   return <div className="slider"><span>{label}</span><input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={e => set(Number(e.target.value))} />
-    <button className="quiet" title={reset === undefined ? undefined : 'Put back'} disabled={reset === undefined || reset === value} onClick={() => set(reset!)}>{show ? show(value) : Math.round(value * 100) / 100}</button></div>;
+    <Num label={`${label} value`} value={value * k} min={limits[0] * k} max={limits[1] * k} step={Math.max(step * k, 0.01)} set={v => set(v / k)} /><small>{unit}</small>
+    {reset !== undefined && <button className="quiet" title="Put back" aria-label={`Put ${label} back`} disabled={Math.abs(reset - value) < 1e-6} onClick={() => set(reset)}>↺</button>}</div>;
 }
-export const percent = (v: number) => `${Math.round(v * 100)}%`;
 export function ColorBox({ value, set, label, alpha = true }: { value: M.RGBA; set: (c: M.RGBA) => void; label: string; alpha?: boolean }) {
   return <span className="color"><input type="color" aria-label={label} value={M.toHex(value).toLowerCase()} onChange={e => set({ ...M.hex(e.target.value)!, a: value.a === 0 ? 1 : value.a })} />
     {alpha && <input type="range" aria-label={`${label} strength`} min={0} max={1} step={0.05} value={value.a} onChange={e => set({ ...value, a: Number(e.target.value) })} />}</span>;
@@ -95,8 +105,8 @@ export function Menu({ at, items, close, inside }: { at: { x: number; y: number;
   useEffect(() => {
     if (inside) return;
     const away = (e: Event) => { if (!(e.target as HTMLElement).closest?.('.menu')) close(); };
-    addEventListener('mousedown', away, true); addEventListener('blur', close);
-    return () => { removeEventListener('mousedown', away, true); removeEventListener('blur', close); };
+    addEventListener('mousedown', away, true); addEventListener('blur', close); addEventListener('close-menus', close);
+    return () => { removeEventListener('mousedown', away, true); removeEventListener('blur', close); removeEventListener('close-menus', close); };
   }, []);
   const more = (i: number, el: HTMLElement) => { const r = el.getBoundingClientRect(); setOpen(items[i].items ? { i, x: r.left, y: r.top - 5, w: r.width } : undefined); };
   return <>
@@ -132,8 +142,8 @@ export function Popover({ label, children, className, title, right }: { label: R
   useEffect(() => {
     if (!at) return;
     const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) close(); }, key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
-    addEventListener('mousedown', away, true); addEventListener('keydown', key, true);
-    return () => { removeEventListener('mousedown', away, true); removeEventListener('keydown', key, true); };
+    addEventListener('mousedown', away, true); addEventListener('keydown', key, true); addEventListener('close-menus', close);
+    return () => { removeEventListener('mousedown', away, true); removeEventListener('keydown', key, true); removeEventListener('close-menus', close); };
   }, [at]);
   return <><button type="button" className={className} title={title} aria-expanded={!!at} onClick={e => set(at ? undefined : e.currentTarget.getBoundingClientRect())}>{label}</button>
     {at && <div ref={ref} className="popover" style={pos}>{children(close)}</div>}</>;

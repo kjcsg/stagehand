@@ -1,0 +1,37 @@
+// One presentation in the middle of the window: its header and its slides. A service shows one after another.
+import { memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import * as M from '../core/model.ts';
+import { themeFor } from '../core/view.ts';
+import type { Turn } from '../core/live.ts';
+import { ArrangeButton, SlideshowButton } from './arrange.tsx';
+import { describe } from './actions.tsx';
+import { CHECKER } from './kit.tsx';
+import { TurnBar } from './playing.tsx';
+import { Canvas, Slide } from './slide.tsx';
+import { OwnTransition } from './transitions.tsx';
+
+/** Whether dark letters read better on a color. */
+export const dark = (c: M.RGBA) => c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.42;
+
+const Thumb = memo(function Thumb({ x, tag, theme, live, turn, fire, edit, menu, drop, actions }: { x: M.PlaySlide; tag?: M.RGBA; theme: M.Theme; live: boolean; turn?: Turn; fire: (i: number) => void; edit: () => void; menu: (e: MouseEvent) => void; drop: (e: DragEvent) => void; actions: string[] }) {
+  const ref = useRef<HTMLButtonElement>(null), s = x.slide;
+  useEffect(() => { if (live) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [live]);
+  return <button ref={ref} draggable onDragStart={e => e.dataTransfer.setData('text/slide', s.id)} onDragOver={e => { if (['text/slide', 'text/media', 'text/macro', 'text/overlay'].some(t => e.dataTransfer.types.includes(t))) { e.preventDefault(); e.currentTarget.classList.add('takes'); } }} onDragLeave={e => e.currentTarget.classList.remove('takes')} onDrop={e => { e.currentTarget.classList.remove('takes'); drop(e); }} className={`slide ${live ? 'live' : ''}`} aria-label={`${x.group.name}, slide ${x.index + 1}`} onClick={e => { if (e.ctrlKey) edit(); else fire(x.index); }} onContextMenu={menu}>
+    <span className="thumb"><Canvas background={CHECKER}><Slide slide={s} theme={theme} slideMedia /></Canvas>{!s.enabled && <span className="skip">Skipped</span>}{actions.length > 0 && <span className="acts" title={actions.join('\n')}>{actions.length === 1 ? actions[0] : `${actions.length} actions`}</span>}{live && turn && <TurnBar t={turn} />}</span>
+    <span className="slide-foot" style={{ background: M.css(x.group.color), color: dark(x.group.color) ? '#14171a' : '#fff' }}><b>{x.index + 1}</b>{x.slideIndex === 0 && <span>{x.group.name}</span>}<span className="grow" /><span className="slide-label" style={tag && { background: M.css(tag), color: dark(tag) ? '#14171a' : '#fff', padding: '0 6px', borderRadius: 3 }}>{s.label}</span>{s.chords ? <span title="Has chords">♯</span> : null}{s.autoAdvance !== undefined && <span>{s.autoAdvance}s</span>}</span></button>;
+});
+
+export interface BlockActions { update: (p: M.Presentation) => void; details: () => void; edit: (slideID: string) => void; menu: (e: MouseEvent, p: M.Presentation, x: M.PlaySlide) => void; drop: (e: DragEvent, p: M.Presentation, x: M.PlaySlide) => void }
+/** Its slides are only drawn when it's near the part of the list on show, so a long service stays quick. */
+export function Block({ p, title, show, picked, liveAt, turn, size, fire, act, tools, lone }: { p: M.Presentation; title?: string; show: M.ShowConfig; picked: boolean; liveAt?: number; turn?: Turn; size: number; fire: (i: number) => void; act: BlockActions; tools?: ReactNode; lone: boolean }) {
+  const ref = useRef<HTMLElement>(null), grid = useRef<HTMLDivElement>(null), [near, setNear] = useState(lone), [wide, setWide] = useState(900), slides = M.ordered(p), skipped = slides.filter(x => !x.slide.enabled).length;
+  useEffect(() => { if (lone) return setNear(true); const o = new IntersectionObserver(l => setNear(l[0].isIntersecting), { root: ref.current!.closest('.flow-list'), rootMargin: '900px 0px' }); o.observe(ref.current!); return () => o.disconnect(); }, [lone]);
+  useLayoutEffect(() => { const e = grid.current!, o = new ResizeObserver(() => setWide(e.clientWidth)); o.observe(e); return () => o.disconnect(); }, []);
+  const across = Math.max(1, Math.floor((wide - 24 + 12) / (size + 12))), one = (wide - 24 - (across - 1) * 12) / across, tall = Math.ceil(slides.length / across) * ((one - 4) * 9 / 16 + 25 + 12) + 12;
+  return <section ref={ref} className={`block ${picked && !lone ? 'picked' : ''} ${liveAt !== undefined ? 'live' : ''}`} aria-label={title ?? p.name}>
+    <div className="row bar block-head"><h1>{title ?? p.name}</h1>{liveAt !== undefined && <span className="live-tag">LIVE</span>}{tools}<span className="grow" />
+      <ArrangeButton p={p} set={x => act.update({ ...p, ...x })} /><SlideshowButton p={p} set={x => act.update({ ...p, ...x })} /><OwnTransition show={show} p={p} /><button onClick={act.details}>Details</button><button disabled={!slides.length} onClick={() => act.edit(slides[liveAt ?? 0]?.slide.id ?? slides[0].slide.id)}>Edit slides</button></div>
+    {skipped > 0 && <div className="row bar notice"><span>{skipped} of {slides.length} slides are marked to be skipped, so Next passes over them. Clicking them still works.</span><button onClick={() => act.update({ ...p, groups: p.groups.map(g => ({ ...g, slides: g.slides.map(x => ({ ...x, enabled: true })) })) })}>Use them all</button></div>}
+    <div ref={grid} className="grid" data-testid={picked ? 'slides' : undefined} style={near ? { gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` } : { height: tall }}>{near && slides.map(x => <Thumb key={`${x.index}-${x.slide.id}`} x={x} tag={show.labels?.find(l => l.name === x.slide.label)?.color} theme={themeFor(show, p, x.slide)} live={liveAt === x.index} turn={liveAt === x.index ? turn : undefined} fire={fire} edit={() => act.edit(x.slide.id)} menu={e => act.menu(e, p, x)} drop={e => act.drop(e, p, x)} actions={x.slide.actions.map(a => describe(a, show))} />)}{!slides.length && <p className="muted">No slides in this arrangement.</p>}</div>
+  </section>;
+}

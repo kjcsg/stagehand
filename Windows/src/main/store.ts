@@ -9,7 +9,7 @@ export const LOCK = '.cuescreens-open';
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
 
 export interface Snapshot { show: M.ShowConfig; presentations: M.Presentation[] }
-export type Change = { presentation: M.Presentation; old?: M.Presentation } | { deleted: string } | { show: M.ShowConfig; old: M.ShowConfig };
+export type Change = { presentation: M.Presentation; old?: M.Presentation } | { deleted: string } | { all: true } | { show: M.ShowConfig; old: M.ShowConfig };
 
 /** Written beside the file and moved over it, so a crash or a dropped network share never leaves half a file. */
 export function writeWhole(file: string, text: string) {
@@ -167,6 +167,21 @@ export class Store {
     this.showDirty = true;
     this.later();
     this.onChange({ show: this.show, old });
+  }
+
+  /** Many presentations and a change to the show as one step to undo. */
+  addAll(list: M.Presentation[], patch: Partial<M.ShowConfig>) {
+    this.remember('import:' + Date.now());
+    if (list.length) {
+      const ids = new Set(list.map(p => p.id)), next = list.map(p => ({ ...M.presentation(p), modified: M.isoDate() }));
+      this.presentations = [...this.presentations.filter(p => !ids.has(p.id)), ...next].sort(byName);
+      for (const p of next) this.dirty.add(p.id);
+      this.onChange({ all: true });
+    }
+    const old = this.show;
+    this.show = { ...old, ...patch }; this.showDirty = true;
+    this.onChange({ show: this.show, old });
+    this.later();
   }
 
   // MARK: Undo

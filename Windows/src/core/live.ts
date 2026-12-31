@@ -9,6 +9,10 @@ export interface TimerRun { running: boolean; startedAt?: number; banked: number
 export interface LiveState {
   slide?: Cue; slideShownAt: number; announcement?: Cue; announceShownAt: number;
   media?: M.MediaRef; mediaStartedAt: number; mediaPausedAt?: number;
+  /** Goes up each time media is started, so the same file started again counts as new, and a pause or a jump doesn't. */
+  mediaPlay: number;
+  /** When the live slide moves on by itself. */
+  slideTurn?: Turn; announceTurn?: Turn;
   audio?: M.MediaRef; audioPaused: boolean;
   props: string[]; message?: { id: string; text: string }; stageMessage?: string; logo: boolean;
   lastMacroID?: string; momentID?: string; stageLayouts: Record<string, string>; timers: Record<string, TimerRun>;
@@ -17,6 +21,7 @@ export interface LiveState {
   /** What a slide has put on layers other than the main ones. */
   layers: Record<string, LayerLive>;
 }
+export interface Turn { from: number; seconds: number }
 export interface LayerLive { cue?: Cue; at: number; media?: M.MediaRef; mediaAt: number }
 
 /** What the engine needs from the library. */
@@ -50,7 +55,7 @@ export class Live {
   constructor(lib: Library, now: () => number = Date.now) {
     this.lib = lib; this.now = now;
     this.state = {
-      slideShownAt: 0, announceShownAt: 0, mediaStartedAt: 0, audioPaused: false, props: [], logo: false, stageLayouts: {}, timers: {}, activity: [], layers: {},
+      slideShownAt: 0, announceShownAt: 0, mediaStartedAt: 0, mediaPlay: 0, audioPaused: false, props: [], logo: false, stageLayouts: {}, timers: {}, activity: [], layers: {},
       slideTransition: lib.show.slideTransition, mediaTransition: lib.show.mediaTransition, announceTransition: lib.show.slideTransition,
     };
   }
@@ -119,7 +124,9 @@ export class Live {
       case 'setStageLayout': {
         if (!show.stageLayouts.some(l => l.id === v.layout)) return;
         const next = { ...this.state.stageLayouts };
-        for (const s of show.screens) if (s.role === 'stage' && (!v.screen || s.id === v.screen)) next[s.id] = v.layout;
+        // An output that wasn't set up when this was made is known by its name.
+        const known = v.screen && show.screens.some(s => s.id === v.screen), on = known || !v.screenName ? v.screen : show.screens.find(s => s.name.toLowerCase() === v.screenName.toLowerCase())?.id ?? '-';
+        for (const s of show.screens) if (s.role === 'stage' && (!on || s.id === on)) next[s.id] = v.layout;
         return this.set({ stageLayouts: next });
       }
       case 'macro': {
@@ -127,7 +134,8 @@ export class Live {
         if (m) { this.set({ lastMacroID: m.id, ...(m.moment ? { momentID: m.id } : {}) }); void this.run(m.actions); }
         return;
       }
-      case 'toggleProp': return this.toggleProp(v._0);
+      // An overlay can also be told which way to go, so doing it twice does no harm.
+      case 'toggleProp': return v.on === undefined || v.on !== this.state.props.includes(v._0) ? this.toggleProp(v._0) : undefined;
       case 'showMessage': {
         const def = show.messages.find(m => m.id === v._0);
         if (def) this.set({ message: { id: def.id, text: renderMessage(def.template, v._1 ?? {}) } });
@@ -138,11 +146,8 @@ export class Live {
       case 'hideStageMessage': return this.set({ stageMessage: undefined });
       case 'startTimer': case 'stopTimer': case 'resetTimer': return this.timer(name, v._0);
       case 'playMedia': return this.playMedia(v._0);
-      case 'pauseMedia': return this.set({ mediaPausedAt: this.state.mediaPausedAt ?? this.now(), audioPaused: true });
-      case 'resumeMedia': {
-        const p = this.state.mediaPausedAt;
-        return this.set({ mediaPausedAt: undefined, audioPaused: false, mediaStartedAt: this.state.mediaStartedAt + (p ? this.now() - p : 0) });
-      }
+      case 'pauseMedia': this.playback({ paused: true }); return this.set({ audioPaused: true });
+      case 'resumeMedia': this.playback({ paused: false }); return this.set({ audioPaused: false });
       case 'playAudioPlaylist': {
         const pl = (show.audioPlaylists as any[] | undefined)?.find(x => x.id === v._0);
         const first = pl?.tracks?.[0];
@@ -182,7 +187,7 @@ export class Live {
     if (p.kind === 'announcement') {
       this.state = { ...this.state, announceTransition: words, announcement: cue, announceShownAt: now };
       if (s.media) this.announcementMedia = s.media;
-      this.scheduleAdvance(s, true);
+      this.scheduleAdvance(p, cue, s, true);
     } else {
       this.state = { ...this.state, slideTransition: words };
       // A slide takes the screens from the announcements, and an announcement's own picture leaves with it.
@@ -192,7 +197,7 @@ export class Live {
         if (!s.media && M.showsSame(card, this.state.media)) { this.state = { ...this.state, mediaTransition: words }; this.stopMedia(); }
       }
       this.state = { ...this.state, slide: cue, slideShownAt: now, focus: cue };
-      this.scheduleAdvance(s, false);
+      this.scheduleAdvance(p, cue, s, false);
     }
     if (s.media) this.playMedia(s.media, mediaT);
     this.fillLayers(cue, s, now);
@@ -272,18 +277,19 @@ export class Live {
     if (item.arrangementID && p && p.arrangementID !== item.arrangementID && p.arrangements.some(a => a.id === item.arrangementID)) this.lib.setArrangement(pid, item.arrangementID);
   }
 
-  private scheduleAdvance(s: M.Slide, announcements: boolean) {
+  /** Moves on after a slide's own time or the slideshow's. `from` is when the slide went up, for a change made while it's on. */
+  private scheduleAdvance(p: M.Presentation, cue: Cue, s: M.Slide, announcements: boolean, from = this.now()) {
     clearTimeout(announcements ? this.announceAdvance : this.slideAdvance);
-    const t = s.autoAdvance == null ? undefined : setTimeout(() => {
-      if (!announcements) return this.go(1);
-      const next = step(this.lib, this.state.announcement, 1, false);
-      if (next) this.trigger(next);
-    }, Math.max(0.5, s.autoAdvance) * 1000);
+    const show = s.autoAdvance == null && !!p.slideshow?.on, n = s.autoAdvance ?? (show ? p.slideshow!.seconds : undefined), seconds = n === undefined ? 0 : Math.max(0.5, n);
+    // A slideshow stays in its own presentation: it ends on the last slide, or goes round.
+    const next = () => step(this.lib, announcements ? this.state.announcement : this.state.slide, 1, !announcements && !show), on = n !== undefined && !!step(this.lib, cue, 1, !announcements && !show);
+    const t = !on ? undefined : setTimeout(() => { const c = next(); if (c) this.trigger(c); }, Math.max(0, from + seconds * 1000 - this.now())), turn = on ? { from, seconds } : undefined;
     if (announcements) this.announceAdvance = t; else this.slideAdvance = t;
+    this.state = { ...this.state, [announcements ? 'announceTurn' : 'slideTurn']: turn };
   }
 
-  private clearSlide() { clearTimeout(this.slideAdvance); this.set({ slide: undefined }); }
-  private clearAnnouncement() { clearTimeout(this.announceAdvance); this.announcementMedia = undefined; this.set({ announcement: undefined }); }
+  private clearSlide() { clearTimeout(this.slideAdvance); this.set({ slide: undefined, slideTurn: undefined }); }
+  private clearAnnouncement() { clearTimeout(this.announceAdvance); this.announcementMedia = undefined; this.set({ announcement: undefined, announceTurn: undefined }); }
 
   // MARK: Media
 
@@ -296,7 +302,7 @@ export class Live {
       return this.onChange();
     }
     clearTimeout(this.mediaWait);
-    const up = () => this.set({ media: m, mediaStartedAt: this.now(), mediaPausedAt: undefined }), wait = m.adjust?.delay ?? 0, t = this.state.mediaTransition;
+    const up = () => this.set({ media: m, mediaStartedAt: this.now(), mediaPausedAt: undefined, mediaPlay: this.state.mediaPlay + 1 }), wait = m.adjust?.delay ?? 0, t = this.state.mediaTransition;
     // What was on stays on while the next one waits.
     if (wait > 0) { this.mediaWait = setTimeout(() => { this.state = { ...this.state, mediaTransition: t }; up(); }, wait * 1000); this.onChange(); } else up();
   }
@@ -308,6 +314,17 @@ export class Live {
     const again = m.adjust?.retrigger ?? 'auto';
     if (!M.showsSame(m, was) || again === 'restart') return false;
     return again === 'keep' || m.kind !== 'video' || !m.duration || !where(m, ((pausedAt ?? this.now()) - startedAt) / 1000, m.duration).done;
+  }
+
+  pauseAudio(audioPaused: boolean) { this.set({ audioPaused }); }
+
+  /** Holds, carries on or jumps to a time in the video that is on, without starting it over. */
+  playback(x: { paused?: boolean; seek?: number }) {
+    const { media: m, mediaPausedAt: held, mediaStartedAt: at } = this.state, now = this.now();
+    if (!m) return;
+    if (x.paused === true && !held) this.set({ mediaPausedAt: now });
+    if (x.paused === false && held) this.set({ mediaPausedAt: undefined, mediaStartedAt: at + now - held });
+    if (x.seek !== undefined) { const a = m.adjust ?? {}, from = a.inPoint ?? 0; this.set({ mediaStartedAt: (this.state.mediaPausedAt ?? now) - (Math.max(0, x.seek - from) / Math.min(8, Math.max(0.1, a.speed ?? 1))) * 1000 }); }
   }
 
   /** The list's own copy of what is on was edited: the screens follow without starting over. */
@@ -333,7 +350,7 @@ export class Live {
       const after = afterOf(on), t = this.lib.show.mediaTransition, fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.5, seconds(t)), direction: 'left' };
       if (after === 'fadeClear') this.stopMedia(true);
       if (after === 'clear') { this.state = { ...this.state, mediaTransition: CUT }; this.stopMedia(); }
-      if (after === 'black' || after === 'fadeBlack') this.set({ media: black(on), mediaTransition: after === 'black' ? CUT : fade });
+      if (after === 'black' || after === 'fadeBlack') this.set({ media: black(on), mediaPlay: this.state.mediaPlay + 1, mediaTransition: after === 'black' ? CUT : fade });
     }
     for (const [k, l] of Object.entries(this.state.layers)) if (l.media?.id === id && l.media.kind === 'video' && afterOf(l.media) !== 'hold') {
       const { [k]: _, ...rest } = this.state.layers, media = afterOf(l.media).toLowerCase().includes('black') ? black(l.media) : undefined;
@@ -414,7 +431,19 @@ export class Live {
     };
     this.state = { ...this.state, slide: remap(this.state.slide), announcement: remap(this.state.announcement), focus: remap(this.state.focus),
       layers: Object.fromEntries(Object.entries(this.state.layers).map(([k, l]) => [k, { ...l, cue: remap(l.cue) }])) };
+    this.retime(next);
     this.onChange();
+  }
+
+  /** A time changed on the slide that is on, or a slideshow turned on or off, counts from when the slide went up. */
+  private retime(p: M.Presentation) {
+    for (const announcements of [false, true]) {
+      const cue = announcements ? this.state.announcement : this.state.slide, s = cue?.presentationID === p.id ? M.ordered(p)[cue.index]?.slide : undefined, was = announcements ? this.state.announceTurn : this.state.slideTurn;
+      if (!cue || !s) continue;
+      const shown = announcements ? this.state.announceShownAt : this.state.slideShownAt;
+      // Turned on after the slide has been up a while, it still gets its full time.
+      this.scheduleAdvance(p, cue, s, announcements, was ? shown : this.now());
+    }
   }
 
   /** Item places follow their item when a playlist is reordered; an item that is gone lets go of the cue's place. */

@@ -1,5 +1,5 @@
 // A slide and the things on it, on the 1920 by 1080 canvas.
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import * as M from '../core/model.ts';
 import { afterOf } from '../core/playing.ts';
 import { bridge, mediaURL } from './bridge.ts';
@@ -14,8 +14,8 @@ const ending = (d: Deck, m: M.MediaRef) => { d.onEnd = () => { if (afterOf(m) !=
 export const SharedVideo = createContext(false);
 const decks = new Map<string, Deck>();
 /** A canvas, or two with the blurred copy behind, that a shared player draws on. */
-function Drawn({ m, startedAt, pausedAt, sound, bad }: { m: M.MediaRef; startedAt?: number; pausedAt?: number; sound?: Sound; bad: () => void }) {
-  const front = useRef<HTMLCanvasElement>(null), back = useRef<HTMLCanvasElement>(null), blur = !!m.adjust?.blurFill, key = JSON.stringify([m.id, m.path, startedAt]);
+function Drawn({ m, play, startedAt, pausedAt, sound, bad }: { m: M.MediaRef; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound; bad: () => void }) {
+  const front = useRef<HTMLCanvasElement>(null), back = useRef<HTMLCanvasElement>(null), blur = !!m.adjust?.blurFill, key = JSON.stringify([m.id, m.path, play ?? startedAt]);
   useLayoutEffect(() => {
     let d = decks.get(key);
     if (!d) { d = new Deck(m); decks.set(key, d); }
@@ -25,48 +25,59 @@ function Drawn({ m, startedAt, pausedAt, sound, bad }: { m: M.MediaRef; startedA
     return () => { if (on.map(c => mine.hide(c)).pop()) queueMicrotask(() => { if (mine.empty && decks.get(key) === mine) { decks.delete(key); mine.release(); } }); };
   }, [key, blur]);
   useEffect(() => { const d = decks.get(key); if (d) { d.set(m); ending(d, m); } }, [key, m]);
-  useEffect(() => decks.get(key)?.follow(startedAt, pausedAt), [key, pausedAt]);
+  useEffect(() => decks.get(key)?.follow(startedAt, pausedAt), [key, startedAt, pausedAt]);
+  useMoving(m, front, () => decks.get(key), [key]);
   // Only the screen with the sound changes it, and it goes quiet when that screen lets go.
   useEffect(() => { const d = decks.get(key); if (!d || !sound) return; d.hear(sound); return () => d.hear(undefined); }, [key, sound?.volume, sound?.device, !sound]);
   return <Framed m={m} back={blur ? s => <canvas ref={back} data-small="1" style={s} /> : undefined}>{s => <canvas ref={front} style={s} />}</Framed>;
 }
 
+// Blur is in the canvas's pixels, so a small preview is blurred as much as the screen.
+const blurred = (n: number) => `blur(${(n / M.CANVAS.w) * 100}cqw)`;
+const colored = (a: Partial<M.MediaAdjust>) => [a.brightness && `brightness(${1 + a.brightness})`, a.contrast !== undefined && `contrast(${a.contrast})`, a.saturation !== undefined && `saturate(${a.saturation})`, a.hue && `hue-rotate(${a.hue}deg)`, a.grayscale && `grayscale(${a.grayscale})`, a.sepia && `sepia(${a.sepia})`, a.invert && `invert(${a.invert})`, a.blur && blurred(a.blur)].filter(Boolean);
+/** The part of the look that can change from frame to frame. */
+function lookOf(a: Partial<M.MediaAdjust>) {
+  const zoom = a.zoom ?? 1, moved = zoom !== 1 || a.offsetX || a.offsetY || a.flipH || a.flipV;
+  return { transform: moved ? `translate(${((a.offsetX ?? 0) / M.CANVAS.w) * 100}%, ${((a.offsetY ?? 0) / M.CANVAS.h) * 100}%) scale(${zoom * (a.flipH ? -1 : 1)}, ${zoom * (a.flipV ? -1 : 1)})` : 'none', filter: colored(a).join(' ') || 'none', opacity: String(a.opacity ?? 1) };
+}
+/** Gives a picture the effects its markers call for, on every frame, in the same moment the frame is drawn. */
+export function useMoving(m: M.MediaRef, el: RefObject<HTMLElement | null>, deck: () => Deck | undefined, deps: unknown[]) {
+  useLayoutEffect(() => { if (!M.moving(m)) return; const off = deck()?.watch(t => { if (el.current) Object.assign(el.current.style, lookOf(M.adjustAt(m, t))); }); return () => { off?.(); if (el.current) Object.assign(el.current.style, lookOf(m.adjust ?? {})); }; }, [m, ...deps]);
+}
+
 /** Fits, turns, crops and colors a picture as its settings say. What is inside stays put as they change. */
 export function Framed({ m, back, children }: { m: M.MediaRef; back?: (s: CSSProperties) => ReactNode; children: (s: CSSProperties) => ReactNode }) {
-  const a = m.adjust ?? {}, zoom = a.zoom ?? 1, moved = zoom !== 1 || a.offsetX || a.offsetY || a.flipH || a.flipV, quarter = a.rotation === 90 || a.rotation === 270, c = a.crop;
-  // Blur is in the canvas's pixels, so a small preview is blurred as much as the screen.
-  const blur = (n: number) => `blur(${(n / M.CANVAS.w) * 100}cqw)`;
-  const look = [a.brightness && `brightness(${1 + a.brightness})`, a.contrast !== undefined && `contrast(${a.contrast})`, a.saturation !== undefined && `saturate(${a.saturation})`, a.hue && `hue-rotate(${a.hue}deg)`, a.grayscale && `grayscale(${a.grayscale})`, a.sepia && `sepia(${a.sepia})`, a.invert && `invert(${a.invert})`, a.blur && blur(a.blur)].filter(Boolean);
+  const a = m.adjust ?? {}, quarter = a.rotation === 90 || a.rotation === 270, c = a.crop;
   const box = { position: 'absolute', inset: 0, width: '100%', height: '100%', ...(c ? { objectViewBox: `inset(${c.t * 100}% ${c.r * 100}% ${c.b * 100}% ${c.l * 100}%)` } : {}) } as CSSProperties;
   const style: CSSProperties = {
     ...box, objectFit: a.blurFill || a.scaling === 'fit' ? 'contain' : a.scaling === 'stretch' ? 'fill' : 'cover', objectPosition: `${a.alignX ?? 50}% ${a.alignY ?? 50}%`,
-    transform: moved ? `translate(${((a.offsetX ?? 0) / M.CANVAS.w) * 100}%, ${((a.offsetY ?? 0) / M.CANVAS.h) * 100}%) scale(${zoom * (a.flipH ? -1 : 1)}, ${zoom * (a.flipV ? -1 : 1)})` : undefined,
-    filter: look.join(' ') || undefined, opacity: a.opacity ?? 1,
+    ...lookOf(a),
   };
   // Turned a quarter, the picture fills a box with the frame's sides swapped.
   const turned: CSSProperties = a.rotation ? { position: 'absolute', left: '50%', top: '50%', width: quarter ? '100cqh' : '100cqw', height: quarter ? '100cqw' : '100cqh', transform: `translate(-50%, -50%) rotate(${a.rotation}deg)`, isolation: 'isolate' } : { position: 'absolute', inset: 0, isolation: 'isolate' };
   return <div className="fill" style={{ containerType: 'size', overflow: 'hidden' }}><div style={turned}>
-    {back?.({ ...box, objectFit: 'cover', transform: `scale(${a.flipH ? -1.12 : 1.12}, ${a.flipV ? -1.12 : 1.12})`, filter: [...look, blur(50)].join(' '), opacity: a.opacity ?? 1 })}
+    {back?.({ ...box, objectFit: 'cover', transform: `scale(${a.flipH ? -1.12 : 1.12}, ${a.flipV ? -1.12 : 1.12})`, filter: [...colored(a), blurred(50)].join(' '), opacity: a.opacity ?? 1 })}
     {children(style)}
     {a.tint && a.tint.a > 0 && <div className="fill" style={{ background: M.css(a.tint), mixBlendMode: 'multiply' }} />}
   </div></div>;
 }
 
 /** A picture, video or color filling its frame. A live video follows the clock, so every screen shows the same moment. */
-export const Media = memo(function Media({ m, live, startedAt, pausedAt, sound }: { m: M.MediaRef; live: boolean; startedAt?: number; pausedAt?: number; sound?: Sound }) {
+export const Media = memo(function Media({ m, live, play, startedAt, pausedAt, sound }: { m: M.MediaRef; live: boolean; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound }) {
   const a = m.adjust ?? {}, ref = useRef<HTMLVideoElement>(null), [bad, setBad] = useState(false), deck = useRef<Deck>(undefined), src = mediaURL(m.path);
   useEffect(() => setBad(false), [m.path]);
   // One screen on its own plays the video itself; copying it is only for sharing, soft loops and the blurred copy.
   const many = useContext(SharedVideo), drawn = live && m.kind === 'video' && (many || !!a.softLoop || !!a.blurFill), own = live && m.kind === 'video' && !drawn && !bad;
-  useEffect(() => { if (!own || !ref.current) return; const d = (deck.current = new Deck(m, ref.current)); return () => { d.release(true); deck.current = undefined; }; }, [own, m.path]);
+  useLayoutEffect(() => { if (!own || !ref.current) return; const d = (deck.current = new Deck(m, ref.current)); return () => { d.release(true); deck.current = undefined; }; }, [own, m.path]);
   useEffect(() => { const d = deck.current; if (d) { d.set(m); ending(d, m); } }, [m, own]);
   useEffect(() => deck.current?.follow(startedAt, pausedAt), [m.path, own, startedAt, pausedAt]);
+  useMoving(m, ref, () => deck.current, [own]);
   useEffect(() => deck.current?.hear(sound), [m.path, own, sound?.volume, sound?.device, !sound]);
 
   if (m.kind === 'color') return <div className="fill" style={{ background: M.css(M.hex(m.path) ?? M.BLACK) }} />;
   // A missing file is black in the room and named in the operator's previews.
   if (bad || (m.kind !== 'image' && m.kind !== 'video')) return live ? null : <div className="fill missing">{bad ? 'Missing: ' : ''}{M.mediaName(m)}</div>;
-  if (drawn) return <Drawn m={m} startedAt={startedAt} pausedAt={pausedAt} sound={sound} bad={() => setBad(true)} />;
+  if (drawn) return <Drawn m={m} play={play} startedAt={startedAt} pausedAt={pausedAt} sound={sound} bad={() => setBad(true)} />;
   const pic = (s: CSSProperties) => (m.kind === 'image' ? <img src={src} style={s} onError={() => setBad(true)} draggable={false} />
     : <video ref={live ? ref : undefined} src={src + (live ? '' : `#t=${m.thumbAt ?? (a.inPoint ?? 0) + 0.5}`)} style={s} muted playsInline preload={live ? 'auto' : 'metadata'} onError={() => setBad(true)} />);
   return <Framed m={m} back={a.blurFill ? pic : undefined}>{pic}</Framed>;
@@ -117,6 +128,7 @@ export const Slide = memo(function Slide({ slide, theme, themeBackground = true,
       {theme.media && <Media m={theme.media} live={live} startedAt={start} />}
     </>}
     {slide.background && <div className="fill" style={{ background: M.css(slide.background) }} />}
+    {theme.elements?.map(e => <Element key={e.id} e={e} theme={theme} themeBox={false} live={live} clock={clock} />)}
     {slide.elements.map(e => <Element key={e.id} e={e} theme={theme} live={live} start={start} clock={clock} />)}
   </div>;
 });

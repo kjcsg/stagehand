@@ -1,11 +1,12 @@
 // Everything one screen shows, layer by layer, each changing with its own transition; and the stage display.
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { formatTime, seconds, timerValue } from '../core/live.ts';
+import { courseOf, where } from '../core/playing.ts';
 import { stageChords } from '../core/chords.ts';
 import type { ScreenView, ShownSlide, StageView, ViewLayer, ViewMedia } from '../core/view.ts';
-import { Canvas, Element, Media, mediaURL, Slide } from './slide.tsx';
-import { family, Fit, H, textCSS, useNow, V, type Clock } from './words.tsx';
+import { Canvas, Element, Media, mediaURL, SharedVideo, Slide } from './slide.tsx';
+import { Fit, textCSS, useNow, V, type Clock } from './words.tsx';
 
 const CUT: M.Transition = { kind: 'cut', duration: 0, direction: 'left' };
 interface Entry<T> { key: string; item: T; enter: M.Transition; exit?: M.Transition; covered?: boolean }
@@ -89,7 +90,7 @@ export function Screen({ v, sound, transparent = false }: { v: ScreenView; sound
   const [seen, setSeen] = useState<string[]>([]), here = v.layers.map(l => l.id);
   const all = here.concat(seen.filter(x => !here.includes(x)));
   if (all.length !== seen.length || all.some((x, i) => x !== seen[i])) setSeen(all);
-  if (v.role === 'stage') return v.stage ? <Stage s={v.stage} clock={clock} /> : null;
+  if (v.role === 'stage') return v.stage ? <Stage s={v.stage} clock={clock} sound={sound} /> : null;
   return <div className="fill" style={{ background: transparent ? undefined : '#000', overflow: 'hidden' }}>
     {all.map((id, i) => <div key={id} className="fill" style={{ zIndex: here.includes(id) ? here.indexOf(id) : i, isolation: 'isolate' }}><DrawLayer l={v.layers.find(l => l.id === id) ?? { id }} v={v} clock={clock} sound={sound} /></div>)}
   </div>;
@@ -100,8 +101,8 @@ function DrawLayer({ l, v, clock, sound }: { l: ViewLayer; v: ScreenView; clock:
     : <Slide slide={s.slide} theme={s.theme} themeBackground={s.themeBackground} live start={s.start} clock={clock} />);
   const fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.2, seconds(v.slideTransition)), direction: 'left' }, m = l.media;
   return <>
-    <LayerOf<ViewMedia> id={m && m.ref.id + m.ref.path} item={m} transition={v.mediaTransition} opaque>
-      {(x, leaving) => <Media m={x.ref} live startedAt={x.startedAt} pausedAt={x.pausedAt} sound={leaving ? undefined : sound} />}
+    <LayerOf<ViewMedia> id={m && [m.ref.id, m.ref.path, m.play].join('|')} item={m} transition={v.mediaTransition} opaque>
+      {(x, leaving) => <Media m={x.ref} live play={x.play} startedAt={x.startedAt} pausedAt={x.pausedAt} sound={leaving ? undefined : sound} />}
     </LayerOf>
     <Canvas top>
       <LayerOf id={l.slide?.key} item={l.slide} transition={v.slideTransition}>{slide}</LayerOf>
@@ -130,21 +131,24 @@ function clockText(format: string, now: number): string {
   return format.replace(/HH|H|hh|h|mm|ss|a/g, k => part[k]);
 }
 
-function Stage({ s, clock }: { s: StageView; clock: Clock }) {
-  const now = useNow(true, 200), bg = M.css(s.layout.background);
-  return <Canvas background={bg}><div className="canvas">
-    {s.layout.items.map(i => <div key={i.id} style={{ position: 'absolute', left: i.box.x, top: i.box.y, width: i.box.w, height: i.box.h }}><StageItem i={i} s={s} clock={clock} now={now} /></div>)}
-  </div></Canvas>;
+/** Outputs shown on it share their videos, and the first of them has the sound. */
+function Stage({ s, clock, sound }: { s: StageView; clock: Clock; sound?: { volume: number; device?: string } }) {
+  const now = useNow(true, 200), bg = M.css(s.layout.background), first = s.layout.items.find(i => i.kind === 'screen' && s.screens?.[i.screenID ?? '']?.role === 'audience')?.id, own = useContext(SharedVideo);
+  return <SharedVideo value={own || !!first}><Canvas background={bg} top><div className="canvas">
+    {s.layout.extras?.map(e => <Element key={e.id} e={e} theme={PLAIN} themeBox={false} live clock={clock} />)}
+    {s.layout.items.map(i => <div key={i.id} style={{ position: 'absolute', left: i.box.x, top: i.box.y, width: i.box.w, height: i.box.h }}><StageItem i={i} s={s} clock={clock} now={now} sound={i.id === first ? sound : undefined} /></div>)}
+  </div></Canvas></SharedVideo>;
 }
 
-const CENTRED = new Set(['clock', 'timer', 'stageMessage', 'videoCountdown', 'screen']);
+const MID = new Set(['clock', 'timer', 'stageMessage', 'videoCountdown']);
+export const PLAIN: M.Theme = { id: 'plain', name: '', text: M.textStyle({ shadow: false }), textBox: M.SAFE, background: M.CLEAR };
 const digits = (t: string) => t.replace(/\d/g, '0');
 
-function StageItem({ i, s, clock, now }: { i: M.StageItem; s: StageView; clock: Clock; now: number }) {
-  const mid = CENTRED.has(i.kind), h = i.hAlign ?? (mid ? 'center' : 'leading'), v = i.vAlign ?? (mid ? 'middle' : 'top'), cased = (t: string) => (i.uppercase ? t.toUpperCase() : t);
+export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: StageView; clock: Clock; now: number; sound?: { volume: number; device?: string } }) {
+  const mid = MID.has(i.kind), st = M.stageStyle(i), cased = (t: string) => M.cased(st, t);
   const box: CSSProperties = { position: 'absolute', inset: 0, background: i.fill && M.css(i.fill), borderRadius: i.cornerRadius ?? 0, padding: i.padding ?? 8, ...(i.borderColor ? { border: `${i.borderWidth ?? 2}px solid ${M.css(i.borderColor)}` } : {}) };
-  const font: CSSProperties = { fontFamily: family(i.font ?? 'Figtree'), fontWeight: i.weight ?? 700, color: M.css(i.color), textAlign: H[h], whiteSpace: 'pre-wrap', lineHeight: 1.2, fontSize: `calc(${i.size}px * var(--k, 1))`, fontVariantNumeric: mid ? 'tabular-nums' : undefined };
-  const fit = (body: ReactNode, deps: unknown[], extra?: CSSProperties) => <div style={{ ...box, ...extra }}><Fit on min={0.3} align={V[v]} deps={[...deps, i]}><div style={font}>{body}</div></Fit></div>;
+  const font: CSSProperties = { ...textCSS(st), ...(mid ? { fontVariantNumeric: 'tabular-nums' } : {}) };
+  const fit = (body: ReactNode, deps: unknown[], extra?: CSSProperties) => <div style={{ ...box, ...extra }}><Fit on={st.shrinkToFit} min={0.3} align={V[st.vAlign]} deps={[...deps, i]}><div style={font}>{body}</div></Fit></div>;
   const words = (t: string) => fit(cased(t), [mid ? digits(t) : t]);
   const lyrics = (ps?: M.PlaySlide) => {
     const c = i.showChords ? ps?.slide.chords : undefined;
@@ -173,6 +177,16 @@ function StageItem({ i, s, clock, now }: { i: M.StageItem; s: StageView; clock: 
         {(i.showLabel ?? true) && <div style={{ fontSize: '0.3em', color: M.css(i.labelColor ?? M.rgba(0.55, 0.55, 0.55)) }}>{t.def.name.toUpperCase()}</div>}
         <div style={{ color: n < 0 ? M.css(i.overrunColor ?? M.rgba(1, 0.27, 0.23)) : undefined }}>{text}</div>
       </>, [digits(text)]);
+    }
+    case 'videoCountdown': {
+      const m = s.media, c = m && courseOf(m.ref, m.ref.duration ?? 0);
+      if (!m || !c || !Number.isFinite(c.long)) return null;
+      const w = where(m.ref, ((m.pausedAt ?? now) - m.startedAt) / 1000, m.ref.duration!), left = w.done ? 0 : (c.to - w.at) / c.speed, text = formatTime(Math.ceil(left));
+      return fit((i.prefix ?? '') + text, [digits(text)]);
+    }
+    case 'screen': {
+      const v = i.screenID ? s.screens?.[i.screenID] : undefined, k = v ? v.width / v.height / (i.box.w / i.box.h) : 1;
+      return <div style={{ ...box, padding: 0, background: i.fill ? M.css(i.fill) : '#000', overflow: 'hidden' }}>{v && <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: k >= 1 ? '100%' : `${k * 100}%`, height: k >= 1 ? `${100 / k}%` : '100%', overflow: 'hidden' }}><Screen v={v} sound={sound} /></div>}</div>;
     }
     case 'stageMessage': return s.message ? fit(cased(s.message), [s.message], i.borderColor || i.fill ? undefined : { border: `${i.borderWidth ?? 4}px solid ${M.css(i.color)}`, borderRadius: i.cornerRadius ?? 16 }) : null;
     case 'groupName': return words((i.prefix ?? '') + (s.current?.group.name ?? '') + ((i.showKey ?? true) && s.current?.slide.chords && s.key ? `  ·  Key ${s.key}` : ''));

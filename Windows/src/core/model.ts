@@ -30,6 +30,8 @@ export interface TextStyle {
   lineBox?: { color: RGBA; padding: number; radius: number };
   animation?: TextAnimation;
   scroll?: { direction?: string; speed?: number; gap?: number };
+  /** Only this version draws these. */
+  underline?: boolean; strike?: boolean;
 }
 
 export type MediaKind = 'image' | 'video' | 'audio' | 'color' | 'camera' | 'ndi' | 'window';
@@ -47,8 +49,8 @@ export interface MediaAdjust {
   /** Parts cut off each side, from 0 to 1; the bars around a picture that doesn't fill are filled with a blurred copy. */
   crop?: { l: number; t: number; r: number; b: number }; blurFill?: boolean;
 }
-/** Runs its actions as a video passes a moment. */
-export interface Marker { id: string; at: number; name: string; color: RGBA; actions: Action[] }
+/** Runs its actions as a video passes a moment. With a `look`, the video has those effects there and moves between them on the way from one marker to the next. */
+export interface Marker { id: string; at: number; name: string; color: RGBA; actions: Action[]; look?: Partial<MediaAdjust>; ease?: 'even' | 'smooth' | 'jump' }
 export interface MediaRef { id: string; path: string; kind: MediaKind; loop: boolean; muted: boolean; adjust?: Partial<MediaAdjust>;
   name?: string; folder?: string; duration?: number; thumbAt?: number; markers?: Marker[] }
 
@@ -95,12 +97,16 @@ export interface Presentation {
   ccli: CCLIInfo; loops: boolean; modified: string;
   arrangementID?: string; themeID?: string; build?: ElementBuild; key?: string; playKey?: string; streamThemeID?: string;
   slideTransition?: Transition; mediaTransition?: Transition;
+  /** Every slide moves on after this many seconds, unless it has its own time. */
+  slideshow?: { on: boolean; seconds: number };
   /** The library folder it is filed in; none goes by its type. */
   folder?: string;
 }
 export interface PlaySlide { index: number; groupIndex: number; slideIndex: number; group: SlideGroup; slide: Slide }
 
-export interface Theme { id: string; name: string; text: TextStyle; textBox: Box; background: RGBA; media?: MediaRef; folder?: string; layerMedia?: Record<string, MediaRef> }
+export interface Theme { id: string; name: string; text: TextStyle; textBox: Box; background: RGBA; media?: MediaRef; folder?: string; layerMedia?: Record<string, MediaRef>;
+  /** Pictures, shapes and fixed words behind the slide's own. Only this version writes them. */
+  elements?: SlideElement[] }
 
 export type PlaylistItemKind = { presentation?: { _0: string }; header?: { _0: string }; media?: { _0: MediaRef }; placeholder?: { _0: string } };
 export interface PlaylistItem { id: string; kind: PlaylistItemKind; arrangementID?: string; color?: RGBA; label?: string }
@@ -120,7 +126,7 @@ export const layersOf = (s: ShowConfig): LayerDef[] => (s.layers?.length ? s.lay
 /** Where a slide's words, and its background, go unless it says otherwise. */
 export const mainLayer = (s: ShowConfig) => (s.mainLayerID && layersOf(s).some(l => l.id === s.mainLayerID) ? s.mainLayerID : 'slide');
 export const mainMediaLayer = (s: ShowConfig) => (s.mainMediaLayerID && layersOf(s).some(l => l.id === s.mainMediaLayerID) ? s.mainMediaLayerID : 'media');
-export const mainScreen = (s: ShowConfig) => s.screens.find(x => x.id === s.mainScreenID) ?? s.screens.find(x => x.role === 'audience') ?? s.screens[0];
+export const mainScreen = (s: ShowConfig) => s.screens.find(x => x.role === 'audience') ?? s.screens[0];
 
 export interface ScreenConfig {
   id: string; name: string; role: 'audience' | 'stage'; output: Record<string, unknown>; width: number; height: number; enabled: boolean;
@@ -134,8 +140,13 @@ export interface StageItem {
   timerID?: string; screenID?: string; chordColor?: RGBA; font?: string; weight?: number; hAlign?: HAlign; vAlign?: VAlign;
   uppercase?: boolean; chordScale?: number; fill?: RGBA; cornerRadius?: number; borderColor?: RGBA; borderWidth?: number;
   padding?: number; labelColor?: RGBA; showLabel?: boolean; overrunColor?: RGBA; prefix?: string; showKey?: boolean; clockFormat?: string;
+  /** The output it is for, by name, until this computer has one called that. */
+  screenName?: string;
+  /** What a text style has beyond the fields above. Only this version writes it. */
+  more?: Partial<TextStyle>;
 }
-export interface StageLayout { id: string; name: string; background: RGBA; items: StageItem[] }
+/** `extras` are plain words, shapes and pictures; `shape` is the size of the screen it was made for. Only this version writes those. */
+export interface StageLayout { id: string; name: string; background: RGBA; items: StageItem[]; folder?: string; extras?: SlideElement[]; shape?: { w: number; h: number } }
 export interface Prop { id: string; name: string; elements: SlideElement[]; autoClear?: number }
 export interface MessageDef { id: string; name: string; template: string; style: TextStyle; box: Box; fill: RGBA }
 export interface ServiceTime { id: string; weekday: number; hour: number; minute: number }
@@ -153,7 +164,9 @@ export interface LowerThird {
 
 /** `key` is the letter that jumps to a section of this name. */
 export interface NamedColor { name: string; color: RGBA; key?: string }
-export interface Copyright { on: boolean; where: 'first' | 'last' | 'both' | 'every'; license: string; size: number }
+export interface Copyright { on: boolean; where: 'first' | 'last' | 'both' | 'every'; license: string; size: number;
+  /** How it looks and what it says, once it has been designed. */
+  words?: string; style?: TextStyle; box?: Box; fill?: RGBA }
 export const copyrightOf = (s: ShowConfig): Copyright => ({ on: false, where: 'first', license: '', size: 24, ...s.copyright });
 
 /** One key, the action's name, holding its values: {"setLook": {"_0": id}}. */
@@ -164,7 +177,7 @@ export interface ShowConfig {
   props: Prop[]; messages: MessageDef[]; timers: TimerDef[]; macros: Macro[]; media: MediaRef[]; logo?: MediaRef;
   slideTransition: Transition; mediaTransition: Transition; typeThemes?: Record<string, string>;
   lowerThirds: LowerThird[]; serviceTimes: ServiceTime[];
-  layers?: LayerDef[]; mainLayerID?: string; mainMediaLayerID?: string; mainScreenID?: string; folders?: string[]; serviceFolders?: string[]; mediaFolders?: string[]; themeFolders?: string[];
+  layers?: LayerDef[]; mainLayerID?: string; mainMediaLayerID?: string; mainScreenID?: string; folders?: string[]; serviceFolders?: string[]; mediaFolders?: string[]; themeFolders?: string[]; stageFolders?: string[];
   copyright?: Copyright; sections?: NamedColor[]; labels?: NamedColor[]; favoriteTransitions?: Transition[]; noBackgrounds?: boolean; [other: string]: unknown;
 }
 
@@ -292,6 +305,7 @@ export function theme(v: Raw): Theme {
   const t = under<Theme>({ id: uuid(), name: 'Theme', text: {} as TextStyle, textBox: { ...SAFE }, background: BLACK }, v);
   t.text = textStyle(t.text); t.textBox = fillBox(t.textBox); t.background = fillColor(t.background);
   maybeMedia(t, 'media'); maybeLayerMedia(t);
+  if (t.elements) t.elements = list(t.elements).map(element);
   return t;
 }
 
@@ -353,6 +367,7 @@ export function show(v: Raw): ShowConfig {
   s.stageLayouts = list(s.stageLayouts).map(x => {
     const l = under<StageLayout>({ id: uuid(), name: 'Stage', background: BLACK, items: [] }, x);
     l.items = list(l.items).map(stageItem);
+    if (l.extras) l.extras = list(l.extras).map(element);
     return l;
   });
   s.props = list(s.props).map(x => { const p = under<Prop>({ id: uuid(), name: 'Overlay', elements: [] }, x); p.elements = list(p.elements).map(element); return p; });
@@ -382,7 +397,6 @@ export function ordered(p: Presentation): PlaySlide[] {
   return out;
 }
 
-/** The slide's words, as a stage display or a list shows them. */
 /** A slide's own words. Text put on another layer is a note or a title of that layer, not part of the song. */
 export const isWords = (e: SlideElement) => e.kind === 'text' && !e.layerID;
 export const plainText = (s?: Slide) => (s ? s.elements.filter(isWords).map(e => e.text).join('\n') : '');
@@ -443,4 +457,47 @@ export const kindOfFile = (path: string): MediaKind | undefined => EXT[(/\.([^.\
 export function mediaFromFile(path: string): MediaRef | undefined {
   const kind = kindOfFile(path);
   return kind && { id: uuid(), path: path.replace(/\\/g, '/'), kind, loop: kind === 'video', muted: false };
+}
+
+// MARK: Stage display items as text styles
+
+/** The whole text style a stage item draws with, so it can be edited like any other words. */
+export function stageStyle(i: StageItem): TextStyle {
+  const mid = CENTRED.has(i.kind);
+  return textStyle({ font: 'Figtree', lineSpacing: 0, shadow: false, shrinkToFit: true, ...i.more, size: i.size, color: i.color, ...(i.font ? { font: i.font } : {}), weight: i.weight ?? 700, hAlign: i.hAlign ?? (mid ? 'center' : 'leading'), vAlign: i.vAlign ?? (mid ? 'middle' : 'top'), uppercase: !!i.uppercase });
+}
+const CENTRED = new Set(['clock', 'timer', 'stageMessage', 'videoCountdown', 'screen']);
+const OWN = ['size', 'color', 'font', 'weight', 'hAlign', 'vAlign', 'uppercase'];
+/** A change to that style, kept in the item's own fields where the original app has one. */
+export function withStageStyle(i: StageItem, x: Partial<TextStyle>): StageItem {
+  const own = Object.fromEntries(Object.entries(x).filter(([k]) => OWN.includes(k))), more = Object.fromEntries(Object.entries(x).filter(([k]) => !OWN.includes(k)));
+  return { ...i, ...own, ...(Object.keys(more).length ? { more: { ...i.more, ...more } } : {}) };
+}
+
+/** Each output shows its own list of things, so a new layout for watching them all starts with every one on it. */
+export function multiview(s: ShowConfig): StageLayout {
+  const n = s.screens.length, across = n <= 1 ? 1 : n <= 4 ? 2 : 3, down = Math.ceil(n / across), W = 1920 / across, H = 900 / down, label = (text: string, box: Box) => element({ text, box, style: textStyle({ size: 34, weight: 600, shadow: false, shrinkToFit: true, vAlign: 'middle' }) });
+  const at = (k: number): Box => ({ x: (k % across) * W + 12, y: Math.floor(k / across) * H + 12, w: W - 24, h: H - 66 });
+  return { id: uuid(), name: 'Multiview', folder: 'Multiviews', background: rgba(0.05, 0.055, 0.06), items: [
+    ...s.screens.map((c, k) => stageItem({ kind: 'screen', screenID: c.id, box: at(k) })),
+    stageItem({ kind: 'clock', box: { x: 12, y: 912, w: 620, h: 156 }, size: 110 }), stageItem({ kind: 'videoCountdown', box: { x: 650, y: 912, w: 620, h: 156 }, size: 110, color: REFRESH }),
+    ...(s.timers[0] ? [stageItem({ kind: 'timer', timerID: s.timers[0].id, box: { x: 1288, y: 912, w: 620, h: 156 }, size: 100 })] : []),
+  ], extras: s.screens.map((c, k) => { const b = at(k); return label(c.name, { x: b.x, y: b.y + b.h + 4, w: b.w, h: 44 }); }) };
+}
+
+// MARK: Effects that move with a video
+
+const MOVING = ['opacity', 'zoom', 'offsetX', 'offsetY', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'grayscale', 'sepia', 'invert'] as const;
+const STILL: Record<string, number> = { opacity: 1, zoom: 1, contrast: 1, saturation: 1 };
+export const moving = (m: MediaRef) => !!m.markers?.some(k => k.look);
+/** The settings a video has at a moment: those of the markers on either side, mixed. */
+export function adjustAt(m: MediaRef, t: number): Partial<MediaAdjust> {
+  const base = m.adjust ?? {}, l = (m.markers ?? []).filter(k => k.look).sort((a, b) => a.at - b.at);
+  if (!l.length) return base;
+  const i = l.findLastIndex(k => k.at <= t), a = l[Math.max(0, i)], b = l[Math.min(l.length - 1, i + 1)];
+  let k = a === b || t <= a.at ? 0 : Math.min(1, (t - a.at) / (b.at - a.at));
+  if (b.ease === 'jump') k = 0; else if (b.ease === 'smooth') k = k * k * (3 - 2 * k);
+  const out: Record<string, unknown> = { ...base };
+  for (const key of MOVING) { const of = (x: Marker) => x.look![key] ?? base[key] ?? STILL[key] ?? 0, v = of(a) + (of(b) - of(a)) * k; if (v !== (base[key] ?? STILL[key] ?? 0)) out[key] = v; }
+  return out as Partial<MediaAdjust>;
 }

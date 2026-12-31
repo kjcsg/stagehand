@@ -12,8 +12,10 @@ export interface TimerInfo { def: M.TimerDef; run?: TimerRun }
 export interface StageView {
   layout: M.StageLayout; current?: M.PlaySlide; next?: M.PlaySlide; currentTheme?: M.Theme; nextTheme?: M.Theme;
   itemName: string; key?: string; chartKey?: string; message?: string;
+  /** The video that is on, for its countdown; and what other outputs show, for a layout that watches them. */
+  media?: ViewMedia; screens?: Record<string, ScreenView>;
 }
-export interface ViewMedia { ref: M.MediaRef; startedAt: number; pausedAt?: number }
+export interface ViewMedia { ref: M.MediaRef; startedAt: number; pausedAt?: number; /** Different each time it's started. */ play: string }
 /** What one layer has on one screen; the layers are drawn in order, the first at the bottom. */
 export interface ViewLayer { id: string; media?: ViewMedia; slide?: ShownSlide; announcement?: ShownSlide; extra?: ShownSlide; props?: M.Prop[]; message?: M.SlideElement }
 export interface ScreenView {
@@ -60,16 +62,29 @@ export function playSlide(lib: Lib, cue?: Cue): M.PlaySlide | undefined {
 }
 
 /** The line a song must carry, on the slides that carry it. */
+export const COPYRIGHT_WORDS = '{title} by {author}  ·  © {year} {publisher}  ·  CCLI Song #{song}  ·  CCLI License #{license}';
+/** Parts with nothing to fill them are left out, with the dots between them. */
+export function copyrightWords(words: string, p: { name: string; ccli: M.CCLIInfo }, license: string): string {
+  const i = p.ccli, v: Record<string, string> = { title: p.name, author: i.author, publisher: i.publisher, year: i.copyrightYear, song: i.songNumber, license };
+  return words.split('\n').map(line => line.split('·').flatMap(part => {
+    const names = [...part.matchAll(/\{(\w+)\}/g)].map(m => m[1].toLowerCase()).filter(n => n in v);
+    if (names.length && names.every(n => !v[n])) return [];
+    const t = part.replace(/\{(\w+)\}/g, (all, n: string) => v[n.toLowerCase()] ?? all).replace(/ by\s*$/, '').replace(/ {2,}/g, ' ').trim();
+    return t ? [t] : [];
+  }).join('  ·  ')).filter(Boolean).join('\n');
+}
+export const copyrightBox = (c: M.Copyright): M.SlideElement => M.element({ id: 'copyright', text: c.words ?? COPYRIGHT_WORDS, box: c.box ?? { x: 60, y: 1070 - c.size * 3, w: 1800, h: c.size * 3 }, fill: c.fill, style: c.style ?? M.textStyle({ size: c.size, weight: 500, lineSpacing: 2, vAlign: 'bottom' }) });
 function copyrightLine(show: M.ShowConfig, p: M.Presentation, index: number): M.SlideElement | undefined {
   const c = M.copyrightOf(show), i = p.ccli;
   if (!c.on || p.kind !== 'song' || !(i.author || i.publisher || i.songNumber)) return undefined;
   const worded = M.ordered(p).map((x, k) => (M.plainText(x.slide).trim() ? k : -1)).filter(k => k >= 0), first = index === worded[0], last = index === worded.at(-1);
   if (!(c.where === 'every' ? worded.includes(index) : c.where === 'first' ? first : c.where === 'last' ? last : first || last)) return undefined;
-  const text = [`${p.name}${i.author ? ` by ${i.author}` : ''}`, [i.publisher && `© ${[i.copyrightYear, i.publisher].filter(Boolean).join(' ')}`, i.songNumber && `CCLI Song #${i.songNumber}`, c.license && `CCLI License #${c.license}`].filter(Boolean).join('  ·  ')].filter(Boolean).join('  ·  ');
-  return M.element({ id: 'copyright', text, box: { x: 60, y: 1070 - c.size * 3, w: 1800, h: c.size * 3 }, style: M.textStyle({ size: c.size, weight: 500, lineSpacing: 2, vAlign: 'bottom' }) });
+  const text = copyrightWords(c.words ?? COPYRIGHT_WORDS, p, c.license);
+  return text ? { ...copyrightBox(c), text } : undefined;
 }
 
-export function screenView(lib: Lib, live: LiveState, screenID: string, transparent = false): ScreenView | undefined {
+/** One output. A stage display can show others, but not one that is itself inside another. */
+export function screenView(lib: Lib, live: LiveState, screenID: string, transparent = false, inside = false): ScreenView | undefined {
   const { show } = lib, screen = find(show.screens, screenID);
   if (!screen) return undefined;
   const p = find(lib.presentations, live.slide?.presentationID), ps = playSlide(lib, live.slide);
@@ -83,14 +98,8 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
   };
 
   if (screen.role === 'stage') {
-    const nextCue = step(lib, live.slide, 1, true), next = playSlide(lib, nextCue), np = find(lib.presentations, nextCue?.presentationID);
     const layout = find(show.stageLayouts, live.stageLayouts[screenID] ?? look.stageLayoutID ?? screen.stageLayoutID) ?? show.stageLayouts[0];
-    return {
-      ...base, stage: {
-        layout, current: ps, next, currentTheme: p && themeFor(show, p, ps?.slide), nextTheme: np && themeFor(show, np, next?.slide),
-        itemName: p?.name ?? '', key: p && (p.playKey ?? chartKey(p)), chartKey: p && chartKey(p), message: live.stageMessage,
-      },
-    };
+    return { ...base, stage: stageView(lib, live, layout, inside) };
   }
 
   const on = M.layersOf(show).filter(l => look.layers.includes(l.id)), main = M.mainLayer(show), mainMedia = M.mainMediaLayer(show);
@@ -98,10 +107,10 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
   const mediaOn = (id: string): ViewMedia | undefined => {
     if (id === mainMedia) {
       const ref = live.media ?? (live.logo ? show.logo : undefined);
-      if (ref) return { ref, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt };
+      if (ref) return { ref, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: live.media ? String(live.mediaPlay) : 'logo' };
     }
     const l = live.layers[id], own = slideTheme?.layerMedia?.[id];
-    return l?.media ? { ref: l.media, startedAt: l.mediaAt } : own && { ref: own, startedAt: live.slideShownAt };
+    return l?.media ? { ref: l.media, startedAt: l.mediaAt, play: String(l.mediaAt) } : own && { ref: own, startedAt: live.slideShownAt, play: 'theme' };
   };
   // A theme's own background shows only where no layer under the words has media.
   const under = on.slice(0, on.findIndex(l => l.id === main) + 1), themeBackground = !transparent && !show.noBackgrounds && !under.some(l => mediaOn(l.id));
@@ -132,4 +141,22 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
     return out;
   });
   return { ...base, layers };
+}
+
+/** What a stage layout shows now. */
+export function stageView(lib: Lib, live: LiveState, layout: M.StageLayout, inside = false): StageView {
+  const { show } = lib, p = find(lib.presentations, live.slide?.presentationID), ps = playSlide(lib, live.slide), nextCue = step(lib, live.slide, 1, true), next = playSlide(lib, nextCue), np = find(lib.presentations, nextCue?.presentationID);
+  const shown = inside ? [] : [...new Set(layout.items.filter(i => i.kind === 'screen' && i.screenID).map(i => i.screenID!))];
+  return {
+    layout, current: ps, next, currentTheme: p && themeFor(show, p, ps?.slide), nextTheme: np && themeFor(show, np, next?.slide),
+    itemName: p?.name ?? '', key: p && (p.playKey ?? chartKey(p)), chartKey: p && chartKey(p), message: live.stageMessage,
+    ...(live.media?.kind === 'video' ? { media: { ref: live.media, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: String(live.mediaPlay) } } : {}),
+    ...(shown.length ? { screens: Object.fromEntries(shown.flatMap(id => { const v = screenView(lib, live, id, false, true); return v ? [[id, v]] : []; })) } : {}),
+  };
+}
+/** A layout drawn as if it were an output, for the operator's preview. */
+export function layoutView(lib: Lib, live: LiveState, layout: M.StageLayout): ScreenView {
+  const { show } = lib, size = layout.shape ?? { w: 1920, h: 1080 };
+  return { screenID: layout.id, name: layout.name, role: 'stage', width: size.w, height: size.h, layers: [], defaultTheme: show.themes[0], slideTransition: live.slideTransition, mediaTransition: live.mediaTransition, announceTransition: live.announceTransition,
+    timers: show.timers.map(def => ({ def, run: live.timers[def.id] })), serviceTimes: show.serviceTimes, stage: stageView(lib, live, layout) };
 }

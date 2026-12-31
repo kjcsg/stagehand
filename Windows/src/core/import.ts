@@ -1,6 +1,7 @@
 // A church's own files to presentations: ProPresenter 7 and 6, plain text (SongSelect included), ChordPro and
 // OpenLyrics. The ProPresenter field numbers are the ones Sources/CueScreens/Import documents.
 import * as M from './model.ts';
+import { background, counting, things } from './propresenter.ts';
 import { PB } from './protobuf.ts';
 import { cleanText, readRTF, weightNamed } from './rtf.ts';
 import { parseLyrics, sectionName } from './lyrics.ts';
@@ -9,11 +10,14 @@ import { attachChords } from './chords.ts';
 /** Finds a media file on this computer from the places a presentation says it was; undefined when it isn't here. */
 export type FindMedia = (candidates: { absolute?: string; relative?: string }) => string | undefined;
 
+/** What a slide's own actions become here. */
+export type Act = (action: PB) => M.Action[];
+
 export const IMPORT_EXTENSIONS = ['pro', 'pro6', 'txt', 'cho', 'chordpro', 'chopro', 'crd', 'xml'];
 
-export function importFile(name: string, data: Uint8Array, folder = '', findMedia: FindMedia = () => undefined): M.Presentation {
+export function importFile(name: string, data: Uint8Array, folder = '', findMedia: FindMedia = () => undefined, act?: Act): M.Presentation {
   const dot = name.lastIndexOf('.'), ext = dot < 0 ? '' : name.slice(dot + 1).toLowerCase(), title = dot < 0 ? name : name.slice(0, dot);
-  if (ext === 'pro') return proPresenter7(data, title, folder, findMedia);
+  if (ext === 'pro') return proPresenter7(data, title, folder, findMedia, act);
   if (ext === 'pro6') return proPresenter6(readText(data), title, folder);
   if (ext === 'pro5' || ext === 'pro4') throw new Error(`${name} is from ProPresenter 5 or older, which can't be read.`);
   const text = readText(data);
@@ -197,14 +201,14 @@ function proPresenter6(text: string, title: string, folder: string): M.Presentat
 const filled = (s?: string) => s?.trim() || undefined;
 const positive = (n?: number) => (n !== undefined && n > 0 && Number.isFinite(n) ? n : undefined);
 
-function proPresenter7(data: Uint8Array, title: string, folder: string, findMedia: FindMedia): M.Presentation {
+function proPresenter7(data: Uint8Array, title: string, folder: string, findMedia: FindMedia, act?: Act): M.Presentation {
   if (/^\s*<(\?xml|RVPresentation)/.test(new TextDecoder('latin1').decode(data.subarray(0, 64)))) return proPresenter6(readText(data), title, folder);
   const m = new PB(data);
   if (!m.fields.length || !(m.has(13) || m.has(12) || (m.has(2) && m.string(3) !== undefined))) throw new Error(`${title} isn't a ProPresenter presentation.`);
   const ids = new Map<string, string>();
   // ProPresenter's own ids are kept when they are UUIDs, so importing a file again gives the same ones.
   const id = (key: string) => { let v = ids.get(key); if (!v) ids.set(key, (v = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key) ? key.toUpperCase() : M.uuid())); return v; };
-  const cues = m.messages(13).map((c, i) => { const key = c.message(1)?.string(1) ?? `cue-${i}`; return { key, slide: cueSlide(c, id(key), findMedia) }; });
+  const cues = m.messages(13).map((c, i) => { const key = c.message(1)?.string(1) ?? `cue-${i}`; return { key, slide: cueSlide(c, id(key), findMedia, act) }; });
   const used = new Set<string>();
   const groups = m.messages(12).map((g, i) => {
     const info = g.message(1), name = filled(info?.string(2)) ?? `Group ${i + 1}`, col = info?.message(3);
@@ -235,7 +239,7 @@ function proPresenter7(data: Uint8Array, title: string, folder: string, findMedi
   return { ...p, kind: guessKind(p, folder) };
 }
 
-function cueSlide(c: PB, id: string, findMedia: FindMedia): M.Slide {
+function cueSlide(c: PB, id: string, findMedia: FindMedia, act?: Act): M.Slide {
   const s = M.slide({ id, enabled: c.bool(12) });
   let label = '';
   for (const a of c.messages(10)) {
@@ -244,6 +248,10 @@ function cueSlide(c: PB, id: string, findMedia: FindMedia): M.Slide {
       label ||= a.message(3)?.string(2) ?? '';
       const found = boxes(base?.message(1));
       s.elements = found.elements;
+      // Pictures and shapes come too. The first thing in the file is the one in front.
+      const all = things(base?.message(1), findMedia).things;
+      if (all.some(t => !t.words || t.el.fill || t.el.source || t.links.length)) s.elements = [...all].reverse().map(counting);
+      if (base?.message(1)?.bool(4)) { const b = background(base.message(1)!); if (b) s.background = b; }
       if (found.chords) s.chords = found.chords;
       const notes = base?.message(2)?.bytes(1);
       if (notes) s.notes = readRTF(notes).text;
@@ -252,7 +260,7 @@ function cueSlide(c: PB, id: string, findMedia: FindMedia): M.Slide {
       const path = u && findMedia({ absolute: u.string(1), relative: u.message(4)?.string(2) });
       const ref = path && M.mediaFromFile(path);
       if (ref) s.media = ref;
-    }
+    } else if (act) s.actions.push(...act(a));
   }
   s.label = filled(label) ?? (s.elements.length ? '' : c.string(2) ?? '');
   return s;

@@ -3,14 +3,17 @@ import { useEffect, useState, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import type { AppState, Backup, TestPicture, UpdateNews } from '../core/api.ts';
 import { call } from './bridge.ts';
-import { ColorBox, Dialog, editShow, Field, MediaPicker, message, Name, Num, percent, Pick, Slider, TransitionBox } from './kit.tsx';
+import { Media } from './slide.tsx';
+import { ClockTime, ColorBox, Dialog, editShow, Field, MediaPicker, message, Name, Num, Pick, Slider, TransitionBox } from './kit.tsx';
+import { copyrightBox, copyrightWords } from '../core/view.ts';
+import { Designer } from './object.tsx';
 import { Pattern } from './patterns.tsx';
 
 const PAGES: { id: string; icon: string; color: string; words: string; gap?: boolean }[] = [
   { id: 'General', icon: '⚙', color: '#6b747d', words: 'library folder logo copyright ccli license service times transitions fade' },
   { id: 'Backups', icon: '⟲', color: '#6b747d', words: 'restore save copy' },
   { id: 'Updates', icon: '↑', color: '#6b747d', words: 'version github new beta' },
-  { id: 'Screens', icon: '▭', color: '#c9573f', words: 'outputs launch background frame rate test pattern identify looks layers display hdmi key fill', gap: true },
+  { id: 'Outputs', icon: '▭', color: '#c9573f', words: 'screens launch background frame rate test pattern identify looks layers display hdmi key fill', gap: true },
   { id: 'Audio', icon: '♪', color: '#c9573f', words: 'sound device level volume music video preview' },
   { id: 'Network', icon: '⇄', color: '#5a63c8', words: 'remote phone stage password port' },
   { id: 'Inputs', icon: '◉', color: '#5a63c8', words: 'camera ndi capture video in' },
@@ -29,7 +32,7 @@ const Later = ({ children }: { children: ReactNode }) => <div className="set-car
 const FITS = [{ id: 'fill' as const, title: 'Fill the screen' }, { id: 'fit' as const, title: 'Show all of it' }, { id: 'stretch' as const, title: 'Stretch' }];
 const size = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 
-export function Settings({ s, onClose, screens, looks, say, importSongs, start }: { s: AppState; onClose: () => void; screens: () => void; looks: () => void; say: (t: string) => void; importSongs: () => void; start?: string }) {
+export function Settings({ s, onClose, screens, looks, say, importSongs, importPro, start }: { s: AppState; onClose: () => void; screens: () => void; looks: () => void; say: (t: string) => void; importSongs: () => void; importPro: () => void; start?: string }) {
   const [page, setPage] = useState(start ?? 'General'), [find, setFind] = useState(''), [error, setError] = useState(''), show = s.show, prefs = s.prefs, video = prefs.newVideo ?? {}, set = (p: Partial<AppState['prefs']>) => void call('setPrefs', p);
   const run = (p: Promise<unknown>, done?: string) => { setError(''); return p.then(() => { if (done) say(done); }, e => setError(message(e))); };
   const [copying, setCopying] = useState(false), copyNow = (ask: boolean) => { setCopying(true); void run(call('copyLibrary', ask).then(r => { if (r) say(`Copied ${r.copied} files. ${r.same} were already there.`); })).then(() => setCopying(false)); };
@@ -41,10 +44,10 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, start }
       {page === 'General' && <General s={s} />}
       {page === 'Backups' && <Backups run={run} />}
       {page === 'Updates' && <Updates s={s} set={set} />}
-      {page === 'Screens' && <><Card><Switch title="Turn screens on when the app opens" note="Off starts with every output closed until you turn them on." on={prefs.outputsAtLaunch !== false} set={outputsAtLaunch => set({ outputsAtLaunch })} />
-        <Switch title="Show the frame rate on the screens" note="For finding trouble. Everyone in the room sees it." on={!!prefs.frameRate} set={frameRate => set({ frameRate })} />
+      {page === 'Outputs' && <><Card><Switch title="Turn outputs on when the app opens" note="Off starts with every output closed until you turn them on." on={prefs.outputsAtLaunch !== false} set={outputsAtLaunch => set({ outputsAtLaunch })} />
+        <Switch title="Show the frame rate on the outputs" note="For finding trouble. Everyone in the room sees it." on={!!prefs.frameRate} set={frameRate => set({ frameRate })} />
         <Switch title="Leave out background colors" note="Themes and slides keep their words and media, without the color behind them." on={!!show.noBackgrounds} set={noBackgrounds => editShow({ noBackgrounds })} /></Card>
-        <div className="row"><button className="primary" onClick={screens}>Set up screens…</button><button onClick={looks}>Looks and layers…</button></div><TestPictures s={s} />{s.ndi && <p className="error">{s.ndi}</p>}</>}
+        <div className="row"><button className="primary" onClick={screens}>Set up outputs…</button><button onClick={looks}>Looks and layers…</button></div><TestPictures s={s} />{s.ndi && <p className="error">{s.ndi}</p>}</>}
       {page === 'Audio' && <Audio s={s} set={set} />}
       {page === 'Network' && <Later>A remote for phones and tablets, a stage view in a browser, and control from other programs. It will be off, with a password, until you turn it on.</Later>}
       {page === 'Inputs' && <Later>Cameras, capture cards and NDI feeds as something you can put on a layer.</Later>}
@@ -54,7 +57,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, start }
         <Row title="File everything else in"><Pick label="Folder for imports" value={prefs.importFolder ?? ''} set={v => set({ importFolder: v || undefined })} options={[{ id: '', title: 'A folder for its type' }, ...[...new Set([...(show.folders ?? []), ...s.presentations.map(M.folderOf)])].sort().map(id => ({ id, title: id }))]} /></Row></Card>
         <Card title="New pictures"><Row title="Fit"><Pick label="New pictures fit" value={prefs.newImage?.fit ?? 'fill'} set={fit => set({ newImage: { fit } })} options={FITS} /></Row></Card>
         <Card title="New videos"><Row title="Fit"><Pick label="New videos fit" value={video.fit ?? 'fill'} set={fit => set({ newVideo: { ...video, fit } })} options={FITS} /></Row><Row title="At the end"><Pick label="New videos end" value={video.end ?? 'loop'} set={end => set({ newVideo: { ...video, end } })} options={[{ id: 'loop', title: 'Loop' }, { id: 'hold', title: 'Stop on the last frame' }, { id: 'clear', title: 'Clear itself' }]} /></Row><Switch title="Start muted" on={!!video.muted} set={muted => set({ newVideo: { ...video, muted } })} /></Card>
-        <p className="muted">You can also drop files, or a whole ProPresenter library folder, onto the main window.</p><button className="primary" onClick={importSongs}>Import songs…</button></>}
+        <p className="muted">You can also drop files, or a whole ProPresenter library folder, onto the main window.</p><div className="row"><button className="primary" onClick={importSongs}>Import songs…</button><button onClick={importPro}>Import from ProPresenter…</button></div></>}
       {page === 'Integrations' && <Later>MultiTracks and Planning Center songs, and more Bible translations: CSB, NIV, NLT, ESV and AMP.</Later>}
       {page === 'Sync' && <><Card title="Copy everything"><Row title={prefs.copyFolder ?? 'Nowhere chosen yet'} note={prefs.copiedAt ? `Last copied ${new Date(prefs.copiedAt).toLocaleString()}` : 'The whole library and its media, on another drive or a share.'}><button onClick={() => copyNow(true)}>Choose…</button><button className="primary" disabled={copying} onClick={() => copyNow(false)}>{copying ? 'Copying…' : 'Copy now'}</button></Row><p className="muted">Only new and changed files are copied. Nothing is ever deleted from the copy. To use it, open its folder with Change… in General.</p></Card>
         <Card><Row title="Share one library" note="The library folder can be on a network share. One computer saves at a time, and the others are told it's in use."><button onClick={() => void call('chooseLibrary')}>Use another folder…</button></Row></Card><Later>Keeping separate copies on several computers up to date with each other.</Later></>}
@@ -65,14 +68,16 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, start }
 
 function General({ s }: { s: AppState }) {
   const show = s.show, days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], c = M.copyrightOf(show), copy = (x: Partial<M.Copyright>) => editShow({ copyright: { ...c, ...x } });
+  const [designing, setDesigning] = useState(false), [error, setError] = useState(''), example = s.presentations.find(p => p.ccli.songNumber) ?? { name: 'Song Title', ccli: { songNumber: '1234567', author: 'The Author', publisher: 'The Publisher', copyrightYear: '2026' } };
   return <><Card title="Library"><Row title={s.library.path} note="Songs, services, media and most settings live here."><button onClick={() => void call('openLibraryFolder')}>Open</button><button onClick={() => void call('chooseLibrary')}>Change…</button></Row>
-    <Row title="Logo" note="Shown by the Logo button."><MediaPicker show={show} kinds={['image']} value={show.logo} set={logo => editShow({ logo })} /></Row></Card>
+    <Row title="Logo" note="Shown by the Logo button."><MediaPicker show={show} kinds={['image']} value={show.logo} set={logo => editShow({ logo })} /><button onClick={() => void call('chooseLogo').then(() => setError(''), e => setError(message(e)))}>Choose a file…</button></Row>{show.logo && <div className="thumb still logo-view"><Media m={show.logo} live={false} /></div>}{error && <p className="error">{error}</p>}</Card>
     <Card title="Copyright"><Switch title="Show the copyright line on songs" note="Uses the CCLI details in each song's Details window." on={c.on} set={on => copy({ on })} />
       <Row title="Where"><Pick label="Copyright on" value={c.where} set={where => copy({ where })} options={[{ id: 'first', title: 'First slide' }, { id: 'last', title: 'Last slide' }, { id: 'both', title: 'First and last slides' }, { id: 'every', title: 'Every slide' }]} /></Row>
       <Row title="CCLI license number"><input aria-label="CCLI license number" value={c.license} onChange={e => copy({ license: e.target.value })} /></Row>
-      <Row title="Text size"><Num label="Copyright text size" value={c.size} min={10} max={80} set={size => copy({ size })} /></Row></Card>
-    <Card title="Transitions"><p className="muted">Used unless a song or slide has its own.</p><TransitionBox label="Words" value={show.slideTransition} set={t => { if (t) editShow({ slideTransition: t }); }} /><TransitionBox label="Media" value={show.mediaTransition} set={t => { if (t) editShow({ mediaTransition: t }); }} /></Card>
-    <Card title="Service times"><p className="muted">Timers can count down to the next one.</p>{show.serviceTimes.map(t => { const set = (x: Partial<M.ServiceTime>) => editShow({ serviceTimes: show.serviceTimes.map(y => (y.id === t.id ? { ...y, ...x } : y)) }); return <div key={t.id} className="row"><Pick label="Day" value={String(t.weekday)} set={v => set({ weekday: Number(v) })} options={days.map((title, i) => ({ id: String(i + 1), title }))} /><input type="time" aria-label="Time" value={`${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`} onChange={e => { const [hour, minute] = e.target.value.split(':').map(Number); if (Number.isFinite(hour)) set({ hour, minute }); }} /><button className="quiet" aria-label="Delete" onClick={() => editShow({ serviceTimes: show.serviceTimes.filter(y => y !== t) })}>✕</button></div>; })}
+      <Row title="How it looks" note={copyrightWords(copyrightBox(c).text, example, c.license || '000000')}><button onClick={() => setDesigning(true)}>Design it…</button></Row>
+      {designing && <Designer one title="Copyright line" show={show} items={[copyrightBox(c)]} words={{ note: 'These fill themselves in from each song: {title} {author} {publisher} {year} {song} and {license}. A part between dots is left out when the song has nothing for it.', drawn: t => copyrightWords(t, example, c.license || '000000') }} onSave={([e]) => copy({ words: e.text, style: e.style, box: e.box, fill: e.fill, size: e.style?.size ?? c.size })} onDelete={c.style ? () => copy({ words: undefined, style: undefined, box: undefined, fill: undefined }) : undefined} onClose={() => setDesigning(false)} />}</Card>
+    <Card title="Transitions"><p className="muted">The global transitions. A presentation or a slide can have its own, which is used in place of these.</p><TransitionBox label="Global Word Transition" value={show.slideTransition} set={t => { if (t) editShow({ slideTransition: t }); }} /><TransitionBox label="Global Media Transition" value={show.mediaTransition} set={t => { if (t) editShow({ mediaTransition: t }); }} /></Card>
+    <Card title="Service times"><p className="muted">Timers can count down to the next one.</p>{show.serviceTimes.map(t => { const set = (x: Partial<M.ServiceTime>) => editShow({ serviceTimes: show.serviceTimes.map(y => (y.id === t.id ? { ...y, ...x } : y)) }); return <div key={t.id} className="row"><Pick label="Day" value={String(t.weekday)} set={v => set({ weekday: Number(v) })} options={days.map((title, i) => ({ id: String(i + 1), title }))} /><ClockTime label="Time" hour={t.hour} minute={t.minute} set={(hour, minute) => set({ hour, minute })} /><button className="quiet" aria-label="Delete" onClick={() => editShow({ serviceTimes: show.serviceTimes.filter(y => y !== t) })}>✕</button></div>; })}
       <button onClick={() => editShow({ serviceTimes: [...show.serviceTimes, { id: M.uuid(), weekday: 1, hour: 10, minute: 0 }] })}>Add a service time</button></Card></>;
 }
 
@@ -94,10 +99,10 @@ function Updates({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>)
 function Audio({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>) => void }) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]), p = s.prefs;
   useEffect(() => { const f = () => void navigator.mediaDevices.enumerateDevices().then(l => setDevices(l.filter(d => d.kind === 'audiooutput'))); f(); navigator.mediaDevices.addEventListener('devicechange', f); return () => navigator.mediaDevices.removeEventListener('devicechange', f); }, []);
-  const device = (label: string, value: string | undefined, to: (v?: string) => void) => <Row title="Device"><Pick label={label} value={value ?? ''} set={v => to(v || undefined)} options={[{ id: '', title: "This computer's usual output" }, ...devices.filter(d => d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, title: d.label || `Output ${i + 1}` }))]} /></Row>;
+  const device = (label: string, value: string | undefined, to: (v?: string) => void) => <Row title="Device"><Pick label={label} value={value ?? ''} set={v => to(v || undefined)} options={[{ id: '', title: "This computer's default output" }, ...devices.filter(d => d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, title: d.label || `Output ${i + 1}` }))]} /></Row>;
   return <><Card title="Main"><p className="muted">What the room hears.</p>{device('Main sound device', p.soundDevice, soundDevice => set({ soundDevice }))}
-    <Slider label="Video level" value={p.videoVolume} set={videoVolume => set({ videoVolume })} min={0} max={1} reset={1} show={percent} /><Slider label="Music level" value={p.musicVolume} set={musicVolume => set({ musicVolume })} min={0} max={1} reset={1} show={percent} /></Card>
-    <Card title="Preview"><p className="muted">What you hear when you play something in its media settings.</p>{device('Preview sound device', p.previewDevice, previewDevice => set({ previewDevice }))}<Slider label="Level" value={p.previewVolume ?? 1} set={previewVolume => set({ previewVolume })} min={0} max={1} reset={1} show={percent} /></Card>
+    <Slider label="Video level" value={p.videoVolume} set={videoVolume => set({ videoVolume })} min={0} max={1} reset={1} unit="%" /><Slider label="Music level" value={p.musicVolume} set={musicVolume => set({ musicVolume })} min={0} max={1} reset={1} unit="%" /></Card>
+    <Card title="Preview"><p className="muted">What you hear when you play something in its media settings.</p>{device('Preview sound device', p.previewDevice, previewDevice => set({ previewDevice }))}<Slider label="Level" value={p.previewVolume ?? 1} set={previewVolume => set({ previewVolume })} min={0} max={1} reset={1} unit="%" /></Card>
     <Later>Sound over NDI, sound delay, and choosing which channels go where.</Later></>;
 }
 
@@ -113,7 +118,7 @@ function MediaPage({ s, set, run, say }: { s: AppState; set: (p: Partial<AppStat
 
 function Kinds({ title, note, value, set, usual, from, keys }: { from: () => void; keys?: boolean; title: string; note: string; value: M.NamedColor[]; set: (l: M.NamedColor[]) => void; usual?: () => void }) {
   return <><p className="muted">{note}</p><div className="set-card">{value.map((v, i) => <div key={i + v.name} className="row"><ColorBox label={`${v.name} color`} alpha={false} value={v.color} set={color => set(value.map((x, k) => (k === i ? { ...x, color } : x)))} /><Name className="grow" label={`${title} name`} value={v.name} set={name => set(value.map((x, k) => (k === i ? { ...x, name } : x)))} />{keys && <input className="key" aria-label={`Key for ${v.name}`} placeholder="key" value={v.key ?? ''} onChange={() => {}} onKeyDown={e => { if (e.key === 'Tab') return; e.preventDefault(); const k = /^[a-z0-9]$/i.test(e.key) ? e.key.toUpperCase() : e.key === 'Backspace' || e.key === 'Delete' ? undefined : v.key; if (k !== v.key) set(value.map((x, n) => (n === i ? { ...x, key: k } : x))); }} />}<button className="quiet" aria-label={`Delete ${v.name}`} onClick={() => set(value.filter((_, k) => k !== i))}>✕</button></div>)}{!value.length && <p className="muted">None yet.</p>}</div>
-    <div className="row"><button onClick={() => set([...value, { name: `${title} ${value.length + 1}`, color: M.hex('#8FD0C0')! }])}>Add</button><button onClick={from}>Add the ones in my songs</button>{usual && <button onClick={usual}>Put the usual ones back</button>}</div></>;
+    <div className="row"><button onClick={() => set([...value, { name: `${title} ${value.length + 1}`, color: M.hex('#8FD0C0')! }])}>Add</button><button onClick={from}>Add the ones in my songs</button>{usual && <button onClick={usual}>Put the original ones back</button>}</div></>;
 }
 
 const PATTERNS: { id: TestPicture['pattern']; title: string; uses: string }[] = [
@@ -123,8 +128,8 @@ const PATTERNS: { id: TestPicture['pattern']; title: string; uses: string }[] = 
 function TestPictures({ s }: { s: AppState }) {
   const t = s.test, set = (x: Partial<TestPicture>) => void call('setTest', { ...t, ...x }), p = PATTERNS.find(x => x.id === t.pattern)!, has = (k: string) => p.uses.includes(k), c = s.show.screens.find(x => x.id === t.screen) ?? s.show.screens[0], color = (label: string, v: string, to: (v: string) => void) => <Field label={label}><input type="color" aria-label={label} value={v} onChange={e => to(e.target.value)} /></Field>;
   return <><h3>Test pictures</h3><div className="set-card"><div className="row top-row"><div className="test-view" style={{ aspectRatio: `${c.width} / ${c.height}` }}><Pattern t={t} w={c.width} h={c.height} logo={s.show.logo?.path} /></div><div className="grow">
-    <Field label="Picture"><Pick label="Test picture" value={t.pattern} set={pattern => set({ pattern })} options={PATTERNS} /></Field><Field label="On"><Pick label="Test screen" value={t.screen} set={screen => set({ screen })} options={[{ id: '', title: 'Every screen' }, ...s.show.screens.map(x => ({ id: x.id, title: x.name }))]} /></Field>
+    <Field label="Picture"><Pick label="Test picture" value={t.pattern} set={pattern => set({ pattern })} options={PATTERNS} /></Field><Field label="On"><Pick label="Test screen" value={t.screen} set={screen => set({ screen })} options={[{ id: '', title: 'Every output' }, ...s.show.screens.map(x => ({ id: x.id, title: x.name }))]} /></Field>
     <div className="row">{has('c') && color('Color', t.color, color => set({ color }))}{has('b') && color('Behind', t.back, back => set({ back }))}{has('s') && <Field label="Spacing"><Num label="Grid spacing" value={t.spacing} min={8} max={960} set={spacing => set({ spacing })} /></Field>}</div>
     {has('v') && <Slider label="Speed" value={t.speed} min={0.1} max={4} reset={1} set={speed => set({ speed })} />}{has('w') && <Field label="Words"><input value={t.words} onChange={e => set({ words: e.target.value })} /></Field>}</div></div>
-    <Switch title="Show the test picture" note={t.on ? 'It covers what is live. Turn it off before the service.' : 'It will cover what is live.'} on={t.on} set={on => set({ on })} /><Switch title="Show each screen's name on it" on={t.names} set={names => set({ names })} /></div></>;
+    <Switch title="Show the test picture" note={t.on ? 'It covers what is live. Turn it off before the service.' : 'It will cover what is live.'} on={t.on} set={on => set({ on })} /><Switch title="Show each output's name on it" on={t.names} set={names => set({ names })} /></div></>;
 }

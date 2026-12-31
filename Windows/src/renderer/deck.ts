@@ -39,6 +39,8 @@ export class Deck {
   get size() { return { w: this.v.videoWidth, h: this.v.videoHeight }; }
   get empty() { return !this.users.size; }
   get playing() { return this.on; }
+  /** It has played to its end. */
+  get done() { return this.over; }
   get failed() { return !!this.v.error; }
   /** The moment on show. */
   get time() { return this.last >= 0 ? this.last : this.v.currentTime; }
@@ -113,7 +115,11 @@ export class Deck {
 
   /** How far the next time round has faded in. */
   private get mix() { const { soft, to } = this.c, s = this.spare; return s && soft && this.round + 1 < this.c.rounds && this.last >= to - soft && s.readyState >= 2 && (!s.paused || !this.on) && s.currentTime > this.c.from ? Math.min(1, (this.last - to + soft) / soft) : 0; }
+  private watchers = new Set<(t: number) => void>();
+  /** Told the time of every frame as it's drawn, for effects that move with the picture. */
+  watch(f: (t: number) => void) { this.watchers.add(f); f(this.time); return () => { this.watchers.delete(f); }; }
   private draw() {
+    if (this.watchers.size) { const t = this.time; this.watchers.forEach(f => f(t)); }
     const v = this.v, k = this.mix;
     this.level(1 - k);
     if (v.readyState < 2 || !v.videoWidth) return;

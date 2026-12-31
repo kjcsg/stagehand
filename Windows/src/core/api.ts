@@ -5,7 +5,7 @@ import type { Cue, LiveState } from './live.ts';
 export interface DisplayInfo { id: number; name: string; width: number; height: number; hz: number; primary: boolean; operator: boolean }
 export interface DisplayRef { id: number; name: string; width: number; height: number }
 /** A screen's place on an output, in the output's own pixels. */
-export interface Region { screenID: string; x: number; y: number; w: number; h: number }
+export interface Region { screenID: string; name?: string; x: number; y: number; w: number; h: number }
 /**
  * Something this computer sends out: a display, an NDI feed or a test window. It shows one screen, or several cut
  * out of the one picture. Kept on this computer, not in the library.
@@ -39,12 +39,22 @@ export interface AppState {
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
 }
 /** A change to part of the state; presentations come one at a time. */
-export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string };
+export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** How far an import has come. */ importing?: string };
+
+export type ProPart = 'presentations' | 'services' | 'themes' | 'stage' | 'timers' | 'messages' | 'overlays' | 'macros' | 'colors' | 'media' | 'license';
+/** What a ProPresenter library or export has in it. `whole` is a library folder rather than an export. */
+export interface ProFound { name: string; whole: boolean; parts: [ProPart, number][] }
+export interface ProResult { added: Partial<Record<ProPart, number>>; copied: number; notes: string[] }
 
 export interface Commands {
   state(): AppState;
   perform(a: M.Action): void;
   focus(c?: Cue): void;
+  /** Holds, carries on or jumps in the video that is on. */
+  playback(x: { paused?: boolean; seek?: number }): void;
+  pauseAudio(paused: boolean): void;
+  /** Asks for a picture and makes it the logo. */
+  chooseLogo(): Promise<void>;
   update(p: M.Presentation): void;
   remove(id: string): void;
   editShow(patch: Partial<M.ShowConfig>): void;
@@ -73,6 +83,10 @@ export interface Commands {
   trashUnused(files: string[]): number;
   setOutputsOn(on: boolean): void;
   importSongs(): { added: string[]; failed: string[] } | undefined;
+  /** Asks for a ProPresenter library folder or a file it exported, and says what is in it. */
+  proOpen(what: 'folder' | 'file'): ProFound | undefined;
+  /** Brings over the chosen parts of what was opened. */
+  proImport(parts: ProPart[], copy: boolean): ProResult;
   addMedia(): M.MediaRef[];
   /** Files dropped on the window. */
   addFiles(paths: string[]): { added: string[]; failed: string[]; media: M.MediaRef[] };

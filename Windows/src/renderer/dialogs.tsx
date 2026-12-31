@@ -6,7 +6,10 @@ import { themeFor } from '../core/view.ts';
 import type { AppState } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { Canvas, Slide } from './slide.tsx';
-import { Ask, Check, CHECKER, ColorBox, Dialog, Field, MediaPicker, message, Num, Pick, ThemePicker, TransitionBox, themeFolders } from './kit.tsx';
+import { Arrange } from './arrange.tsx';
+import { Board, Place } from './board.tsx';
+import { Ask, Check, ColorBox, Dialog, Field, MediaPicker, MenuButton, message, Pick, ThemePicker, TransitionBox, themeFolders } from './kit.tsx';
+import { heldBy, nameOf, newObjects, ObjectLook, useNudge } from './object.tsx';
 import { TextStyleBox } from './style.tsx';
 
 export function NewSong({ folder, onClose, onMade }: { folder?: string; onClose: () => void; onMade: (id: string) => void }) {
@@ -26,27 +29,18 @@ export function NewSong({ folder, onClose, onMade }: { folder?: string; onClose:
 }
 
 export function Details({ s, p, folders, onClose }: { s: AppState; p: M.Presentation; folders: string[]; onClose: () => void }) {
-  const [d, set] = useState(p), key = chartKey(p), arr = d.arrangements.find(a => a.id === d.arrangementID);
+  const [d, set] = useState(p), key = chartKey(p);
   const edit = (x: Partial<M.Presentation>) => set({ ...d, ...x }), ccli = (x: Partial<M.CCLIInfo>) => edit({ ccli: { ...d.ccli, ...x } });
-  const order = (groupIDs: string[]) => edit({ arrangements: d.arrangements.map(a => (a.id === arr!.id ? { ...a, groupIDs } : a)) });
-  return <Dialog title="Details" size="wide" onClose={onClose} footer={<><span className="grow" /><button onClick={onClose}>Cancel</button><button className="primary" onClick={async () => { await call('update', { ...d, name: d.name.trim() || p.name }); onClose(); }}>Save</button></>}>
+  const save = async () => { if (d !== p) await call('update', { ...d, name: d.name.trim() || p.name }); onClose(); };
+  return <Dialog title="Details" size="wide" onClose={save} footer={<><span className="grow" /><button onClick={() => { if (d === p || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="row"><Field label="Name"><input value={d.name} onChange={e => edit({ name: e.target.value })} /></Field>
       <Field label="Type"><Pick label="Type" value={d.kind} set={kind => edit({ kind })} options={M.KINDS} /></Field>
       <Field label="Folder"><Pick label="Folder" value={M.folderOf(d)} set={folder => edit({ folder })} options={folders.map(f => ({ id: f, title: f }))} /></Field>
-      <div className="field"><span>Theme</span><ThemePicker show={s.show} value={d.themeID} set={themeID => edit({ themeID })} none="The usual for its type" slide={d.groups[0]?.slides[0]} /></div></div>
-    <div className="row"><TransitionBox label="Words change with" usual="The usual" value={d.slideTransition} set={slideTransition => edit({ slideTransition })} /><TransitionBox label="Media changes with" usual="The usual" value={d.mediaTransition} set={mediaTransition => edit({ mediaTransition })} /></div>
+      <div className="field"><span>Theme</span><ThemePicker show={s.show} value={d.themeID} set={themeID => edit({ themeID })} none="Follow the Theme for Its Type" slide={d.groups[0]?.slides[0]} /></div></div>
+    <div className="row"><TransitionBox label="Words Transition" usual="Follow Global Word Transition" value={d.slideTransition} set={slideTransition => edit({ slideTransition })} /><TransitionBox label="Media Transition" usual="Follow Global Media Transition" value={d.mediaTransition} set={mediaTransition => edit({ mediaTransition })} /></div>
     <Check label="Loop back to the first slide at the end" on={d.loops} set={loops => edit({ loops })} />
     {key && <Field label="Band plays it in" hint={`The chart is in ${key}.`}><Pick label="Band plays it in" value={d.playKey ?? ''} set={v => edit({ playKey: v || undefined })} options={[{ id: '', title: `The chart's key (${key})` }, ...KEYS.map(k => ({ id: k + (key.endsWith('m') ? 'm' : ''), title: k + (key.endsWith('m') ? 'm' : '') }))]} /></Field>}
-    <h3>Arrangement</h3>
-    <div className="row end"><Field label="Use"><Pick label="Arrangement" value={d.arrangementID ?? ''} set={v => edit({ arrangementID: v || undefined })} options={[{ id: '', title: 'Sections as written' }, ...d.arrangements.map(a => ({ id: a.id, title: a.name }))]} /></Field>
-      <button onClick={() => { const a = { id: M.uuid(), name: `Arrangement ${d.arrangements.length + 1}`, groupIDs: d.groups.map(g => g.id) }; edit({ arrangements: [...d.arrangements, a], arrangementID: a.id }); }}>New</button>
-      {arr && <><Field label="Its name"><input value={arr.name} onChange={e => edit({ arrangements: d.arrangements.map(a => (a.id === arr.id ? { ...a, name: e.target.value } : a)) })} /></Field>
-        <button className="danger" onClick={() => edit({ arrangements: d.arrangements.filter(a => a.id !== arr.id), arrangementID: undefined })}>Delete</button></>}</div>
-    {arr && <><div className="chips">{arr.groupIDs.map((id, i) => { const g = d.groups.find(x => x.id === id); return g && <span key={i} className="chip" style={{ borderColor: M.css(g.color) }}>
-      <button aria-label={`Move ${g.name} earlier`} disabled={!i} onClick={() => { const o = [...arr.groupIDs]; [o[i - 1], o[i]] = [o[i], o[i - 1]]; order(o); }}>‹</button>{g.name}
-      <button aria-label={`Move ${g.name} later`} disabled={i === arr.groupIDs.length - 1} onClick={() => { const o = [...arr.groupIDs]; [o[i + 1], o[i]] = [o[i], o[i + 1]]; order(o); }}>›</button>
-      <button aria-label={`Take out ${g.name}`} onClick={() => order(arr.groupIDs.filter((_, k) => k !== i))}>✕</button></span>; })}</div>
-      <div className="chips">{d.groups.map(g => <button key={g.id} onClick={() => order([...arr.groupIDs, g.id])}>+ {g.name}</button>)}</div></>}
+    <h3>Arrangement</h3><Arrange p={d} set={edit} />
     <h3>CCLI</h3>
     <div className="row"><Field label="Song number"><input value={d.ccli.songNumber} onChange={e => ccli({ songNumber: e.target.value })} /></Field><Field label="Author"><input value={d.ccli.author} onChange={e => ccli({ author: e.target.value })} /></Field>
       <Field label="Publisher"><input value={d.ccli.publisher} onChange={e => ccli({ publisher: e.target.value })} /></Field><Field label="Year"><input value={d.ccli.copyrightYear} onChange={e => ccli({ copyrightYear: e.target.value })} /></Field></div>
@@ -72,27 +66,34 @@ export function Scripture({ s, onClose, onMade }: { s: AppState; onClose: () => 
 
 
 export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
-  const [list, setList] = useState(s.show.themes), [id, setID] = useState(list[0].id), [types, setTypes] = useState(s.show.typeThemes ?? {}), [folders, setFolders] = useState(s.show.themeFolders ?? []), [asking, setAsking] = useState(false), t = list.find(x => x.id === id) ?? list[0];
+  const [list, setList] = useState(s.show.themes), [id, setID] = useState(list[0].id), [types, setTypes] = useState(s.show.typeThemes ?? {}), [folders, setFolders] = useState(s.show.themeFolders ?? []), [asking, setAsking] = useState(false), [pick, setPick] = useState<string | undefined>('words'), t = list.find(x => x.id === id) ?? list[0];
   const draft = { ...s.show, themes: list, themeFolders: folders }, names = themeFolders(draft).filter(Boolean), main = M.mainMediaLayer(s.show);
-  const edit = (x: Partial<M.Theme>) => setList(list.map(y => (y.id === t.id ? { ...y, ...x } : y))), box = (x: Partial<M.Box>) => edit({ textBox: { ...t.textBox, ...x } });
-  const sample = M.element({ text: 'Amazing grace how sweet the sound\nThat saved a wretch like me' });
-  return <Dialog title="Themes" size="wide" onClose={onClose} footer={<>
+  const edit = (x: Partial<M.Theme>) => setList(list.map(y => (y.id === t.id ? { ...y, ...x } : y)));
+  const sample = M.element({ text: 'Amazing grace how sweet the sound\nThat saved a wretch like me' }), things = t.elements ?? [], el = things.find(e => e.id === pick), thing = (id: string, x: Partial<M.SlideElement>) => edit({ elements: things.map(e => (e.id === id ? { ...e, ...x } : e)) });
+  // The background picture is moved by its own settings, so its box comes from them.
+  const a = t.media?.adjust ?? {}, z = a.zoom ?? 1, held = t.media && { x: 960 + (a.offsetX ?? 0) - 960 * z, y: 540 + (a.offsetY ?? 0) - 540 * z, w: 1920 * z, h: 1080 * z };
+  const move = (id: string, b: M.Box) => (id === 'words' ? edit({ textBox: b }) : id === 'media' ? edit({ media: { ...t.media!, adjust: { ...a, zoom: Math.max(0.05, b.w / 1920), offsetX: Math.round(b.x + b.w / 2 - 960), offsetY: Math.round(b.y + b.h / 2 - 540) } } }) : thing(id, { box: b }));
+  const dirty = list !== s.show.themes || types !== (s.show.typeThemes ?? types) || folders !== (s.show.themeFolders ?? folders), save = async () => { if (dirty) await call('editShow', { themes: list, typeThemes: types, themeFolders: folders }); onClose(); };
+  const add = (x: Partial<M.SlideElement>) => { const e = M.element(x.kind === 'shape' || x.kind === 'media' ? x : { ...x, style: structuredClone(t.text) }); edit({ elements: [...things, e] }); setPick(e.id); };
+  useNudge(pick === 'words' ? t.textBox : el && !el.locked ? el.box : undefined, b => move(pick!, b), el && (() => { edit({ elements: things.filter(e => e !== el) }); setPick('words'); }));
+  return <Dialog title="Themes" size="full" onClose={save} footer={<>
     <button onClick={() => { const n = { ...structuredClone(t), id: M.uuid(), name: t.name + ' copy' }; setList([...list, n]); setID(n.id); }}>Duplicate</button>
-    <button className="danger" disabled={list.length < 2} onClick={() => { const l = list.filter(x => x.id !== t.id); setList(l); setID(l[0].id); }}>Delete</button>
-    <span className="grow" /><button onClick={onClose}>Cancel</button><button className="primary" onClick={async () => { await call('editShow', { themes: list, typeThemes: types, themeFolders: folders }); onClose(); }}>Save</button></>}>
-    <div className="split"><div>
-      <div className="field"><span>Theme</span><ThemePicker show={draft} value={t.id} set={v => { if (v) setID(v); }} /></div>
-      <div className="thumb still"><Canvas background={CHECKER}><Slide slide={M.slide({ id: 'sample', elements: [sample] })} theme={t} /></Canvas></div>
-      <div className="row"><Field label="Name"><input value={t.name} onChange={e => edit({ name: e.target.value })} /></Field><Field label="Folder"><Pick label="Folder" value={t.folder ?? ''} set={v => (v === '+' ? setAsking(true) : edit({ folder: v || undefined }))} options={[{ id: '', title: 'No folder' }, ...names.map(f => ({ id: f, title: f })), { id: '+', title: 'New folder…' }]} /></Field></div>
-      <h3>Background, when nothing else is playing</h3>
-      <div className="row"><Field label="Color"><ColorBox label="Background color" value={t.background} set={background => edit({ background })} /></Field><Field label="Picture or video"><MediaPicker show={s.show} value={t.media} set={media => edit({ media })} /></Field></div>
+    <button className="danger" disabled={list.length < 2} onClick={() => { if (!confirm(`Delete the theme "${t.name}"?`)) return; const l = list.filter(x => x.id !== t.id); setList(l); setID(l[0].id); }}>Delete</button>
+    <span className="grow muted">Drag things to move them, pull a corner to resize.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+    <div className="editor three"><div className="layers">
+      <div className="field"><span>Theme</span><ThemePicker show={draft} value={t.id} set={v => { if (v) { setID(v); setPick('words'); } }} /></div>
+      <Field label="Name"><input value={t.name} onChange={e => edit({ name: e.target.value })} /></Field><Field label="Folder"><Pick label="Folder" value={t.folder ?? ''} set={v => (v === '+' ? setAsking(true) : edit({ folder: v || undefined }))} options={[{ id: '', title: 'No folder' }, ...names.map(f => ({ id: f, title: f })), { id: '+', title: 'New folder…' }]} /></Field>
+      <div className="row"><h3 className="grow">On it, front to back</h3><MenuButton className="quiet" label="+" title="Add something behind the words" items={() => newObjects(add)} /></div>
+      <button className="layer-item" aria-pressed={pick === 'words'} onClick={() => setPick('words')}>Words of the slide</button>{[...things].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={e.id === pick} onClick={() => setPick(e.id)}>{nameOf(e)}</button>)}{t.media && <button className="layer-item" aria-pressed={pick === 'media'} onClick={() => setPick('media')}>Background: {M.mediaName(t.media)}</button>}
+      <h3>Background, when nothing else is playing</h3><Field label="Color"><ColorBox label="Background color" value={t.background} set={background => edit({ background })} /></Field><Field label="Picture or video"><MediaPicker show={s.show} value={t.media} set={media => { edit({ media }); setPick(media ? 'media' : 'words'); }} /></Field>
       <h3>Media on other layers</h3>{[...M.layersOf(s.show)].reverse().filter(l => l.id !== main).map(l => <Field key={l.id} label={l.name}><MediaPicker show={s.show} value={t.layerMedia?.[l.id]} set={m => { const { [l.id]: _, ...rest } = t.layerMedia ?? {}; edit({ layerMedia: m ? { ...rest, [l.id]: m } : rest }); }} /></Field>)}
-      <h3>The usual theme for</h3><div className="columns">{M.KINDS.map(k => <div key={k.id} className="field"><span>{k.plural}</span><ThemePicker show={draft} value={types[k.id] ?? list[0].id} set={v => { if (v) setTypes({ ...types, [k.id]: v }); }} /></div>)}</div>
-    </div><div>
-      <TextStyleBox t={t.text} set={x => edit({ text: { ...t.text, ...x } })} />
-      <h3>Where the words go</h3>
-      <div className="row four"><Field label="Left"><Num value={t.textBox.x} min={-4000} max={4000} set={x => box({ x })} /></Field><Field label="Top"><Num value={t.textBox.y} min={-4000} max={4000} set={y => box({ y })} /></Field><Field label="Width"><Num value={t.textBox.w} min={20} max={8000} set={w => box({ w })} /></Field><Field label="Height"><Num value={t.textBox.h} min={20} max={8000} set={h => box({ h })} /></Field></div>
-    </div></div>
+      <h3>Theme for each type, unless one is chosen</h3>{M.KINDS.map(k => <div key={k.id} className="field"><span>{k.plural}</span><ThemePicker show={draft} value={types[k.id] ?? list[0].id} set={v => { if (v) setTypes({ ...types, [k.id]: v }); }} /></div>)}
+    </div>
+    <div className="stage-side"><Board pick={pick} setPick={setPick} move={move} items={[...(held ? [{ id: 'media', box: held, keep: true }] : []), ...things.map(e => heldBy(e)), { id: 'words', box: t.textBox }]}><Slide slide={M.slide({ id: 'sample', elements: [sample] })} theme={t} /></Board></div>
+    <div className="props">{el ? <><ObjectLook el={el} show={s.show} set={x => thing(el.id, x)} /><h3>Place</h3><Place b={el.box} set={b => move(el.id, b)} /><button className="danger" onClick={() => { edit({ elements: things.filter(e => e !== el) }); setPick('words'); }}>Delete</button></>
+      : pick === 'media' && held ? <><h3>Background picture</h3><Place b={held} set={b => move('media', b)} /><button onClick={() => edit({ media: { ...t.media!, adjust: { ...a, zoom: undefined, offsetX: undefined, offsetY: undefined } } })}>Fill the screen again</button></>
+      : <><h3>Words of the slide</h3><TextStyleBox t={t.text} set={x => edit({ text: { ...t.text, ...x } })} /><h3>Place</h3><Place b={t.textBox} set={textBox => edit({ textBox })} /></>}</div>
+    </div>
     {asking && <Ask title="New theme folder" onClose={() => setAsking(false)} ok={v => { setFolders([...new Set([...folders, v])]); edit({ folder: v }); }} />}
   </Dialog>;
 }

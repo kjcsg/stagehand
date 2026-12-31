@@ -87,6 +87,7 @@ export function textCSS(st: M.TextStyle): CSSProperties {
   return {
     fontFamily: family(st.font), fontWeight: st.weight, fontStyle: st.italic ? 'italic' : undefined, fontSize: `calc(${st.size}px * var(--k, 1))`,
     lineHeight: `calc(1.2em + ${st.lineSpacing}px * var(--k, 1))`, letterSpacing: st.tracking ? `calc(${st.tracking}px * var(--k, 1))` : undefined,
+    ...(st.underline || st.strike ? { textDecoration: [st.underline && 'underline', st.strike && 'line-through'].filter(Boolean).join(' '), textDecorationSkipInk: 'none' } : {}),
     textAlign: H[st.hAlign], whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
     ...(st.outline > 0 ? { WebkitTextStroke: `calc(${st.outline * 2}px * var(--k, 1)) ${M.css(st.outlineColor)}`, paintOrder: 'stroke fill', strokeLinejoin: 'round' } : {}),
     ...(st.gradient

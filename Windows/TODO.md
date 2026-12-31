@@ -19,6 +19,8 @@
 - [ ] Planning Center, SongSelect
 - [ ] Updates from GitHub: needs a public repository, then a Windows build and installer made there
 
+- [ ] ProPresenter import: looks (made as copies for now), audio playlists, clear groups with other names, video inputs, chord charts on the stage, Planning Center items
+
 ## To check on real equipment
 
 - [ ] Key and fill on the ATEM, frame for frame

@@ -2,30 +2,40 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as M from '../core/model.ts';
 import { formatTime, messageFields, renderMessage, timerValue } from '../core/live.ts';
-import { screenView } from '../core/view.ts';
-import type { AppState } from '../core/api.ts';
+import { layoutView, screenView } from '../core/view.ts';
+import { nextName } from '../core/names.ts';
+import type { AppState, Surface } from '../core/api.ts';
 import { bridge, call } from './bridge.ts';
 import { describe, MacroEditor } from './actions.tsx';
 import { MediaInspector } from './inspector.tsx';
 import { Media } from './slide.tsx';
+import { Designer } from './object.tsx';
+import { music, Playing } from './playing.tsx';
 import { Screen } from './screen.tsx';
+import { isMultiview } from './stage.tsx';
 import { useNow } from './words.tsx';
-import { Ask, Check, editShow, Field, type MenuItem, message, Num, perform, Pick, Popover, Tabs } from './kit.tsx';
+import { Ask, Check, ClockTime, editShow, Field, type MenuItem, message, Num, perform, Pick, Popover, Tabs } from './kit.tsx';
 
-export function Monitor({ s, screenID }: { s: AppState; screenID?: string }) {
-  const c = s.show.screens.find(x => x.id === screenID) ?? M.mainScreen(s.show), v = useMemo(() => screenView(s, s.live, c.id), [s.show, s.presentations, s.live, c.id]);
-  return <section className="monitor"><div className="monitor-picture" data-testid="monitor" title={c.name} style={{ aspectRatio: `${c.width} / ${c.height}` }}>{v && <Screen key={c.id} v={v} sound={s.audible ? undefined : { volume: s.prefs.videoVolume, device: s.prefs.soundDevice }} />}</div></section>;
+/** What the preview can show: any output, or a layout that watches several. */
+export function Monitor({ s, shows, setShows, edit }: { s: AppState; shows?: string; setShows: (id: string) => void; edit: (layout: string) => void }) {
+  const views = s.show.stageLayouts.filter(isMultiview), l = views.find(x => x.id === shows), c = s.show.screens.find(x => x.id === shows) ?? (M.mainScreen(s.show) as M.ScreenConfig | undefined), size = l || !c ? l?.shape ?? { w: 1920, h: 1080 } : { w: c.width, h: c.height };
+  const v = useMemo(() => (l ? layoutView(s, s.live, l) : c && screenView(s, s.live, c.id)), [s.show, s.presentations, s.live, c?.id, l]);
+  const make = () => { const n = M.multiview(s.show); n.name = nextName('Multiview', s.show.stageLayouts.map(x => x.name)); void call('editShow', { stageLayouts: [...s.show.stageLayouts, n] }).then(() => { setShows(n.id); edit(n.id); }); };
+  return <section className="monitor"><div className="row preview-pick"><select aria-label="Preview shows" value={l?.id ?? c?.id ?? ''} onChange={e => (e.target.value === '+' ? make() : setShows(e.target.value))}>
+      <optgroup label="Outputs">{s.show.screens.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup><optgroup label="Multiviews">{views.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="+">New multiview…</option></optgroup></select>{l && <button onClick={() => edit(l.id)}>Edit…</button>}</div>
+    <div className="monitor-picture" data-testid="monitor" title={l?.name ?? c?.name} style={{ aspectRatio: `${size.w} / ${size.h}`, width: `min(100%, var(--picture, 100vh) * ${size.w / size.h})` }}>{v && <Screen key={v.screenID} v={v} sound={s.audible ? undefined : { volume: s.prefs.videoVolume, device: s.prefs.soundDevice }} />}</div><Playing s={s} /></section>;
 }
 
-/** Each screen on or off, which one the preview shows, and the way to set them up. */
-export function ScreensMenu({ s, preview, setPreview, screens, looks }: { s: AppState; preview?: string; setPreview: (id: string) => void; screens: () => void; looks: () => void }) {
-  const sent = (id: string) => s.surfaceStates.some(x => x.open && s.surfaces.find(o => o.id === x.id)?.regions.some(r => r.screenID === id)) && !s.screensOff.includes(id), live = s.show.screens.filter(c => sent(c.id)).length, now = s.show.screens.some(c => c.id === preview) ? preview : M.mainScreen(s.show).id;
+/** Each output on or off, and the way to set them up. */
+export function OutputsMenu({ s, outputs, looks, stage }: { s: AppState; outputs: () => void; looks: () => void; stage: () => void }) {
+  const open = (o: Surface) => s.surfaceStates.some(x => x.id === o.id && x.open), sent = (o: Surface, id: string) => open(o) && !s.screensOff.includes(id), live = s.surfaces.filter(o => o.regions.some(r => sent(o, r.screenID))).length;
   const trouble = s.surfaceStates.flatMap(x => x.notes);
-  return <Popover right className={live ? 'on-air' : ''} label={live ? `Screens: ${live} on ▾` : 'Screens ▾'}>{close => <div className="screens-menu">
-    {s.show.screens.map(c => { const has = s.surfaces.some(o => o.regions.some(r => r.screenID === c.id)); return <div key={c.id} className="row"><label className="switch"><input type="checkbox" checked={has && !s.screensOff.includes(c.id)} disabled={!has} onChange={e => void call('setScreenOn', c.id, e.target.checked)} /><i /><span>{c.name}</span></label><span className="grow" />{!has && <small className="muted">no output</small>}{sent(c.id) && <i className="dot on" />}<button className="quiet" aria-pressed={now === c.id} onClick={() => setPreview(c.id)}>{now === c.id ? 'In preview' : 'Preview'}</button></div>; })}
+  const line = (o: Surface, id: string, name: string, part: boolean) => <div key={id} className={`row ${part ? 'part' : ''}`}><label className="switch"><input type="checkbox" checked={o.on && !s.screensOff.includes(id)} disabled={!o.on} onChange={e => void call('setScreenOn', id, e.target.checked)} /><i /><span>{name}</span></label><span className="grow" />{!o.on && <small className="muted">{o.kind === 'display' && !o.display ? 'no display chosen' : 'off in Outputs'}</small>}{sent(o, id) && <i className="dot on" />}</div>;
+  return <Popover right className={live ? 'on-air' : ''} label={live ? `Outputs: ${live} on ▾` : 'Outputs ▾'}>{close => <div className="screens-menu">
+    {s.surfaces.map(o => (o.regions.length === 1 ? line(o, o.regions[0].screenID, o.name, false) : <div key={o.id}><div className="row muted">{o.name}</div>{o.regions.map(r => line(o, r.screenID, r.name ?? '', true))}</div>))}
     {trouble.map(t => <p key={t} className="error">{t}</p>)}
     <hr /><Check label="All outputs on" on={s.outputsOn} set={v => void call('setOutputsOn', v)} />
-    <button className="row-button" onClick={() => { close(); screens(); }}>Edit screens…</button><button className="row-button" onClick={() => { close(); looks(); }}>Edit looks and layers…</button></div>}</Popover>;
+    <button className="row-button" onClick={() => { close(); outputs(); }}>Set up outputs…</button><button className="row-button" onClick={() => { close(); looks(); }}>Looks and layers…</button><button className="row-button" onClick={() => { close(); stage(); }}>Stage display layouts…</button></div>}</Popover>;
 }
 
 const KEYS: Record<string, string> = Object.fromEntries(M.LAYERS.map((x, i) => [x.id, `F${6 - i}`]));
@@ -34,7 +44,7 @@ export function Clears({ s }: { s: AppState }) {
   const lit = (id: string) => !!l.layers[id] || (id === main && !!l.slide) || (id === mainMedia && !!l.media) || (id === 'announcements' && !!l.announcement) || (id === 'props' && l.props.length > 0) || (id === 'messages' && !!l.message);
   return <section className="clears"><button className="clear-all" onClick={() => perform({ clearAll: {} })}>Clear all <kbd>F1</kbd></button>
     {[...M.layersOf(s.show)].reverse().map(x => <button key={x.id} className={lit(x.id) ? 'lit' : ''} disabled={!lit(x.id)} onClick={() => perform({ clear: { _0: x.id } })}>{x.name} {KEYS[x.id] && <kbd>{KEYS[x.id]}</kbd>}</button>)}
-    <button disabled={!s.show.logo} className={l.logo ? 'lit' : ''} title={s.show.logo ? undefined : 'Right-click a picture in Media to make it the logo'} onClick={() => perform({ clearToLogo: {} })}>Logo</button></section>;
+    <button disabled={!s.show.logo} className={l.logo ? 'lit' : ''} title={s.show.logo ? undefined : 'Choose a logo in Settings, or right-click a picture in Media'} onClick={() => perform({ clearToLogo: {} })}>Logo</button></section>;
 }
 export function Looks({ s }: { s: AppState }) {
   return <section><h3>Look</h3><div className="chips">{s.show.looks.map(l => <button key={l.id} aria-pressed={l.id === s.show.lookID} onClick={() => perform({ setLook: { _0: l.id } })}>{l.name}</button>)}</div></section>;
@@ -45,11 +55,11 @@ type PopMenu = (e: React.MouseEvent, items: MenuItem[]) => void;
 export function Tools({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: string) => void }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Media');
   return <section className="tools"><Tabs value={tab} set={setTab} options={TABS} />
-    <div className="tab-body">{tab === 'Media' ? <MediaBin s={s} menu={menu} toast={toast} /> : tab === 'Macros' ? <Macros s={s} menu={menu} /> : tab === 'Timers' ? <Timers s={s} menu={menu} /> : tab === 'Messages' ? <Messages s={s} /> : <Overlays s={s} />}</div></section>;
+    <div className="tab-body">{tab === 'Media' ? <MediaBin s={s} menu={menu} toast={toast} /> : tab === 'Macros' ? <Macros s={s} menu={menu} /> : tab === 'Timers' ? <Timers s={s} menu={menu} /> : tab === 'Messages' ? <Messages s={s} /> : <Overlays s={s} menu={menu} />}</div></section>;
 }
 
 function MediaBin({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: string) => void }) {
-  const items = s.show.media, paused = !!s.live.mediaPausedAt || s.live.audioPaused, set = (media: M.MediaRef[]) => editShow({ media }), change = (m: M.MediaRef, x: Partial<M.MediaRef>) => set(items.map(y => (y.id === m.id ? { ...y, ...x } : y)));
+  const items = s.show.media, set = (media: M.MediaRef[]) => editShow({ media }), change = (m: M.MediaRef, x: Partial<M.MediaRef>) => set(items.map(y => (y.id === m.id ? { ...y, ...x } : y)));
   const [folder, setFolder] = useState<string>(), [find, setFind] = useState(''), [ask, setAsk] = useState<{ title: string; start?: string; ok: (v: string) => void }>(), [open, setOpen] = useState<string>();
   const folders = [...new Set([...(s.show.mediaFolders ?? []), ...items.map(m => m.folder).filter((f): f is string => !!f)])].sort((a, b) => a.localeCompare(b)), here = folder !== undefined && folders.includes(folder) ? folder : undefined;
   const words = find.toLowerCase().split(/\s+/).filter(Boolean), shown = items.filter(m => (words.length ? words.every(w => `${M.mediaName(m)} ${m.path.split(/[\\/]/).pop()} ${m.folder ?? ''}`.toLowerCase().includes(w)) : (m.folder ?? undefined) === here));
@@ -58,7 +68,6 @@ function MediaBin({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: s
   const dropOn = (f?: string) => (e: React.DragEvent) => { const id = e.dataTransfer.getData('text/media'), m = items.find(x => x.id === id); if (m) { e.preventDefault(); e.stopPropagation(); change(m, { folder: f }); } };
   const over = (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/media')) e.preventDefault(); }, inspected = items.find(m => m.id === open);
   return <><div className="row bar"><button onClick={() => void call('addMedia').then(l => { if (here && l.length) editShow({ media: [...items, ...l.filter(m => !items.some(x => x.path === m.path))].map(m => (l.some(x => x.path === m.path) ? { ...m, folder: here } : m)) }); }, e => toast(message(e)))}>Add…</button><button onClick={() => make()}>New folder</button><input className="grow" type="search" placeholder="Find" aria-label="Find media" value={find} onChange={e => setFind(e.target.value)} /></div>
-    <div className="row bar">{(s.live.media?.kind === 'video' || s.live.audio) && <button onClick={() => perform(paused ? { resumeMedia: {} } : { pauseMedia: {} })}>{paused ? 'Resume' : 'Pause'}</button>}{s.live.audio && <button onClick={() => perform({ stopAudio: {} })}>Stop music</button>}</div>
     {here !== undefined && !words.length && <button className="quiet" onDragOver={over} onDrop={dropOn(undefined)} onClick={() => setFolder(undefined)}>‹ All media</button>}{here !== undefined && !words.length && <b> {here}</b>}
     {!items.length && <p className="muted">Drop pictures, video or music here. They're copied into the library, so they're there on every computer that opens it.</p>}
     <div className="media-grid">{here === undefined && !words.length && folders.map(f => { const l = items.filter(m => m.folder === f); return <button key={f} className="media-item folder" onClick={() => setFolder(f)} onDragOver={over} onDrop={dropOn(f)} onContextMenu={e => menu(e, [{ title: 'Rename…', run: () => rename(f) }, { title: 'Remove the folder, keep its media', danger: true, run: () => editShow({ mediaFolders: folders.filter(x => x !== f), media: items.map(m => (m.folder === f ? { ...m, folder: undefined } : m)) }) }])}><span className="media-thumb stack">{l.filter(m => m.kind !== 'audio').slice(0, 4).map(m => <span key={m.id}><Media m={m} live={false} /></span>)}</span><span className="media-name">▸ {f} ({l.length})</span></button>; })}
@@ -73,9 +82,9 @@ function MediaBin({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: s
 
 function Macros({ s, menu }: { s: AppState; menu: PopMenu }) {
   const [open, setOpen] = useState<string>(), l = s.show.macros;
-  return <>{!l.length && <p className="muted">No macros yet. A macro does several things with one click.</p>}<div className="macro-grid">{l.map(m => <button key={m.id} aria-pressed={s.live.momentID === m.id} title={m.actions.map(a => describe(a, s.show)).join('\n')} style={{ borderLeftColor: M.css(m.color) }} onClick={() => perform({ macro: { _0: m.id } })}
+  return <>{!l.length && <p className="muted">No macros yet. A macro does several things with one click.</p>}<div className="macro-grid">{l.map(m => <button key={m.id} draggable onDragStart={e => e.dataTransfer.setData('text/macro', m.id)} aria-pressed={s.live.momentID === m.id} title={m.actions.map(a => describe(a, s.show)).join('\n')} style={{ borderLeftColor: M.css(m.color) }} onClick={() => perform({ macro: { _0: m.id } })}
     onContextMenu={e => menu(e, [{ title: 'Edit…', run: () => setOpen(m.id) }, { title: 'Duplicate', run: () => editShow({ macros: [...l, { ...structuredClone(m), id: M.uuid(), name: m.name + ' copy' }] }) }, { title: 'Delete', danger: true, run: () => editShow({ macros: l.filter(x => x.id !== m.id) }) }])}>{m.name}</button>)}</div>
-    <button style={{ marginTop: 8 }} onClick={() => { const m: M.Macro = { id: M.uuid(), name: 'New macro', color: M.hex('#8FD0C0')!, actions: [], moment: false }; editShow({ macros: [...l, m] }); setOpen(m.id); }}>New macro</button>{open && <MacroEditor show={s.show} id={open} onClose={() => setOpen(undefined)} />}</>;
+    <button style={{ marginTop: 8 }} onClick={() => { const m: M.Macro = { id: M.uuid(), name: 'New macro', color: M.hex('#8FD0C0')!, actions: [], moment: false }; editShow({ macros: [...l, m] }); setOpen(m.id); }}>New macro</button>{l.length > 0 && <p className="muted hint">Click to run one, drag it onto a slide, or right-click to edit it.</p>}{open && <MacroEditor show={s.show} id={open} onClose={() => setOpen(undefined)} />}</>;
 }
 
 function Timers({ s, menu }: { s: AppState; menu: PopMenu }) {
@@ -85,24 +94,30 @@ function Timers({ s, menu }: { s: AppState; menu: PopMenu }) {
     <div className="row"><input className="grow plain" aria-label="Timer name" key={t.name} defaultValue={t.name} onBlur={e => { if (e.target.value.trim() && e.target.value !== t.name) change(t, { name: e.target.value.trim() }); }} /><strong className={v < 0 ? 'over' : ''}>{formatTime(v)}</strong></div>
     <div className="row"><Pick label="Kind" value={t.kind} set={kind => change(t, { kind })} options={[{ id: 'countdown', title: 'Count down' }, { id: 'countdownToTime', title: 'To a time' }, { id: 'elapsed', title: 'Count up' }, ...(s.show.serviceTimes.length ? [{ id: 'toNextService' as const, title: 'To next service' }] : [])]} />
       {t.kind === 'countdown' && <><Num label="Minutes" value={t.duration / 60} step={1} max={600} set={m => change(t, { duration: Math.round(m * 60) })} /><span className="muted">min</span></>}
-      {t.kind === 'countdownToTime' && <input type="time" aria-label="Time" value={`${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`} onChange={e => { const [h, m] = e.target.value.split(':').map(Number); if (Number.isFinite(h)) { const d = new Date(); d.setHours(h, m, 0, 0); change(t, { target: M.isoDate(d) }); } }} />}
+      {t.kind === 'countdownToTime' && <ClockTime label="Time" hour={at.getHours()} minute={at.getMinutes()} set={(h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); change(t, { target: M.isoDate(d) }); }} />}
       <span className="grow" /><button onClick={() => perform({ [run?.running ? 'stopTimer' : 'startTimer']: { _0: t.id } })}>{run?.running ? 'Stop' : 'Start'}</button><button onClick={() => perform({ resetTimer: { _0: t.id } })}>Reset</button></div></div>; })}
     <button onClick={() => set([...s.show.timers, { id: M.uuid(), name: 'New timer', kind: 'countdown', duration: 300, target: M.isoDate(), allowsOverrun: true, cues: [] }])}>Add a timer</button></>;
 }
 
 function Messages({ s }: { s: AppState }) {
   const [id, setID] = useState(s.show.messages[0]?.id ?? ''), def = s.show.messages.find(m => m.id === id) ?? s.show.messages[0], [values, setValues] = useState<Record<string, string>>({}), [stage, setStage] = useState('');
-  const fields = def ? messageFields(def.template) : [], full = Object.fromEntries(fields.map(f => [f.name, values[f.name] ?? f.start]));
-  return <>{def && <><Field label="On the screens"><Pick label="Message" value={def.id} set={v => { setID(v); setValues({}); }} options={s.show.messages.map(m => ({ id: m.id, title: m.name }))} /></Field>
+  const [editing, setEditing] = useState<M.MessageDef>(), fields = def ? messageFields(def.template) : [], full = Object.fromEntries(fields.map(f => [f.name, values[f.name] ?? f.start]));
+  const save = (m: M.MessageDef, e: M.SlideElement, name: string) => { const n = { ...m, name, template: e.text, style: e.style ?? m.style, box: e.box, fill: e.fill ?? M.CLEAR }; editShow({ messages: s.show.messages.some(x => x.id === m.id) ? s.show.messages.map(x => (x.id === m.id ? n : x)) : [...s.show.messages, n] }); setID(m.id); };
+  return <>{def && <><Field label="On the outputs"><Pick label="Message" value={def.id} set={v => { setID(v); setValues({}); }} options={s.show.messages.map(m => ({ id: m.id, title: m.name }))} /></Field>
     {fields.map(f => <Field key={def.id + f.name} label={f.name}><input value={full[f.name]} onChange={e => setValues({ ...values, [f.name]: e.target.value })} /></Field>)}
     <p className="muted">{renderMessage(def.template, full)}</p>
-    <div className="row"><button className="primary" onClick={() => perform({ showMessage: { _0: def.id, _1: full } })}>Show</button><button disabled={!s.live.message} onClick={() => perform({ hideMessage: {} })}>Hide</button></div></>}
+    <div className="row"><button className="primary" onClick={() => perform({ showMessage: { _0: def.id, _1: full } })}>Show</button><button disabled={!s.live.message} onClick={() => perform({ hideMessage: {} })}>Hide</button><span className="grow" /><button onClick={() => setEditing(def)}>Edit…</button></div></>}
+    <button onClick={() => setEditing({ id: M.uuid(), name: 'New message', template: '{Message}', style: M.textStyle({ size: 56 }), box: { x: 160, y: 900, w: 1600, h: 120 }, fill: M.rgba(0, 0, 0, 0.75) })}>New message</button>
+    {editing && <Designer one title="Message" name={editing.name} show={s.show} items={[M.element({ id: editing.id, text: editing.template, box: editing.box, style: editing.style, fill: editing.fill })]} words={{ note: 'A word in braces, like {Name}, is a box you fill in before showing it. {Name=Sam} starts filled in. {time} and {timer:Countdown} fill themselves in.', drawn: t => t }} onSave={([e], name) => save(editing, e, name)} onDelete={s.show.messages.some(x => x.id === editing.id) ? () => editShow({ messages: s.show.messages.filter(x => x.id !== editing.id) }) : undefined} onClose={() => setEditing(undefined)} />}
     <hr /><Field label="To the stage only"><textarea rows={2} value={stage} onChange={e => setStage(e.target.value)} /></Field>
     <div className="row"><button disabled={!stage.trim()} onClick={() => perform({ stageMessage: { _0: stage.trim() } })}>Send to stage</button><button disabled={!s.live.stageMessage} onClick={() => perform({ hideStageMessage: {} })}>Hide</button></div></>;
 }
 
-function Overlays({ s }: { s: AppState }) {
-  return <>{!s.show.props.length && <p className="muted">No overlays in this library.</p>}<div className="macro-grid">{s.show.props.map(p => <button key={p.id} aria-pressed={s.live.props.includes(p.id)} onClick={() => perform({ toggleProp: { _0: p.id } })}>{p.name}</button>)}</div></>;
+function Overlays({ s, menu }: { s: AppState; menu: PopMenu }) {
+  const l = s.show.props, [editing, setEditing] = useState<M.Prop>(), set = (props: M.Prop[]) => editShow({ props });
+  return <>{!l.length && <p className="muted">No overlays yet. An overlay sits on top of everything else, like a logo bug or a banner.</p>}<div className="macro-grid">{l.map(p => <button key={p.id} draggable onDragStart={e => e.dataTransfer.setData('text/overlay', p.id)} aria-pressed={s.live.props.includes(p.id)} onClick={() => perform({ toggleProp: { _0: p.id } })} onContextMenu={e => menu(e, [{ title: 'Edit…', run: () => setEditing(p) }, { title: 'Duplicate', run: () => set([...l, { ...structuredClone(p), id: M.uuid(), name: p.name + ' copy' }]) }, { title: 'Delete', danger: true, run: () => set(l.filter(x => x.id !== p.id)) }])}>{p.name}</button>)}</div>
+    <button style={{ marginTop: 8 }} onClick={() => setEditing({ id: M.uuid(), name: 'New overlay', elements: [] })}>New overlay</button>{l.length > 0 && <p className="muted hint">Click to show or hide one, drag it onto a slide, or right-click to edit it.</p>}
+    {editing && <Designer title="Overlay" name={editing.name} show={s.show} items={editing.elements} onSave={(elements, name) => set(l.some(x => x.id === editing.id) ? l.map(x => (x.id === editing.id ? { ...x, elements, name } : x)) : [...l, { ...editing, elements, name }])} onDelete={l.some(x => x.id === editing.id) ? () => set(l.filter(x => x.id !== editing.id)) : undefined} onClose={() => setEditing(undefined)} />}</>;
 }
 
 /** The click of the timing picture, on every other whole second, as the picture flashes. */
@@ -128,12 +143,12 @@ export function Music({ m, paused, level, device }: { m?: M.MediaRef; paused: bo
   useEffect(() => {
     if (!m) return;
     const a = new Audio(`media://file/${encodeURIComponent(m.path)}`), full = Math.min(1, (m.adjust?.volume ?? 1) * level);
-    a.loop = m.loop; a.volume = full; now.current = a; box.current!.append(a);
+    a.loop = m.loop; a.volume = full; now.current = music.el = a; box.current!.append(a);
     a.onended = () => bridge.ended('audio', m.id);
     a.onerror = () => bridge.ended('audio', m.id);
     void a.play().catch(() => {});
     return () => {
-      now.current = null; a.onended = a.onerror = null;
+      now.current = null; if (music.el === a) music.el = undefined; a.onended = a.onerror = null;
       const t = setInterval(() => { a.volume = Math.max(0, a.volume - full / 20); if (a.volume <= 0 || a.paused) { clearInterval(t); a.pause(); a.remove(); } }, 60);
     };
   }, [key]);

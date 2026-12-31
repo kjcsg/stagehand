@@ -11,13 +11,16 @@ function inKey(key?: string): string[] {
   return key ? major.map(c => transpose(c, key.endsWith('m') ? 'Am' : 'C', key)) : ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'Am', 'Bm', 'Dm', 'Em', 'F#m'];
 }
 
+/** A line in words, each with the space after it, so a long line goes on to the next row between words. */
+function pieces(line: string) { let at = 0; return (line + ' ').match(/\S*\s+/g)!.map(text => { const w = { text, at }; at += text.length; return w; }); }
+
 export function ChordLines({ slide, set, songKey }: { slide: M.Slide; set: (chords: string | undefined) => void; songKey?: string }) {
   const words = M.plainText(slide), { text, places } = slide.chords ? chordPlaces(slide.chords) : { text: words, places: [] }, [at, setAt] = useState<number>(), [typed, setTyped] = useState('');
   if (!words.trim()) return <p className="muted">This slide has no words to put chords on.</p>;
   const open = (i: number) => { setAt(i); setTyped(places.find(p => p.at === i)?.chord ?? ''); };
   const put = (chord: string) => { if (at === undefined) return; set(markChords(text, [...places.filter(p => p.at !== at), { at, chord }])); setAt(undefined); };
   let from = 0;
-  return <div className="chord-lines">{text.split('\n').map((line, n) => { const start = from; from += line.length + 1; return <div key={n} className="chord-line">{[...(line || ' '), ' '].map((c, i) => { const here = start + Math.min(i, line.length), p = i <= line.length ? places.find(q => q.at === here) : undefined; return <span key={i} role="button" className={at === here ? 'on' : ''} onClick={() => open(here)}>{p && <b>{p.chord}</b>}{c === ' ' ? '\u00a0' : c}</span>; })}</div>; })}
+  return <div className="chord-lines">{text.split('\n').map((line, n) => { const start = from; from += line.length + 1; return <div key={n} className="chord-line">{pieces(line).map((w, k) => <span key={k} className="chord-word">{[...w.text].map((c, j) => { const i = w.at + j, here = start + Math.min(i, line.length), p = i <= line.length ? places.find(q => q.at === here) : undefined; return <span key={i} role="button" className={at === here ? 'on' : ''} onClick={() => open(here)}>{p && <b>{p.chord}</b>}{c === ' ' ? '\u00a0' : c}</span>; })}</span>)}</div>; })}
     {at !== undefined && <div className="chord-box" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); setAt(undefined); } }}><div className="row"><input autoFocus aria-label="Chord" placeholder="Chord" value={typed} onChange={e => setTyped(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') put(typed); }} /><button className="primary" onClick={() => put(typed)}>Set</button>{places.some(p => p.at === at) && <button className="danger" onClick={() => put('')}>Remove</button>}</div>
       <div className="chips">{inKey(songKey).map(c => <button key={c} onClick={() => put(c)}>{c}</button>)}</div></div>}</div>;
 }

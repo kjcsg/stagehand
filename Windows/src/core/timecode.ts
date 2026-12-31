@@ -4,6 +4,18 @@
 const drops = (fps: number) => (Math.abs(fps - 30000 / 1001) < 0.005 ? 2 : Math.abs(fps - 60000 / 1001) < 0.01 ? 4 : 0);
 
 /** The frame on show at a time. A little is added so that a time rounded in a file still counts as its own frame. */
+/** A time of day as it is typed: 9:30, 930, 9.30 pm, 21:30. One without am or pm stays in the half of the day it was in. */
+export function readClock(t: string, was = { hour: 10, minute: 0 }): { hour: number; minute: number } | undefined {
+  const m = /^\s*(\d{1,2})(?:\s*[:.\s]\s*(\d{1,2})|(\d{2}))?\s*(?:([ap])\.?\s*(?:m\.?)?)?\s*$/i.exec(t);
+  if (!m) return;
+  let hour = Number(m[1]); const minute = Number(m[2] ?? m[3] ?? 0), half = m[4]?.toLowerCase();
+  if (hour > 23 || minute > 59 || (half && (hour > 12 || hour < 1))) return;
+  if (half) hour = (hour % 12) + (half === 'p' ? 12 : 0);
+  else if (hour >= 1 && hour < 12 && was.hour >= 12 && m[1][0] !== '0') hour += 12;
+  return { hour, minute };
+}
+export const clock12 = (hour: number, minute: number) => `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+
 export const frameAt = (s: number, fps: number) => Math.max(0, Math.floor(s * fps + 0.05));
 /** Puts a time on the frame it belongs to. */
 export const onFrame = (s: number, fps: number) => Math.round(s * fps) / fps;
