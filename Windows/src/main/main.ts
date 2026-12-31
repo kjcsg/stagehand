@@ -8,6 +8,7 @@ import { screenView } from '../core/view.ts';
 import { connect, settle, without } from '../core/outs.ts';
 import { importFile, IMPORT_EXTENSIONS } from '../core/import.ts';
 import type { AppState, CommandName, Commands, Patch, Prefs, Surface } from '../core/api.ts';
+import { libraryIn, settingsIn } from './places.ts';
 import { LOCK, otherHolder, Store, writeWhole } from './store.ts';
 import { Outputs } from './outputs.ts';
 import { TEST_PICTURE, type TestPicture } from '../core/api.ts';
@@ -31,7 +32,7 @@ import { secret, secretsSet, setSecret, type SecretName } from './secrets.ts';
 interface Settings { library?: string; surfaces: Surface[]; screensOff: string[]; prefs: Prefs; outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean }
 
 const TEST = process.env.SCREENS_TEST === '1';
-if (process.env.SCREENS_USERDATA) app.setPath('userData', process.env.SCREENS_USERDATA);
+app.setPath('userData', process.env.SCREENS_USERDATA || settingsIn(app.getPath('appData'), fs.existsSync));
 registerScheme();
 // This has to be said before anything starts, so it is read ahead of the rest.
 try { if (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')).prefs?.decode === 'processor') app.commandLine.appendSwitch('disable-accelerated-video-decode'); } catch { /* first launch */ }
@@ -47,10 +48,7 @@ let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
 }
-function defaultLibrary() {
-  const docs = app.getPath('documents'), earlier = path.join(docs, 'CueScreens'), mac = path.join(docs, 'Churchfront Screens');
-  return [earlier, mac].find(d => fs.existsSync(path.join(d, 'show.json'))) ?? path.join(docs, 'Church Screens');
-}
+const defaultLibrary = () => libraryIn(app.getPath('documents'), fs.existsSync);
 
 /** The library folder for this launch. One that isn't there (a share offline, a drive unplugged) is asked about, never replaced by an empty one. */
 async function chooseAtLaunch(): Promise<string | undefined> {
@@ -198,7 +196,7 @@ function openOperator() {
   const area = screen.getPrimaryDisplay().workAreaSize, b = settings.window;
   const seen = b && screen.getAllDisplays().some(d => b.x + 80 < d.bounds.x + d.bounds.width && b.x + b.width > d.bounds.x + 80 && b.y + 40 < d.bounds.y + d.bounds.height && b.y >= d.bounds.y - 10);
   win = new BrowserWindow({
-    ...(seen ? b : { width: Math.min(1500, area.width), height: Math.min(920, area.height) }), minWidth: 1000, minHeight: 620, title: 'Church Screens', backgroundColor: '#14171b', show: false,
+    ...(seen ? b : { width: Math.min(1500, area.width), height: Math.min(920, area.height) }), minWidth: 1000, minHeight: 620, title: 'Stagehand', backgroundColor: '#14171b', show: false,
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required' },
   });
@@ -212,7 +210,7 @@ function openOperator() {
   w.on('close', e => {
     // Closing this window takes the screens down, so it is asked when they are up.
     if (!quitting && !TEST && outputs.states().some(o => o.open)) {
-      const r = dialog.showMessageBoxSync(w, { type: 'question', message: 'Close Church Screens?', detail: 'The screens will go dark.', buttons: ['Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
+      const r = dialog.showMessageBoxSync(w, { type: 'question', message: 'Close Stagehand?', detail: 'The screens will go dark.', buttons: ['Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
       if (r === 1) return e.preventDefault();
     }
     settings.window = w.getNormalBounds(); settings.maximized = w.isMaximized(); saveSettings();
@@ -261,9 +259,9 @@ async function chooseLibrary() {
   const f = await pickFolder();
   if (!f || path.resolve(f) === path.resolve(store.root)) return;
   const has = fs.existsSync(path.join(f, 'show.json')) || fs.existsSync(path.join(f, 'Presentations')), empty = !fs.readdirSync(f).some(x => !x.startsWith('.'));
-  const target = has || empty ? f : path.join(f, 'Church Screens');
+  const target = has || empty ? f : path.join(f, 'Stagehand');
   const { response } = await dialog.showMessageBox(win!, {
-    type: 'question', message: has ? 'Open this library?' : 'Start a new library here?', detail: `${target}\n\nChurch Screens will restart. Your current library stays where it is.`, buttons: ['Restart', 'Cancel'], cancelId: 1, noLink: true,
+    type: 'question', message: has ? 'Open this library?' : 'Start a new library here?', detail: `${target}\n\nStagehand will restart. Your current library stays where it is.`, buttons: ['Restart', 'Cancel'], cancelId: 1, noLink: true,
   });
   if (response) return;
   if (!fs.existsSync(target)) fs.mkdirSync(target, { recursive: true });

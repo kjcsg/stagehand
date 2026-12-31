@@ -42,7 +42,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
   const run = (p: Promise<unknown>, done?: string) => { setError(''); return p.then(() => { if (done) say(done); }, e => setError(message(e))); };
   const [copying, setCopying] = useState(false), copyNow = (ask: boolean) => { setCopying(true); void run(call('copyLibrary', ask).then(r => { if (r) say(`Copied ${r.copied} files. ${r.same} were already there.`); })).then(() => setCopying(false)); };
   const words = find.toLowerCase().split(/\s+/).filter(Boolean), pages = PAGES.filter(p => words.every(w => `${p.id} ${p.words}`.toLowerCase().includes(w)));
-  return <Dialog title="Settings" size="wide" loose onClose={onClose} footer={<><span className="grow muted">Church Screens {s.version}</span><button className="primary" onClick={onClose}>Done</button></>}><div className="settings">
+  return <Dialog title="Settings" size="wide" loose onClose={onClose} footer={<><span className="grow muted">Stagehand {s.version}</span><button className="primary" onClick={onClose}>Done</button></>}><div className="settings">
     <nav><input type="search" aria-label="Find a setting" placeholder="Find a setting" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && pages[0]) setPage(pages[0].id); }} />
       {pages.map(p => <button key={p.id} className={p.gap && !words.length ? 'gap' : ''} aria-pressed={p.id === page} onClick={() => { setPage(p.id); setError(''); }}><i style={{ background: p.color }}>{p.icon}</i>{p.id}</button>)}{!pages.length && <p className="muted">Nothing by that name.</p>}</nav>
     <div className="set-page"><h2>{page}</h2>{error && <p className="error" role="alert">{error}</p>}

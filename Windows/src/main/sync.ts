@@ -6,12 +6,12 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { SyncState } from '../core/api.ts';
 import { merge, swap, type Library } from '../core/merge.ts';
+import { ownFolder } from './places.ts';
 import { writeWhole, type Store } from './store.ts';
 import type { Outcome, Told } from './syncwork.ts';
 
-export const SYNC_FOLDER = 'Church Screens sync';
 /** Any library's folder may be chosen; the shared one gets a folder of its own inside it. */
-export const hubIn = (chosen: string) => (path.basename(chosen) === SYNC_FOLDER || fs.existsSync(path.join(chosen, 'sync.json')) ? chosen : path.join(chosen, SYNC_FOLDER));
+export const hubIn = (chosen: string) => (fs.existsSync(path.join(chosen, 'sync.json')) ? chosen : ownFolder(chosen, 'sync', fs.existsSync));
 const inside = (a: string, b: string) => { const r = path.relative(b, a); return !r || (!r.startsWith('..') && !path.isAbsolute(r)); };
 
 interface Deps { store: () => Store; hub: () => string | undefined; auto: () => boolean; /** Something is on the screens. */ busy: () => boolean; rename: (ids: Map<string, string>) => void; changed: () => void; done: (at: number) => void }

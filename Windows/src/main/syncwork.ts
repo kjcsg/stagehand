@@ -30,7 +30,7 @@ export function round(job: Job): Told {
   try {
     let stamp: Stamp & { format: number } | undefined;
     if (fs.existsSync(note)) stamp = JSON.parse(fs.readFileSync(note, 'utf8'));
-    if (stamp && stamp.format > FORMAT) return { failed: 'A newer version of Church Screens keeps this shared library. Update this computer first.' };
+    if (stamp && stamp.format > FORMAT) return { failed: 'A newer version of Stagehand keeps this shared library. Update this computer first.' };
     if (known && stamp && known.stamp.id !== stamp.id) known = undefined;
     let mine = job.mine, ids = new Map<string, string>(), theirs: Library, store: Store | undefined;
     tell({ doing: 'Reading the shared library…' });
@@ -60,7 +60,7 @@ export function round(job: Job): Told {
     if (bad) return { failed: `The shared library couldn't be saved. ${bad}` };
     store.close();
     const next: Stamp = { id: stamp?.id ?? M.uuid(), rev: store.changed || !stamp ? M.uuid() : stamp.rev };
-    if (next.rev !== stamp?.rev) writeWhole(note, JSON.stringify({ format: FORMAT, ...next, what: 'A library that Church Screens keeps in step between computers. Choose this folder in Settings, Sync.' }, null, 2));
+    if (next.rev !== stamp?.rev) writeWhole(note, JSON.stringify({ format: FORMAT, ...next, what: 'A library that Stagehand keeps in step between computers. Choose this folder in Settings, Sync.' }, null, 2));
     return { done: { result: { show: r.show, presentations: r.presentations }, ids: [...ids], stamp: next, notes: r.notes, ...media } };
   } finally { free.let(); }
 }

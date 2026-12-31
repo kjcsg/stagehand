@@ -52,7 +52,7 @@ export class Feeds {
     const l = ndiLib(), r = l?.receive;
     if (!l || !r) return;
     // UYVY where it can be, as it is half the size; BGRA for sources with transparency.
-    const at = r.make({ source_to_connect_to: { p_ndi_name: name, p_url_address: null }, color_format: 1, bandwidth: 100, allow_video_fields: false, p_ndi_recv_name: 'Church Screens' });
+    const at = r.make({ source_to_connect_to: { p_ndi_name: name, p_url_address: null }, color_format: 1, bandwidth: 100, allow_video_fields: false, p_ndi_recv_name: 'Stagehand' });
     if (!at) return;
     const video: any = {}, audio: any = {}, next = () => new Promise<number>((ok, no) => r.capture.async(at, video, audio, null, 200, (e: Error | null, t: number) => (e ? no(e) : ok(t))));
     try {

@@ -9,7 +9,7 @@ export const REPOSITORY = process.env.SCREENS_UPDATES ?? '';
 export async function checkUpdates(beta: boolean): Promise<UpdateNews> {
   if (!REPOSITORY) return { state: 'nowhere' };
   try {
-    const r = await net.fetch(`${process.env.SCREENS_UPDATES_API ?? 'https://api.github.com'}/repos/${REPOSITORY}/releases?per_page=20`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Church-Screens' }, signal: AbortSignal.timeout(15000) });
+    const r = await net.fetch(`${process.env.SCREENS_UPDATES_API ?? 'https://api.github.com'}/repos/${REPOSITORY}/releases?per_page=20`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Stagehand' }, signal: AbortSignal.timeout(15000) });
     if (r.status === 404) return { state: 'none' };
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
     const all = (await r.json() as { tag_name: string; draft: boolean; prerelease: boolean; html_url: string; body?: string; published_at?: string }[]).filter(x => !x.draft && (beta || !x.prerelease));

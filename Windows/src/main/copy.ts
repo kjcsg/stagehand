@@ -1,9 +1,9 @@
 // Copies the whole library, with its media, to another drive. It adds and refreshes files there and never removes any.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ownFolder } from './places.ts';
 
-const FOLDER = 'Church Screens library copy';
-export const copyTarget = (chosen: string) => (path.basename(chosen) === FOLDER ? chosen : path.join(chosen, FOLDER));
+export const copyTarget = (chosen: string) => ownFolder(chosen, 'library copy', fs.existsSync);
 export async function copyLibrary(from: string, to: string, skip: string[]): Promise<{ copied: number; same: number }> {
   const inside = (a: string, b: string) => { const r = path.relative(b, a); return !r || (!r.startsWith('..') && !path.isAbsolute(r)); };
   if (inside(to, from) || inside(from, to)) throw new Error("Choose a folder outside the library, so the copy isn't part of it.");

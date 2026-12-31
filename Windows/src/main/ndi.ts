@@ -20,7 +20,7 @@ function runtimes(): string[] {
 function load(): Lib | undefined {
   if (lib) return lib;
   const file = runtimes().find(f => fs.existsSync(f));
-  if (!file) { why = "NDI isn't installed on this computer. Install the free NDI Tools from ndi.video, then restart Church Screens."; return undefined; }
+  if (!file) { why = "NDI isn't installed on this computer. Install the free NDI Tools from ndi.video, then restart Stagehand."; return undefined; }
   try {
     const koffi: Koffi = require('koffi'), l = koffi.load(file);
     const create = koffi.struct('NDIlib_send_create_t', { p_ndi_name: 'const char *', p_groups: 'const char *', clock_video: 'bool', clock_audio: 'bool' });

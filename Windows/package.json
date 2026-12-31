@@ -1,9 +1,9 @@
 {
-  "name": "church-screens-windows",
-  "productName": "Church Screens",
-  "version": "0.7.11",
-  "description": "Church Screens: lyrics, media and stage display for Windows. Based on Churchfront Screens.",
-  "author": "Church Screens contributors",
+  "name": "stagehand",
+  "productName": "Stagehand",
+  "version": "0.8.0",
+  "description": "Stagehand: lyrics, media, LED walls and stage displays for church services. Based on Churchfront Screens.",
+  "author": "Stagehand contributors",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
@@ -31,8 +31,8 @@
     "installer": "node build.mjs && electron-builder --win nsis --x64 --publish never"
   },
   "build": {
-    "appId": "app.churchscreens.windows",
-    "productName": "Church Screens",
+    "appId": "app.stagehand.desktop",
+    "productName": "Stagehand",
     "directories": {
       "output": "release",
       "buildResources": "assets"
@@ -49,7 +49,7 @@
     "extraFiles": [
       {
         "from": "../LICENSE",
-        "to": "LICENSE-Church-Screens.txt"
+        "to": "LICENSE-Stagehand.txt"
       },
       {
         "from": "../NOTICE",
@@ -65,13 +65,13 @@
         "nsis",
         "zip"
       ],
-      "artifactName": "Church-Screens-${version}-windows.${ext}"
+      "artifactName": "Stagehand-${version}-windows.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "Church-Screens-Setup-${version}.${ext}"
+      "artifactName": "Stagehand-Setup-${version}.${ext}"
     }
   },
   "dependencies": {

@@ -1,4 +1,4 @@
-# Church Screens for Windows
+# Stagehand for Windows
 
 Song lyrics, scripture, media and a stage display for church services, on Windows 10 and 11.
 
@@ -7,6 +7,8 @@ It is a separate Windows program based on [Churchfront Screens](https://github.c
 It reads and writes the same library folder as the Mac app. Settings it doesn't use yet are left as they are in the files. Which display each screen goes to is kept on each computer, not in the library.
 
 The Mac app leaves out what it doesn't know when it saves. So whatever only this version has (your own layers, folders, media effects, markers and so on) is also kept in the library's `Kept (Windows)` folder, and put back the next time this version opens it. What was changed or deleted on the Mac stays that way. The Mac app itself doesn't show those parts.
+
+Before version 0.8.0 it was called Church Screens. Settings, libraries, shared folders and copies made under that name are found and used where they are.
 
 ## What works
 
@@ -49,7 +51,7 @@ Needs Node 22.18 or later.
     npm install
     npm test
     npm start
-    npm run dist         # release/Church-Screens-<version>-windows.zip
+    npm run dist         # release/Stagehand-<version>-windows.zip
     npm run installer    # on Windows only, or with Wine
 
 `src/core` has the library format, live state and import, with no Electron in it. `src/main` owns the library and windows. `src/renderer` draws the operator window and the outputs.
