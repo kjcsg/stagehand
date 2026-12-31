@@ -83,7 +83,8 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
           {x.afterMedia ? <p className="muted">{M.waitsFor(x) === 'video' ? `It waits for the video${x.audio ? ', not the audio' : ''}. A video that loops counts as ended after one time through.` : M.waitsFor(x) === 'audio' ? (x.audio!.loop ? 'This audio loops, so it never ends. Turn its loop off for this to work.' : 'It waits for the audio.') : 'This slide has no video or audio yet, so it waits for a click.'}</p>
             : x.autoAdvance !== undefined && <Field label="After this many seconds"><Num label="Seconds" value={x.autoAdvance} min={0.5} step={0.5} set={autoAdvance => edit({ autoAdvance })} /></Field>}
           <Check label="Next skips this slide" on={!x.enabled} set={v => edit({ enabled: !v })} /></>}
-        {tab === 'Actions' && <><p className="muted">These run when the slide goes live.</p><ActionList show={show} actions={x.actions} set={actions => edit({ actions })} /></>}
+        {tab === 'Actions' && <><p className="muted">These run when the slide goes live. Clears come first, so they take off what was on before and never this slide.</p><ActionList show={show} actions={x.actions} set={actions => edit({ actions })} />
+          {x.actions.length > 0 && <><Check label="Run them again each time a slideshow comes round" on={!!x.everyRound} set={v => edit({ everyRound: v || undefined })} /><p className="muted">Off, they run once when you start it, so the music isn't started over.</p></>}</>}
         {tab === 'Chords' && <ChordLines slide={x} set={chords => edit({ chords })} songKey={chartKey(d)} />}</div>
     </div>
     {inspected && inspect !== undefined && <MediaInspector m={inspected} show={show} where="For this slide only" onClose={() => setInspect(undefined)} set={m => (inspect === 'el' ? editEl({ source: { media: { _0: m } } }) : setMedia(inspect, m))} />}

@@ -13,7 +13,7 @@ const ADJUST = ['alignX', 'alignY', 'rotation', 'hue', 'grayscale', 'sepia', 'in
 /** By the list or field a thing is in. '' is a presentation or the settings as a whole. */
 const OURS: Record<string, string[]> = {
   '': ['slideshow', 'folder', 'layers', 'mainLayerID', 'mainMediaLayerID', 'mainScreenID', 'folders', 'serviceFolders', 'mediaFolders', 'themeFolders', 'stageFolders', 'copyright', 'sections', 'labels', 'favoriteTransitions', 'noBackgrounds'],
-  adjust: ADJUST, elements: ['layerID', 'screenIDs'], slides: ['layerMedia', 'themeID', 'afterMedia'], themes: ['folder', 'layerMedia', 'elements'],
+  adjust: ADJUST, elements: ['layerID', 'screenIDs'], slides: ['layerMedia', 'themeID', 'afterMedia', 'everyRound'], themes: ['folder', 'layerMedia', 'elements'],
   playlists: ['folder'], items: ['screenName', 'of', 'more'], stageLayouts: ['folder', 'extras', 'shape'],
 };
 const plain = (v: Any) => !!v && typeof v === 'object' && !Array.isArray(v);

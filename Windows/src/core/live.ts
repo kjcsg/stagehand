@@ -69,7 +69,8 @@ export class Live {
   }
 
   /** `media` when what plays, or where it is, changed. */
-  private set(patch: Partial<LiveState>, media = false) { this.state = { ...this.state, ...patch }; if (media) this.awaitMedia(); this.onChange(); }
+  private set(patch: Partial<LiveState>, media = false) { this.state = { ...this.state, ...patch }; if (this.hushed) return; if (media) this.awaitMedia(); this.onChange(); }
+  private hushed = false;
   private pres(id?: string) { return id ? this.lib.presentations.find(p => p.id === id) : undefined; }
   private list(id?: string) { return id ? this.lib.show.playlists.find(p => p.id === id) : undefined; }
 
@@ -177,20 +178,56 @@ export class Live {
     }
   }
 
-  /** Runs actions in order; a wait holds the rest. */
-  async run(actions: M.Action[]) {
+  /** Runs actions in order; a wait holds the rest. What is in `done` was seen to before the slide went up. */
+  async run(actions: M.Action[], done?: Set<M.Action>) {
     let gen = this.generation;
     for (const a of actions) {
       if (gen !== this.generation) return;
       if (a.wait) { await new Promise(r => setTimeout(r, Math.max(0, a.wait._0) * 1000)); continue; }
-      this.perform(a, 'macro');
-      if (a.clearAll || a.clearToLogo) gen = this.generation;
+      if (done?.delete(a)) continue;
+      const inside = done?.size && a.macro ? this.lib.show.macros.find(m => m.id === a.macro._0) : undefined;
+      if (inside) { this.log('macro: macro'); this.set({ lastMacroID: inside.id, ...(inside.moment ? { momentID: inside.id } : {}) }); void this.run(inside.actions, done); }
+      else this.perform(a, 'macro');
+      // A clear in this list, or in a macro it ran, stops others and not the rest of this one.
+      gen = this.generation;
     }
   }
 
   // MARK: Slides
 
-  trigger(cue: Cue) {
+  /** What a slide does before its first wait, with what is in its macros. */
+  private atOnce(actions: M.Action[], deep = 0): { list: M.Action[]; waits: boolean } {
+    const list: M.Action[] = [];
+    for (const a of actions) {
+      if (a.wait) return { list, waits: true };
+      const m = a.macro && deep < 5 ? this.lib.show.macros.find(x => x.id === a.macro._0) : undefined;
+      if (!m) { list.push(a); continue; }
+      const r = this.atOnce(m.actions, deep + 1); list.push(...r.list); if (r.waits) return { list, waits: true };
+    }
+    return { list, waits: false };
+  }
+  /**
+   * A slide that clears wants a clean start, not to take itself off again. So its clears are done first, unseen, and the
+   * screens go straight from what was on to the slide. Media the slide brings, and a music list it starts that is
+   * already playing, carry on. Gives what has been done.
+   */
+  private wipe(s: M.Slide): Set<M.Action> {
+    const { list } = this.atOnce(s.actions), clears = list.filter(a => a.clearAll || a.clear), done = new Set(clears);
+    if (!clears.length) return done;
+    const was = this.state, same = list.find(a => a.playAudioPlaylist && a.playAudioPlaylist._0 === was.music?.list && !a.playAudioPlaylist.from);
+    this.hushed = true;
+    try { for (const a of clears) this.perform(a, 'slide'); } finally { this.hushed = false; }
+    const now = this.state, media = s.media && !s.media.adjust?.delay && !now.media ? { media: was.media, mediaPausedAt: was.mediaPausedAt } : {}, layers = { ...now.layers };
+    for (const [id, m] of Object.entries(s.layerMedia ?? {})) if (!layers[id] && was.layers[id]?.media && !m.adjust?.delay) layers[id] = { ...was.layers[id], cue: undefined };
+    this.state = { ...now, ...media, layers, ...(same && !now.audio ? { audio: was.audio, music: was.music } : s.audio && M.showsSame(s.audio, was.audio) ? { audio: was.audio } : {}) };
+    if (same) done.add(same);
+    return done;
+  }
+  /** Slides whose actions have run since someone last chose a slide, for a show that goes round by itself. */
+  private acted = { slide: new Set<string>(), announcement: new Set<string>() };
+
+  /** `alone` when the slide comes up by itself, after a time or its media. */
+  trigger(cue: Cue, alone = false) {
     const p = this.pres(cue.presentationID);
     const ps = p && M.ordered(p)[cue.index];
     if (!p || !ps) return;
@@ -198,6 +235,9 @@ export class Live {
     const words = s.transition ?? p.slideTransition ?? show.slideTransition;
     const mediaT = s.mediaTransition ?? p.mediaTransition ?? show.mediaTransition;
     this.state = { ...this.state, mediaTransition: mediaT, logo: false };
+    const side = p.kind === 'announcement' ? 'announcement' : 'slide'; if (!alone) this.acted[side] = new Set();
+    const acts = s.actions.length > 0 && (s.everyRound || !this.acted[side].has(s.id)), done = acts ? this.wipe(s) : undefined;
+    this.acted[side].add(s.id);
     if (p.kind === 'announcement') {
       this.state = { ...this.state, announceTransition: words, announcement: cue, announceShownAt: now };
       if (s.media) this.announcementMedia = s.media;
@@ -218,7 +258,7 @@ export class Live {
     if (s.audio && !M.showsSame(s.audio, this.state.audio)) this.playMedia(s.audio);
     this.awaitMedia();
     this.onChange();
-    if (s.actions.length) void this.run(s.actions);
+    if (acts) void this.run(s.actions, done);
   }
 
   /** The presentation that is live was changed: what its slide now has for other layers goes up without starting over. */
@@ -255,7 +295,8 @@ export class Live {
       return;
     }
     const target = step(this.lib, slide, by, true);
-    if (target) this.trigger(target);
+    // Stepping through a slideshow by hand and round again isn't starting it over.
+    if (target) this.trigger(target, target.presentationID === slide.presentationID && !!this.pres(slide.presentationID)?.slideshow?.on);
   }
 
   private goItem(dir: number) {
@@ -299,7 +340,7 @@ export class Live {
     const show = s.autoAdvance == null && !!p.slideshow?.on, n = s.autoAdvance ?? (show ? p.slideshow!.seconds : undefined), seconds = n === undefined ? 0 : Math.max(0.5, n);
     // A slideshow stays in its own presentation: it ends on the last slide, or goes round.
     const next = () => step(this.lib, announcements ? this.state.announcement : this.state.slide, 1, !announcements && !show), on = n !== undefined && !!step(this.lib, cue, 1, !announcements && !show);
-    const t = !on ? undefined : setTimeout(() => { const c = next(); if (c) this.trigger(c); }, Math.max(0, from + seconds * 1000 - this.now())), turn = on ? { from, seconds } : undefined;
+    const t = !on ? undefined : setTimeout(() => { const c = next(); if (c) this.trigger(c, true); }, Math.max(0, from + seconds * 1000 - this.now())), turn = on ? { from, seconds } : undefined;
     if (announcements) this.announceAdvance = t; else this.slideAdvance = t;
     this.state = { ...this.state, [announcements ? 'announceTurn' : 'slideTurn']: turn };
   }
@@ -315,7 +356,7 @@ export class Live {
       return cue && s && on ? [{ announcements, cue, s, on }] : [];
     });
   }
-  private goOn(announcements: boolean) { const c = step(this.lib, announcements ? this.state.announcement : this.state.slide, 1, !announcements); if (c) this.trigger(c); }
+  private goOn(announcements: boolean) { const c = step(this.lib, announcements ? this.state.announcement : this.state.slide, 1, !announcements); if (c) this.trigger(c, true); }
   /** Sets the moment a slide goes on after its video, again whenever the video is held, moved or changed. One that loops counts as played after a time round. */
   private awaitMedia() {
     for (const { announcements, cue, s, on } of this.waiting()) {

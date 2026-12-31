@@ -98,7 +98,7 @@ export interface Slide {
   /** Media for layers other than the main one, by layer. */
   layerMedia?: Record<string, MediaRef>; themeID?: string;
   /** Goes to the next slide when its video, or else its audio, has played. */
-  afterMedia?: boolean;
+  afterMedia?: boolean; /** Its actions run each time a slideshow comes back to it, not only the first. */ everyRound?: boolean;
 }
 /** What a slide that moves on after its media waits for. */
 export const waitsFor = (s: Slide): 'video' | 'audio' | undefined => (!s.afterMedia ? undefined : s.media?.kind === 'video' ? 'video' : s.audio ? 'audio' : undefined);
