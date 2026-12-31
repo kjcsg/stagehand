@@ -15,6 +15,7 @@ import { WordsTab } from './flow.tsx';
 import { apply, Ask, editShow, Menu, message, Name, perform, Tabs, themeFolders, type MenuItem } from './kit.tsx';
 import { Clears, Looks, Monitor, Clicks, Music, OutputsMenu, Tools } from './panels.tsx';
 import { ProImport } from './proimport.tsx';
+import { nextName } from '../core/names.ts';
 import { Divider, useSizes } from './divider.tsx';
 import { StageEditor } from './stage.tsx';
 import { Looks as LooksWindow, Outputs } from './windows.tsx';
@@ -47,7 +48,7 @@ function App() {
   const say = useCallback((t: string) => { setToast(t); clearTimeout(said.current); said.current = setTimeout(() => setToast(''), 9000); }, []);
   /** The item to bring into view, when it was picked somewhere other than in the middle. */
   const goTo = useRef<string>(undefined), middle = useRef<HTMLDivElement>(null);
-  const sizes = useSizes(), doMenu = useRef((_: string) => {}), jump = useRef((_: string): boolean => false);
+  const sizes = useSizes(), doMenu = useRef((_: string) => {}), jump = useRef((_: string): boolean => false), clip = useRef((_: 'c' | 'v'): boolean => false), copied = useRef<M.PlaylistItem>(undefined);
 
   useEffect(() => {
     const off = bridge.onPatch(p => { if (p.menu) doMenu.current(p.menu); else setS(x => (x ? apply(x, p) : x)); });
@@ -120,6 +121,8 @@ function App() {
         const k = e.key.toLowerCase();
         if (k === 'f') { e.preventDefault(); findBox.current?.select(); }
         if (!typing(e.target) && (k === 'z' || k === 'y')) { e.preventDefault(); void call(k === 'y' || e.shiftKey ? 'redo' : 'undo'); }
+        // Words picked with the mouse are still copied as words.
+        if (!typing(e.target) && !e.shiftKey && (k === 'c' || k === 'v') && !String(getSelection()) && clip.current(k)) e.preventDefault();
         if (!typing(e.target) && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); perform(e.key === 'ArrowDown' ? { nextItem: {} } : { previousItem: {} }); }
         return;
       }
@@ -147,12 +150,29 @@ function App() {
   const setPlaylists = (playlists: M.Playlist[]) => editShow({ playlists }), onService = (id: string, x: Partial<M.Playlist>) => setPlaylists(lib.playlists.map(q => (q.id === id ? { ...q, ...x } : q)));
   const editItems = (f: (i: M.PlaylistItem[]) => M.PlaylistItem[], id = pl?.id) => { const q = lib.playlists.find(x => x.id === id); if (q) onService(q.id, { items: f(q.items) }); };
   const addTo = (pid: string, at?: number, id?: string) => editItems(i => { const n = [...i]; n.splice(at ?? n.length, 0, M.itemFor(pid)); return n; }, id);
+  // The same thing a second time in a service. Both are the one presentation, so its words stay the same in both.
+  const again = (i: M.PlaylistItem): M.PlaylistItem => ({ ...structuredClone(i), id: M.uuid() });
+  const repeat = (i: M.PlaylistItem) => { const n = again(i); editItems(l => l.flatMap(y => (y.id === i.id ? [y, n] : [y]))); };
+  const copyOf = (x: M.Presentation, folder = x.folder): M.Presentation => ({ ...structuredClone(x), id: M.uuid(), folder, name: nextName(x.name.replace(/ \(\d+\)$/, ''), s.presentations.map(y => y.name)) });
+  const apart = (i: M.PlaylistItem, x: M.Presentation) => { const c = copyOf(x); void call('update', c).then(() => editItems(l => l.flatMap(y => (y.id === i.id ? [y, { ...again(i), kind: { presentation: { _0: c.id } }, label: undefined }] : [y])))); };
+  clip.current = k => {
+    if (k === 'c') {
+      const i = pl?.items.find(x => x.id === sel?.item) ?? (sel?.pid && !sel.item ? M.itemFor(sel.pid) : undefined);
+      if (!i) return false;
+      copied.current = i; const n = i.label ?? s.presentations.find(x => x.id === i.kind.presentation?._0)?.name; say(n ? `Copied “${n}”` : 'Copied'); return true;
+    }
+    const i = copied.current, x = s.presentations.find(y => y.id === i?.kind.presentation?._0);
+    if (!i) return false;
+    if (pl) { const n = again(i); editItems(l => { const at = l.findIndex(y => y.id === sel?.item); const m = [...l]; m.splice(at < 0 ? m.length : at + 1, 0, n); return m; }); if (x) setSel({ pid: x.id, playlist: pl.id, item: n.id }); }
+    else if (x && 'folder' in place) { const c = copyOf(x, place.folder); void call('update', c); setSel({ pid: c.id }); }
+    return true;
+  };
   const drop = (e: DragEvent, at: number) => {
     const from = e.dataTransfer.getData('text/item'), pid = e.dataTransfer.getData('text/pid');
     if (!from && !pid) return;
     e.preventDefault(); e.stopPropagation();
     if (pid) return addTo(pid, at);
-    editItems(items => { const i = items.findIndex(x => x.id === from); if (i < 0) return items; const n = [...items], [m] = n.splice(i, 1); n.splice(at > i ? at - 1 : at, 0, m); return n; });
+    editItems(items => { const i = items.findIndex(x => x.id === from); if (i < 0) return items; const n = [...items]; if (e.ctrlKey) { n.splice(at, 0, again(items[i])); return n; } const [m] = n.splice(i, 1); n.splice(at > i ? at - 1 : at, 0, m); return n; });
   };
   const fire = (index: number, at = sel!) => {
     const q = lib.playlists.find(x => x.id === at.playlist), item = q ? q.items.findIndex(x => x.id === at.item) : -1;
@@ -188,7 +208,7 @@ function App() {
     { title: 'Move to', items: [...folders.map(f => ({ title: f, on: M.folderOf(x) === f, run: () => file(x, f) })), { title: 'New folder…', run: () => makeFolder(f => file(x, f)) }] },
     { title: 'Theme', items: themeMenu(x.themeID, themeID => void call('update', { ...x, themeID })) },
     { title: 'Rename…', run: () => setAsk({ title: 'Rename', start: x.name, ok: name => void call('update', { ...x, name }) }) },
-    { title: 'Duplicate', run: () => { const c = M.presentation({ ...structuredClone(x), id: M.uuid(), name: x.name + ' copy' }); void call('update', c).then(() => open({ pid: c.id })); } }, { title: 'Delete', danger: true, run: () => remove(x) }];
+    { title: 'Duplicate', run: () => { const c = copyOf(x); void call('update', c).then(() => open({ pid: c.id })); } }, { title: 'Delete', danger: true, run: () => remove(x) }];
   const themeMenu = (now: string | undefined, set: (id?: string) => void, none = 'Follow the Theme for Its Type'): MenuItem[] => { const f = themeFolders(lib).filter(y => lib.themes.some(t => (t.folder ?? '') === y)), of = (y: string) => lib.themes.filter(t => (t.folder ?? '') === y).map(t => ({ title: t.name, on: t.id === now, run: () => set(t.id) })); return [{ title: none, on: !now, run: () => set(undefined) }, ...(f.length < 2 ? of(f[0] ?? '') : f.map(y => (y ? { title: y, items: of(y) } : { title: 'No folder', items: of('') })))]; };
   const slideMenu = (p: M.Presentation, x: M.PlaySlide): MenuItem[] => { const sl = x.slide; return [
     { title: 'Edit slide…', run: () => setModal({ slide: sl.id }) },
@@ -219,7 +239,7 @@ function App() {
   };
   const inFolder = 'folder' in place ? s.presentations.filter(x => M.folderOf(x) === place.folder) : [];
   const song = (x: M.Presentation) => <button key={x.id} draggable onDragStart={e => e.dataTransfer.setData('text/pid', x.id)} className={`${sel?.pid === x.id && !sel.item ? 'picked' : ''} ${live?.presentationID === x.id || ann?.presentationID === x.id ? 'live' : ''}`} onClick={() => open({ pid: x.id })} onContextMenu={e => popup(e, songMenu(x))}>{x.name}{find && <small>{M.folderOf(x)}</small>}</button>;
-  const over = (e: DragEvent) => { if (['text/pid', 'text/item'].some(t => e.dataTransfer.types.includes(t))) e.preventDefault(); };
+  const over = (e: DragEvent) => { if (['text/pid', 'text/item'].some(t => e.dataTransfer.types.includes(t))) { e.preventDefault(); if (e.dataTransfer.types.includes('text/item')) e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move'; } };
   const toggle = (k: string) => setShut(l => (l.includes(k) ? l.filter(x => x !== k) : [...l, k]));
 
   return <div className="app" style={sizes.style} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => {
@@ -240,7 +260,7 @@ function App() {
         onContextMenu={e => popup(e, [{ title: 'Rename…', run: () => renameFolder(f) }, { title: 'Delete folder', danger: true, off: s.presentations.some(x => M.folderOf(x) === f), run: () => editShow({ folders: (lib.folders ?? []).filter(x => x !== f) }) }])}>{f}<small>{s.presentations.filter(x => M.folderOf(x) === f).length}</small></button>)}
       <div className="tree-head services"><button className="quiet" onClick={() => toggle('svc')}>{shut.includes('svc') ? '▸' : '▾'} Services</button><button className="quiet" title="New service or folder" onClick={e => popup(e, [{ title: 'New service', run: () => newService() }, { title: 'New folder for services…', run: () => makeGroup() }])}>+</button></div>
       {!shut.includes('svc') && groups.map(g => <div key={g || '-'}>{g && <button className="group" onClick={() => toggle('g:' + g)} onContextMenu={e => popup(e, [{ title: 'New service here', run: () => newService(g) }, { title: 'Rename…', run: () => setAsk({ title: 'Rename folder', start: g, ok: v => editShow({ serviceFolders: (lib.serviceFolders ?? []).map(x => (x === g ? v : x)), playlists: lib.playlists.map(q => (q.folder === g ? { ...q, folder: v } : q)) }) }) }, { title: 'Remove the folder, keep its services', danger: true, run: () => editShow({ serviceFolders: (lib.serviceFolders ?? []).filter(x => x !== g), playlists: lib.playlists.map(q => (q.folder === g ? { ...q, folder: undefined } : q)) }) }])}>{shut.includes('g:' + g) ? '▸' : '▾'} {g}</button>}
-        {!shut.includes('g:' + g) && lib.playlists.filter(q => (q.folder ?? '') === g).map(q => <button key={q.id} className={`${g ? 'in' : ''} ${pl?.id === q.id ? 'picked' : ''} ${live?.playlistID === q.id ? 'live' : ''}`} onClick={() => { setPlace({ service: q.id }); if (sel?.playlist !== q.id) setSel(undefined); }} onContextMenu={e => popup(e, serviceMenu(q))} onDragOver={over} onDrop={e => { const pid = e.dataTransfer.getData('text/pid'); if (pid) { e.preventDefault(); addTo(pid, undefined, q.id); } }}>{q.name}</button>)}</div>)}</section>
+        {!shut.includes('g:' + g) && lib.playlists.filter(q => (q.folder ?? '') === g).map(q => <button key={q.id} className={`${g ? 'in' : ''} ${pl?.id === q.id ? 'picked' : ''} ${live?.playlistID === q.id ? 'live' : ''}`} onClick={() => { setPlace({ service: q.id }); if (sel?.playlist !== q.id) setSel(undefined); }} onContextMenu={e => popup(e, serviceMenu(q))} onDragOver={over} onDrop={e => { const pid = e.dataTransfer.getData('text/pid'); const it = pl?.items.find(y => y.id === e.dataTransfer.getData('text/item')); if (pid) { e.preventDefault(); addTo(pid, undefined, q.id); } else if (it && q.id !== pl!.id) { e.preventDefault(); setPlaylists(lib.playlists.map(y => (y.id === q.id ? { ...y, items: [...y.items, again(it)] } : y.id === pl!.id && !e.ctrlKey ? { ...y, items: y.items.filter(z => z.id !== it.id) } : y))); } }}>{q.name}</button>)}</div>)}</section>
       <Divider of="tree" name="Library and services height" measure=".tree" set={sizes.set} />
       <section className="items"><input ref={findBox} type="search" placeholder="Find a song or its words (Ctrl+F)" aria-label="Find" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && shown[0]) { open({ pid: shown[0].id }); e.currentTarget.blur(); } if (e.key === 'Escape') { setFind(''); e.currentTarget.blur(); } }} />
         {find ? <div className="list" data-testid="library"><h3>{shown.length} found</h3>{shown.map(song)}</div>
@@ -248,11 +268,11 @@ function App() {
           : <><div className="row items-head"><Name className="plain grow" label="Service name" value={pl.name} set={name => onService(pl.id, { name })} /><button className="quiet" title="Add to this service" onClick={e => popup(e, [{ title: 'Heading', run: () => editItems(i => [...i, M.header('New heading')]) }, ...folders.map(f => ({ title: f, items: s.presentations.filter(x => M.folderOf(x) === f).map(x => ({ title: x.name, run: () => addTo(x.id) })) }))])}>+</button></div>
             <ol className="list" data-testid="service" onDragOver={over} onDrop={e => drop(e, pl.items.length)}>{pl.items.map((i, n) => {
               const pid = i.kind.presentation?._0, x = s.presentations.find(y => y.id === pid), title = i.kind.header?._0 ?? i.kind.placeholder?._0, on = (y: Partial<M.PlaylistItem>) => editItems(l => l.map(z => (z.id === i.id ? { ...z, ...y } : z)));
-              const onAir = (live?.playlistID === pl.id && live.itemIndex === n) || (ann?.playlistID === pl.id && ann.itemIndex === n), out: MenuItem = { title: 'Take out of the service', danger: true, run: () => editItems(l => l.filter(y => y.id !== i.id)) };
-              const drag = { draggable: true, onDragStart: (e: DragEvent) => e.dataTransfer.setData('text/item', i.id), onDragOver: over, onDrop: (e: DragEvent) => drop(e, n) }, color: MenuItem = { title: 'Color', items: colors(c => on({ color: c }), i.color) };
-              if (title !== undefined) return <li key={i.id} {...drag} className="heading" style={i.color && { background: M.css({ ...i.color, a: 0.42 }), borderLeftColor: M.css(i.color) }} onContextMenu={e => popup(e, [color, { title: 'Add a heading after', run: () => editItems(l => l.flatMap(y => (y.id === i.id ? [y, M.header('New heading')] : [y]))) }, out])}><Name className="plain" label="Heading" value={title} set={v => on({ kind: i.kind.header ? { header: { _0: v } } : { placeholder: { _0: v } } })} /></li>;
-              if (i.kind.media) return <li key={i.id} {...drag} onContextMenu={e => popup(e, [out])}><button onClick={() => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } })}>▶ {M.mediaName(i.kind.media._0)}</button></li>;
-              return <li key={i.id} {...drag} onContextMenu={e => popup(e, [...(x ? [{ title: 'Go live from the top', run: () => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } }) }, { title: 'This item is called…', run: () => setAsk({ title: 'Name in this service', start: i.label ?? x.name, ok: v => on({ label: v === x.name ? undefined : v }) }) }] : []), color, out])}><button style={i.color && { background: M.css({ ...i.color, a: 0.22 }) }} className={`${sel?.item === i.id ? 'picked' : ''} ${onAir ? 'live' : ''}`} disabled={!x} onClick={() => open({ pid: pid!, playlist: pl.id, item: i.id })}>{i.label ?? x?.name ?? 'Missing presentation'}</button></li>;
+              const onAir = (live?.playlistID === pl.id && live.itemIndex === n) || (ann?.playlistID === pl.id && ann.itemIndex === n), twice: MenuItem = { title: 'Duplicate', run: () => repeat(i) }, out: MenuItem = { title: 'Take out of the service', danger: true, run: () => editItems(l => l.filter(y => y.id !== i.id)) };
+              const drag = { draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData('text/item', i.id); e.dataTransfer.effectAllowed = 'copyMove'; }, onDragOver: over, onDrop: (e: DragEvent) => drop(e, n) }, color: MenuItem = { title: 'Color', items: colors(c => on({ color: c }), i.color) };
+              if (title !== undefined) return <li key={i.id} {...drag} className="heading" style={i.color && { background: M.css({ ...i.color, a: 0.42 }), borderLeftColor: M.css(i.color) }} onContextMenu={e => popup(e, [color, { title: 'Add a heading after', run: () => editItems(l => l.flatMap(y => (y.id === i.id ? [y, M.header('New heading')] : [y]))) }, twice, out])}><Name className="plain" label="Heading" value={title} set={v => on({ kind: i.kind.header ? { header: { _0: v } } : { placeholder: { _0: v } } })} /></li>;
+              if (i.kind.media) return <li key={i.id} {...drag} onContextMenu={e => popup(e, [twice, out])}><button onClick={() => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } })}>▶ {M.mediaName(i.kind.media._0)}</button></li>;
+              return <li key={i.id} {...drag} onContextMenu={e => popup(e, [...(x ? [{ title: 'Go live from the top', run: () => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } }) }, { title: 'This item is called…', run: () => setAsk({ title: 'Name in this service', start: i.label ?? x.name, ok: v => on({ label: v === x.name ? undefined : v }) }) }, twice, { title: 'Duplicate as a separate presentation', run: () => apart(i, x) }] : [twice]), color, out])}><button style={i.color && { background: M.css({ ...i.color, a: 0.22 }) }} className={`${sel?.item === i.id ? 'picked' : ''} ${onAir ? 'live' : ''}`} disabled={!x} onClick={() => open({ pid: pid!, playlist: pl.id, item: i.id })}>{i.label ?? x?.name ?? 'Missing presentation'}</button></li>;
             })}</ol></>}</section><Divider of="left" name="Library width" measure=".left" set={sizes.set} /></aside>
 
     <main>{view !== 'Slides' && p ? <><div className="row bar"><h1>{p.name}</h1><Tabs value={view} set={setView} options={VIEWS} /><span className="grow" /></div>{view === 'Words' ? <WordsTab key={p.id} p={p} show={lib} edit={slide => setModal({ slide })} /> : <ChordsTab key={p.id} p={p} />}</>
