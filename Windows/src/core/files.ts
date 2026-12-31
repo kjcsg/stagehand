@@ -11,6 +11,11 @@ export function mediaIn(data: unknown, out: MediaRef[] = []): MediaRef[] {
   }
   return out;
 }
+/** The pictures and videos among these files and uses that aren't listed yet, each once. */
+export function unlisted(listed: MediaRef[], files: string[], used: MediaRef[]): string[] {
+  const same = (p: string) => p.replace(/\\/g, '/').toLowerCase(), have = new Set(listed.map(m => same(m.path)));
+  return [...files, ...used.map(m => m.path)].filter(p => { const k = same(p); return !have.has(k) && have.add(k); });
+}
 const last = (p: string) => p.split(/[\\/]/).pop()!.toLowerCase();
 /** Files nothing mentions. Any text that ends in a file's name counts as a mention, so a doubtful file is kept. */
 export function unused(files: string[], data: unknown): string[] {

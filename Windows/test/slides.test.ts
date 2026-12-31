@@ -29,3 +29,7 @@ test('the live slide stays on when it, or those before it, move to another prese
   };
   assert.deepEqual(run('b'), { presentationID: 'B', index: 0, playlistID: 'P', itemIndex: 1 }); assert.deepEqual(run('a'), { presentationID: 'A', index: 0, playlistID: 'P', itemIndex: 0 });
 });
+test('media that is used but not listed is found once', async () => {
+  const { unlisted } = await import('../src/core/files.ts'), m = (path: string) => ({ id: path, kind: 'image', path }) as never;
+  assert.deepEqual(unlisted([m('C:/L/Media/41 1.png')], ['C:\\L\\Media\\41 1.png', 'C:\\L\\Media\\41 6.png'], [m('C:/L/Media/41 6.png'), m('D:/x/b.png'), m('D:/x/b.png')]), ['C:\\L\\Media\\41 6.png', 'D:/x/b.png']);
+});

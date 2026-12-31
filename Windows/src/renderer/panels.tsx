@@ -13,6 +13,7 @@ import { leave, route } from './mix.ts';
 import { bridge, call } from './bridge.ts';
 import { describe, MacroEditor } from './actions.tsx';
 import { MediaInspector } from './inspector.tsx';
+import { useOther } from './pickmedia.tsx';
 import { Media } from './slide.tsx';
 import { Designer } from './object.tsx';
 import { music, Playing } from './playing.tsx';
@@ -61,7 +62,7 @@ export function Clears({ s }: { s: AppState }) {
 }
 export function Looks({ s }: { s: AppState }) {
   const by = useSort('looks');
-  return <section><div className="row"><h3 className="grow">Look</h3>{by.button}</div><div className="chips">{by.sort(s.show.looks, l => l.name).map(l => <button key={l.id} aria-pressed={l.id === s.show.lookID} onClick={() => perform({ setLook: { _0: l.id } })}>{l.name}</button>)}</div></section>;
+  return <section className="looks"><div className="row side-head"><h3 className="grow">Look</h3>{by.button}</div><div className="chips">{by.sort(s.show.looks, l => l.name).map(l => <button key={l.id} aria-pressed={l.id === s.show.lookID} onClick={() => perform({ setLook: { _0: l.id } })}>{l.name}</button>)}</div></section>;
 }
 
 const TABS = ['Media', 'Music', 'Macros', 'Timers', 'Messages', 'Overlays'] as const;
@@ -77,6 +78,7 @@ function MediaBin({ s, menu, toast, inputs }: { s: AppState; menu: PopMenu; toas
   const by = useSort('media'), [folder, setFolder] = useState<string>(), [find, setFind] = useState(''), [ask, setAsk] = useState<{ title: string; start?: string; ok: (v: string) => void }>(), [open, setOpen] = useState<string>();
   const folders = [...new Set([...(s.show.mediaFolders ?? []), ...items.map(m => m.folder).filter((f): f is string => !!f)])].sort((a, b) => (by.order === 'za' ? byName(b, a) : byName(a, b))), here = folder !== undefined && folders.includes(folder) ? folder : undefined;
   const words = find.toLowerCase().split(/\s+/).filter(Boolean), shown = by.sort(items.filter(m => (words.length ? words.every(w => `${M.mediaName(m)} ${m.path.split(/[\\/]/).pop()} ${m.folder ?? ''}`.toLowerCase().includes(w)) : (m.folder ?? undefined) === here)), M.mediaName);
+  const others = useOther(s.show, words.length > 0), extra = words.length ? by.sort(others.filter(m => words.every(w => `${M.mediaName(m)} ${m.path.split('/').pop()}`.toLowerCase().includes(w))), M.mediaName) : [];
   const make = (then?: (f: string) => void) => setAsk({ title: 'New folder', ok: f => { editShow({ mediaFolders: [...new Set([...folders, f])] }); then?.(f); } });
   const rename = (f: string) => setAsk({ title: 'Rename folder', start: f, ok: v => { editShow({ mediaFolders: folders.map(x => (x === f ? v : x)), media: items.map(m => (m.folder === f ? { ...m, folder: v } : m)) }); if (here === f) setFolder(v); } });
   const dropOn = (f?: string) => (e: React.DragEvent) => { const id = e.dataTransfer.getData('text/media'), m = items.find(x => x.id === id); if (m) { e.preventDefault(); e.stopPropagation(); change(m, { folder: f }); } };
@@ -90,7 +92,8 @@ function MediaBin({ s, menu, toast, inputs }: { s: AppState; menu: PopMenu; toas
         { title: 'Move to', items: [{ title: 'No folder', on: !m.folder, run: () => change(m, { folder: undefined }) }, ...az(folders).map(f => ({ title: f, on: m.folder === f, run: () => change(m, { folder: f }) })), { title: 'New folder…', run: () => setAsk({ title: 'New folder', ok: f => editShow({ mediaFolders: [...new Set([...folders, f])], media: items.map(y => (y.id === m.id ? { ...y, folder: f } : y)) }) }) }] },
         ...(m.kind === 'image' ? [{ title: 'Use as the logo', run: () => editShow({ logo: m }) }] : []), { title: 'Take out of the list', danger: true, run: () => set(items.filter(x => x.id !== m.id)) }])}>
         <span className="media-thumb">{m.kind === 'audio' ? <span className="note">♪</span> : <Media m={m} live={false} />}<PlayMark l={[m]} /></span><span className="media-name">{M.mediaName(m)}</span></button>; })}</div>
-    {words.length > 0 && !shown.length && <p className="muted">Nothing found.</p>}
+    {extra.length > 0 && <><h3>In the library, not in this list</h3><div className="media-grid">{extra.slice(0, 60).map(m => <button key={m.path} className={`media-item ${M.showsSame(m, s.live.media) ? 'live' : ''}`} title={m.path} onClick={() => perform({ playMedia: { _0: m } })} onContextMenu={e => menu(e, [{ title: 'Add to this list', run: () => set([...items, m]) }])}><span className="media-thumb"><Media m={m} live={false} /></span><span className="media-name">{M.mediaName(m)}</span></button>)}</div></>}
+    {words.length > 0 && !shown.length && !extra.length && <p className="muted">Nothing found.</p>}
     {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}{inspected && <MediaInspector m={inspected} show={s.show} where="Everywhere it's played from the media list" set={m => set(items.map(y => (y.id === m.id ? m : y)))} onClose={() => setOpen(undefined)} />}</>;
 }
 

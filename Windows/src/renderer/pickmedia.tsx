@@ -12,7 +12,7 @@ import { useSort } from './sort.tsx';
 
 type Kinds = readonly M.MediaKind[];
 const ALL: Kinds = ['image', 'video', 'camera', 'ndi'], TABS = ['All', 'Pictures', 'Videos', 'Cameras'] as const, IN: Record<string, Kinds> = { All: ALL, Pictures: ['image', 'color'], Videos: ['video'], Cameras: ['camera', 'ndi'] };
-const own = (m: M.MediaRef): M.MediaRef => ({ ...m, id: M.uuid() });
+const own = ({ folder, ...m }: M.MediaRef): M.MediaRef => ({ ...m, ...(folder && folder !== OTHER ? { folder } : {}), id: M.uuid() });
 const files = (e: DragEvent) => e.dataTransfer.types.includes('Files');
 /** Brings dropped files into the library and gives back those that can be used here. Songs and other files are left alone. */
 async function bringIn(e: DragEvent, kinds: Kinds): Promise<M.MediaRef[]> {
@@ -30,12 +30,19 @@ function Tile({ m, picked, choose }: { m: M.MediaRef; picked: boolean; choose: (
     <span className="media-thumb">{near && <Media m={m} live={false} />}{near && over && m.kind === 'video' && <video className="fill" src={mediaURL(m.path)} muted autoPlay loop playsInline />}<PlayMark l={[m]} /></span><span className="media-name">{M.mediaName(m)}</span></button>;
 }
 
+/** Pictures and videos the library has that aren't in the media list, looked for once wanted. */
+export function useOther(show: M.ShowConfig, wanted = true): M.MediaRef[] {
+  const [l, set] = useState<M.MediaRef[]>([]), n = show.media.length;
+  useEffect(() => { if (!wanted) return; let live = true; void call('otherMedia').then(x => { if (live) set(x); }, () => {}); return () => { live = false; }; }, [wanted, n]);
+  return l;
+}
+const OTHER = 'Not in the media list';
 /** The folder that was open last, for the next time. */
 let last: string | undefined;
 function Browser({ show, value, kinds, none, title, set, onClose }: { show: M.ShowConfig; value?: M.MediaRef; kinds: Kinds; none: string; title: string; set: (m: M.MediaRef | undefined) => void; onClose: () => void }) {
-  const all = show.media.filter(m => kinds.includes(m.kind)), now = all.find(m => M.showsSame(m, value)) ?? all.find(m => m.path === value?.path);
-  const by = useSort('media browser', { usual: 'az' }), folders = [...new Set(all.map(m => m.folder ?? ''))].sort((a, b) => Number(!a) - Number(!b) || byName(a, b));
-  const [folder, setFolder] = useState<string | undefined>(now ? now.folder ?? '' : last !== undefined && folders.includes(last) ? last : undefined), [find, setFind] = useState(''), [tab, setTab] = useState<(typeof TABS)[number]>('All'), [error, setError] = useState(''), [over, setOver] = useState(false);
+  const other = useOther(show), all = [...show.media, ...other.map(m => ({ ...m, folder: OTHER }))].filter(m => kinds.includes(m.kind)), now = all.find(m => M.showsSame(m, value)) ?? all.find(m => m.path === value?.path);
+  const by = useSort('media browser', { usual: 'az' }), folders = [...new Set(all.map(m => m.folder ?? ''))].sort((a, b) => Number(a === OTHER) - Number(b === OTHER) || Number(!a) - Number(!b) || byName(a, b));
+  const [folder, setFolder] = useState<string | undefined>(now ? now.folder ?? '' : value?.path ? undefined : last !== undefined && folders.includes(last) ? last : undefined), [find, setFind] = useState(''), [tab, setTab] = useState<(typeof TABS)[number]>('All'), [error, setError] = useState(''), [over, setOver] = useState(false);
   const words = find.toLowerCase().split(/\s+/).filter(Boolean), open = (f?: string) => { last = f; setFolder(f); setFind(''); };
   const shown = by.sort(all.filter(m => IN[tab].includes(m.kind) && (words.length ? words.every(w => `${M.mediaName(m)} ${m.path.split(/[\\/]/).pop()} ${m.folder ?? ''}`.toLowerCase().includes(w)) : folder === undefined || (m.folder ?? '') === folder)), M.mediaName);
   const take = (m?: M.MediaRef) => { set(m && own(m)); onClose(); };
@@ -44,7 +51,7 @@ function Browser({ show, value, kinds, none, title, set, onClose }: { show: M.Sh
   return createPortal(<div onKeyDown={e => e.stopPropagation()} onDragOver={e => { if (files(e)) { e.preventDefault(); e.stopPropagation(); setOver(true); } }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }} onDrop={e => { e.preventDefault(); e.stopPropagation(); setOver(false); setError(''); void bringIn(e, kinds).then(came, x => setError(message(x))); }}>
     <Dialog title={title} size="wide" onClose={onClose} footer={<><button onClick={() => void call('addMedia').then(came, x => setError(message(x)))}>Add from this computer…</button><span className="grow muted">{error ? <span className="error">{error}</span> : 'Click one to use it, or drop files here.'}</span><button onClick={() => take()}>{none}</button><button onClick={onClose}>Cancel</button></>}>
       <div className={`browse ${over ? 'takes' : ''}`}>
-        <div className="browse-folders list"><button className={folder === undefined && !words.length ? 'picked' : ''} onClick={() => open(undefined)}>Everything<small>{all.length}</small></button>{folders.map(f => <button key={f} className={folder === f && !words.length ? 'picked' : ''} onClick={() => open(f)}>{f || 'No folder'}<small>{all.filter(m => (m.folder ?? '') === f).length}</small></button>)}</div>
+        <div className="browse-folders list"><button className={folder === undefined && !words.length ? 'picked' : ''} onClick={() => open(undefined)}>Everything<small>{all.length}</small></button>{folders.map(f => <button key={f} className={folder === f && !words.length ? 'picked' : ''} onClick={() => open(f)}><span className="name" title={f}>{f || 'No folder'}</span><small>{all.filter(m => (m.folder ?? '') === f).length}</small></button>)}</div>
         <div className="browse-main"><div className="row"><input autoFocus type="search" className="grow" placeholder="Find in every folder" aria-label="Find media" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && words.length && shown[0]) { e.preventDefault(); take(shown[0]); } }} />{tabs.length > 2 && <Tabs value={tab} set={setTab} options={tabs} />}{by.button}</div>
           <div className="browse-grid">{shown.map(m => <Tile key={m.id} m={m} picked={m === now} choose={() => take(m)} />)}{!shown.length && <p className="muted">{words.length ? 'Nothing found.' : 'Nothing here yet. Add files, or drop them here.'}</p>}</div></div>
       </div></Dialog></div>, document.body);

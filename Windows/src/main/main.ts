@@ -13,7 +13,7 @@ import { Outputs } from './outputs.ts';
 import { TEST_PICTURE, type TestPicture } from '../core/api.ts';
 import { frameRate } from '../core/framerate.ts';
 import { mixOf } from '../core/mix.ts';
-import { mediaIn, unused } from '../core/files.ts';
+import { mediaIn, unlisted, unused } from '../core/files.ts';
 import { copyLibrary, copyTarget } from './copy.ts';
 import { checkUpdates, releasePage } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
@@ -449,6 +449,10 @@ function handleCommands() {
       try { return await bring(pro, parts, copy, store, importing => push({ importing }), sizing); } finally { push({ importing: '' }); }
     },
     addFiles: paths => addPaths(paths),
+    otherMedia: async () => {
+      const files = await fs.promises.readdir(store.mediaDir, { recursive: true }).catch(() => [] as string[]);
+      return unlisted(store.show.media, files.map(f => path.join(store.mediaDir, f)), mediaIn(everything())).filter(f => ['image', 'video'].includes(M.kindOfFile(f) ?? '')).map(f => started(M.mediaFromFile(f.replace(/\\/g, '/'))!));
+    },
     chooseLogo: async () => {
       const r = await dialog.showOpenDialog(win!, { title: 'Choose a logo', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: M.MEDIA_EXTENSIONS.filter(x => M.kindOfFile(`a.${x}`) === 'image') }] });
       if (r.canceled) return;

@@ -151,6 +151,8 @@ export interface Commands {
   /** Brings over the chosen parts of what was opened. */
   proImport(parts: ProPart[], copy: boolean, sizing: boolean): ProResult;
   addMedia(): M.MediaRef[];
+  /** Pictures and videos the library holds or uses that aren't in the media list: an import brings those of overlays, themes and slides without listing them. */
+  otherMedia(): M.MediaRef[];
   /** Files dropped on the window. */
   addFiles(paths: string[]): { added: string[]; failed: string[]; media: M.MediaRef[] };
   scripture(bible: string, reference: string, numbers: boolean): M.Presentation;
