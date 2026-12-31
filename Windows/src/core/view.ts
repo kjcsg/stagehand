@@ -148,14 +148,22 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
   return { ...base, layers };
 }
 
+/** The video a countdown counts: the main one, or else the top one on another layer. */
+export function countedVideo(show: M.ShowConfig, live: LiveState): ViewMedia | undefined {
+  const known = (ref: M.MediaRef) => { const duration = live.lengths?.[ref.path] ?? ref.duration; return duration === ref.duration ? ref : { ...ref, duration }; };
+  if (live.media?.kind === 'video') return { ref: known(live.media), startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: String(live.mediaPlay), clock: `main ${live.mediaPlay}` };
+  for (const { id } of [...M.layersOf(show)].reverse()) { const l = live.layers[id], clock = `${id} ${l?.mediaAt}`; if (l?.media?.kind === 'video') return { ref: known(l.media), startedAt: l.mediaAt + (live.late?.[clock] ?? 0), play: String(l.mediaAt), clock }; }
+  return undefined;
+}
+
 /** What a stage layout shows now. */
 export function stageView(lib: Lib, live: LiveState, layout: M.StageLayout, inside = false): StageView {
   const { show } = lib, p = find(lib.presentations, live.slide?.presentationID), ps = playSlide(lib, live.slide), nextCue = step(lib, live.slide, 1, true), next = playSlide(lib, nextCue), np = find(lib.presentations, nextCue?.presentationID);
-  const shown = inside ? [] : [...new Set(layout.items.filter(i => i.kind === 'screen' && i.screenID).map(i => i.screenID!))];
+  const media = countedVideo(show, live), shown = inside ? [] : [...new Set(layout.items.filter(i => i.kind === 'screen' && i.screenID).map(i => i.screenID!))];
   return {
     layout, current: ps, next, currentTheme: p && themeFor(show, p, ps?.slide), nextTheme: np && themeFor(show, np, next?.slide),
     itemName: p?.name ?? '', key: p && (p.playKey ?? chartKey(p)), chartKey: p && chartKey(p), message: live.stageMessage,
-    ...(live.media?.kind === 'video' ? { media: { ref: live.media, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: String(live.mediaPlay), clock: `main ${live.mediaPlay}` } } : {}),
+    ...(media ? { media } : {}),
     ...(live.audio && live.musicClock ? { music: live.musicClock } : {}),
     ...(shown.length ? { screens: Object.fromEntries(shown.flatMap(id => { const v = screenView(lib, live, id, false, true); return v ? [[id, v]] : []; })) } : {}),
   };

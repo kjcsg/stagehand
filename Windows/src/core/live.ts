@@ -26,6 +26,8 @@ export interface LiveState {
   focus?: Cue; activity: string[];
   /** What a slide has put on layers other than the main ones. */
   layers: Record<string, LayerLive>;
+  /** How long the videos that have played are, in seconds, by path: the library often doesn't say. */
+  lengths?: Record<string, number>;
 }
 export interface Turn { from: number; seconds: number }
 export interface LayerLive { cue?: Cue; at: number; media?: M.MediaRef; mediaAt: number }
@@ -348,7 +350,7 @@ export class Live {
 
   private lengths = new Map<string, number>();
   /** A window found out how long a video is. */
-  mediaLength(path: string, seconds: number) { if (seconds > 0 && Number.isFinite(seconds) && this.lengths.get(path) !== seconds) { this.lengths.set(path, seconds); this.awaitMedia(); this.onChange(); } }
+  mediaLength(path: string, seconds: number) { if (seconds > 0 && Number.isFinite(seconds) && this.lengths.get(path) !== seconds) { this.lengths.set(path, seconds); this.state = { ...this.state, lengths: { ...this.state.lengths, [path]: seconds } }; this.awaitMedia(); this.onChange(); } }
 
   /** The slides up now that go on after their media: which side of the show each is on, and what it waits for. */
   private waiting() {

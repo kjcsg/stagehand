@@ -3,7 +3,7 @@ import type { Sound } from './mix.ts';
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { formatTime, seconds, timerColor, timerValue } from '../core/live.ts';
-import { courseOf, where } from '../core/playing.ts';
+import { leftOf } from '../core/playing.ts';
 import { stageChords } from '../core/chords.ts';
 import type { ScreenView, ShownSlide, StageView, ViewLayer, ViewMedia } from '../core/view.ts';
 import { Canvas, Element, Media, mediaURL, SharedVideo, Slide } from './slide.tsx';
@@ -146,12 +146,14 @@ const MID = new Set(['clock', 'timer', 'stageMessage', 'videoCountdown']);
 export const PLAIN: M.Theme = { id: 'plain', name: '', text: M.textStyle({ shadow: false }), textBox: M.SAFE, background: M.CLEAR };
 const digits = (t: string) => t.replace(/\d/g, '0');
 
-export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: StageView; clock: Clock; now: number; sound?: Sound }) {
+/** `sample` stands in for a countdown with nothing to count, in the editor. */
+export function StageItem({ i, s, clock, now, sound, sample }: { sample?: string; i: M.StageItem; s: StageView; clock: Clock; now: number; sound?: Sound }) {
   const of = i.kind === 'groupName' ? s.current?.group : i.kind === 'nextGroup' && s.next?.group.id !== s.current?.group.id ? s.next?.group : undefined, tied = (i.kind === 'groupName' || i.kind === 'nextGroup') && (i.groupColor ?? !!i.fill), tint = tied ? of?.color : undefined;
   const mid = MID.has(i.kind), plain = M.stageStyle(i), st = tint && dark(tint) === dark(plain.color) ? { ...plain, color: dark(tint) ? M.BLACK : M.WHITE } : plain, cased = (t: string) => M.cased(st, t);
   const box: CSSProperties = { position: 'absolute', inset: 0, background: tint ? M.css({ ...tint, a: i.fill?.a ?? 1 }) : i.fill && M.css(i.fill), borderRadius: i.cornerRadius ?? 0, padding: i.padding ?? 8, ...(i.borderColor ? { border: `${i.borderWidth ?? 2}px solid ${M.css(i.borderColor)}` } : {}) };
   const font: CSSProperties = { ...textCSS(st), ...(mid ? { fontVariantNumeric: 'tabular-nums' } : {}) };
   const fit = (body: ReactNode, deps: unknown[], extra?: CSSProperties) => <div style={{ ...box, ...extra }}><Fit fit={M.fitOf(st)} id={i.id} min={0.3} align={V[st.vAlign]} deps={[...deps, i, tint]}><div style={font}>{body}</div></Fit></div>;
+  const around = (t: string) => M.wordsOf(i).split(M.VALUE).join(t);
   const words = (t: string) => fit(cased(t), [mid ? digits(t) : t]);
   const lyrics = (ps?: M.PlaySlide) => {
     const c = i.showChords ? ps?.slide.chords : undefined;
@@ -171,7 +173,7 @@ export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: Stag
     case 'currentText': return lyrics(s.current);
     case 'nextText': return lyrics(s.next);
     case 'notes': return words(s.current?.slide.notes ?? '');
-    case 'clock': return words(clockText(i.clockFormat ?? 'h:mm:ss', now));
+    case 'clock': return words(around(clockText(i.clockFormat ?? 'h:mm:ss', now)));
     case 'timer': {
       const t = clock.timers.find(x => x.def.id === i.timerID);
       if (!t) return null;
@@ -184,24 +186,22 @@ export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: Stag
     case 'videoCountdown': {
       if (i.of === 'music') {
         const a = s.music;
-        if (!a?.long) return null;
-        const text = formatTime(Math.ceil(Math.max(0, a.long - a.at - (a.since ? (now - a.since) / 1000 : 0))));
-        return fit((i.prefix ?? '') + text, [digits(text)]);
+        if (!a?.long && !sample) return null;
+        const text = !a?.long ? sample! : formatTime(Math.ceil(Math.max(0, a.long - a.at - (a.since ? (now - a.since) / 1000 : 0))));
+        return fit(cased(around(text)), [digits(text)]);
       }
-      const m = s.media, c = m && courseOf(m.ref, m.ref.duration ?? 0);
-      if (!m || !c || !Number.isFinite(c.long)) return null;
-      const w = where(m.ref, ((m.pausedAt ?? now) - m.startedAt) / 1000, m.ref.duration!), left = w.done ? 0 : (c.to - w.at) / c.speed, text = formatTime(Math.ceil(left));
-      return fit((i.prefix ?? '') + text, [digits(text)]);
+      const m = s.media, left = m && leftOf(m.ref, ((m.pausedAt ?? now) - m.startedAt) / 1000, m.ref.duration ?? 0), text = left === undefined ? sample : formatTime(Math.ceil(left));
+      return text === undefined ? null : fit(cased(around(text)), [digits(text)]);
     }
     case 'screen': {
       const v = i.screenID ? s.screens?.[i.screenID] : undefined, k = v ? v.width / v.height / (i.box.w / i.box.h) : 1;
       return <div style={{ ...box, padding: 0, background: i.fill ? M.css(i.fill) : '#000', overflow: 'hidden' }}>{v && <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: k >= 1 ? '100%' : `${k * 100}%`, height: k >= 1 ? `${100 / k}%` : '100%', overflow: 'hidden' }}><Screen v={v} sound={sound} /></div>}</div>;
     }
     case 'stageMessage': return s.message ? fit(cased(s.message), [s.message], i.borderColor || i.fill ? undefined : { border: `${i.borderWidth ?? 4}px solid ${M.css(i.color)}`, borderRadius: i.cornerRadius ?? 16 }) : null;
-    case 'groupName': return words((i.prefix ?? '') + (s.current?.group.name ?? '') + ((i.showKey ?? true) && s.current?.slide.chords && s.key ? `  ·  Key ${s.key}` : ''));
+    case 'groupName': return words(around((s.current?.group.name ?? '') + ((i.showKey ?? true) && s.current?.slide.chords && s.key ? `  ·  Key ${s.key}` : '')));
     // With nothing next there is no color to take, and no box.
-    case 'nextGroup': return tied && !of ? null : words(of ? (i.prefix ?? 'Next: ') + of.name : '');
-    case 'playlistItem': return words((i.prefix ?? '') + s.itemName);
+    case 'nextGroup': return tied && !of ? null : words(of ? around(of.name) : '');
+    case 'playlistItem': return words(around(s.itemName));
     default: return null;
   }
 }

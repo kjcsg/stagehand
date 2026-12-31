@@ -1,6 +1,7 @@
 // What is playing, under the preview: a bar for the video, one for the music, and how long until the next slide.
 import { useEffect, useRef, useState } from 'react';
 import * as M from '../core/model.ts';
+import { countedVideo } from '../core/view.ts';
 import type { AppState } from '../core/api.ts';
 import { courseOf, where } from '../core/playing.ts';
 import { frameAt, timecode } from '../core/timecode.ts';
@@ -48,6 +49,8 @@ export function TurnBar({ t, label }: { t: Turn; label?: string }) {
 export function Playing({ s }: { s: AppState }) {
   const l = s.live, video = l.media?.kind === 'video' ? l.media : undefined, now = useNow(!!video || !!l.audio, 80), { fps, long } = useFacts(video), a = music.el;
   const c = video && long ? courseOf(video, long) : undefined, w = video && long ? where(video, ((l.mediaPausedAt ?? now) - l.mediaStartedAt) / 1000, long) : undefined;
+  // A video on another layer has no bar here, but a stage countdown still needs its length.
+  useFacts(video ? undefined : countedVideo(s.show, l)?.ref);
   return <>{l.slideTurn && <TurnBar t={l.slideTurn} label="Next slide in " />}{l.announceTurn && <TurnBar t={l.announceTurn} label="Next announcement in " />}
     {video && <Bar kind="Video" name={M.mediaName(video)} fps={fps} from={c?.from} to={c?.to ?? 0} at={w ? (w.done ? c!.to : frameAt(w.at, fps) / fps) : 0} paused={!!l.mediaPausedAt} seek={seek => void call('playback', { seek })} pause={() => void call('playback', { paused: !l.mediaPausedAt })} stop={() => perform({ clear: { _0: M.mainMediaLayer(s.show) } })} />}
     {l.audio && a && <Bar kind="Music" name={M.mediaName(l.audio)} fps={30} to={Number.isFinite(a.duration) ? a.duration : 0} at={a.currentTime} paused={l.audioPaused} seek={t => { a.currentTime = t; }} pause={() => void call('pauseAudio', !l.audioPaused)} stop={() => perform({ stopAudio: {} })} />}</>;

@@ -46,7 +46,7 @@ export function ObjectLook({ el, set, show, theme, inspect, plain, drawn }: { el
 export function useNudge(b: M.Box | undefined, move: (b: M.Box) => void, remove?: () => void) {
   const f = useRef<(e: KeyboardEvent) => void>(() => {});
   f.current = e => {
-    if (!b || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName)) return;
+    if (!b || (e.target as HTMLElement).isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName)) return;
     const by = e.shiftKey ? 20 : 2, to = ({ ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] } as Record<string, number[]>)[e.key];
     if (to) { e.preventDefault(); move({ ...b, x: b.x + to[0], y: b.y + to[1] }); }
     if (e.key === 'Delete' && remove) { e.preventDefault(); remove(); }

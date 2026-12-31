@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as M from '../core/model.ts';
 import { byName, ordered } from '../core/sort.ts';
+import { PlayMark } from './plays.tsx';
 import { useSort } from './sort.tsx';
 import { formatTime, messageFields, renderMessage, timerColor, timerValue } from '../core/live.ts';
 import { layoutView, screenView } from '../core/view.ts';
@@ -88,7 +89,7 @@ function MediaBin({ s, menu, toast, inputs }: { s: AppState; menu: PopMenu; toas
         { title: 'Media settings…', run: () => setOpen(m.id) }, { title: 'Rename…', run: () => setAsk({ title: 'Rename', start: M.mediaName(m), ok: name => change(m, { name }) }) },
         { title: 'Move to', items: [{ title: 'No folder', on: !m.folder, run: () => change(m, { folder: undefined }) }, ...folders.map(f => ({ title: f, on: m.folder === f, run: () => change(m, { folder: f }) })), { title: 'New folder…', run: () => setAsk({ title: 'New folder', ok: f => editShow({ mediaFolders: [...new Set([...folders, f])], media: items.map(y => (y.id === m.id ? { ...y, folder: f } : y)) }) }) }] },
         ...(m.kind === 'image' ? [{ title: 'Use as the logo', run: () => editShow({ logo: m }) }] : []), { title: 'Take out of the list', danger: true, run: () => set(items.filter(x => x.id !== m.id)) }])}>
-        <span className="media-thumb">{m.kind === 'audio' ? <span className="note">♪</span> : <Media m={m} live={false} />}</span><span className="media-name">{M.mediaName(m)}</span></button>; })}</div>
+        <span className="media-thumb">{m.kind === 'audio' ? <span className="note">♪</span> : <Media m={m} live={false} />}<PlayMark l={[m]} /></span><span className="media-name">{M.mediaName(m)}</span></button>; })}</div>
     {words.length > 0 && !shown.length && <p className="muted">Nothing found.</p>}
     {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}{inspected && <MediaInspector m={inspected} show={s.show} where="Everywhere it's played from the media list" set={m => set(items.map(y => (y.id === m.id ? m : y)))} onClose={() => setOpen(undefined)} />}</>;
 }

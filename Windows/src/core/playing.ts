@@ -15,6 +15,22 @@ export function courseOf(m: M.MediaRef, duration: number): Course {
   return { from, to, long, speed: Math.min(8, Math.max(0.1, a.speed ?? 1)), loops, rounds: kind === 'count' ? Math.max(1, a.playCount ?? 2) : loops ? Infinity : 1, time: kind === 'time' ? Math.max(0.1, a.playTime ?? 60) : Infinity, soft: loops && Number.isFinite(long) ? Math.min(a.softLoop ?? 0, long / 2) : 0 };
 }
 
+/** Seconds until the end, for a countdown. One that loops counts to the end of this time round, and starts again with the next. */
+export function leftOf(m: M.MediaRef, gone: number, duration: number): number | undefined {
+  const c = courseOf(m, duration); if (!Number.isFinite(c.long) || c.long <= 0) return undefined;
+  const w = where(m, gone, duration); if (w.done) return 0;
+  return Math.max(0, Math.min((c.to - (w.round < c.rounds - 1 ? c.soft : 0) - w.at) / c.speed, c.time - Math.max(0, gone)));
+}
+/** How a video or sound plays, in a few words, and in a mark small enough for a slide. */
+export function playsAs(m: M.MediaRef): { kind: Playback; mark: string; text: string } | undefined {
+  if (m.kind !== 'video' && m.kind !== 'audio') return undefined;
+  const kind = playbackOf(m), a = m.adjust ?? {}, then = { hold: 'holds the last frame', black: 'cuts to black', clear: 'clears', fadeBlack: 'fades to black', fadeClear: 'fades out' }[afterOf(m)], end = m.kind === 'video' ? `, then ${then}` : '';
+  if (kind === 'loop') return { kind, mark: '', text: 'loops' };
+  if (kind === 'count') return { kind, mark: `×${Math.max(1, a.playCount ?? 2)}`, text: `plays ${Math.max(1, a.playCount ?? 2)} times${end}` };
+  if (kind === 'time') return { kind, mark: `${Math.round(a.playTime ?? 60)}s`, text: `loops for ${Math.round(a.playTime ?? 60)} seconds${end}` };
+  return { kind, mark: '', text: `plays once${end}` };
+}
+
 /** Where a video is some seconds after it started. In a soft loop each time round starts while the last one is still fading. */
 export function where(m: M.MediaRef, gone: number, duration: number): { at: number; round: number; done: boolean } {
   const c = courseOf(m, duration), over = gone >= c.time, g = Math.max(0, Math.min(gone, c.time)) * c.speed;

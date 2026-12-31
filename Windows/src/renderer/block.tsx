@@ -7,6 +7,7 @@ import type { Turn } from '../core/live.ts';
 import { ArrangeButton, SlideshowButton } from './arrange.tsx';
 import { describe } from './actions.tsx';
 import { CHECKER } from './kit.tsx';
+import { Plays } from './plays.tsx';
 import { TurnBar } from './playing.tsx';
 import { Canvas, Slide } from './slide.tsx';
 import { OwnTransition } from './transitions.tsx';
@@ -20,7 +21,7 @@ const Thumb = memo(function Thumb({ x, tag, theme, live, turn, fire, edit, menu,
   const ref = useRef<HTMLButtonElement>(null), s = x.slide;
   useEffect(() => { if (live) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [live]);
   return <button ref={ref} draggable onDragStart={e => e.dataTransfer.setData('text/slide', s.id)} onDragOver={e => { if (['text/slide', 'text/media', 'text/macro', 'text/overlay'].some(t => e.dataTransfer.types.includes(t))) { e.preventDefault(); e.currentTarget.classList.add('takes'); } }} onDragLeave={e => e.currentTarget.classList.remove('takes')} onDrop={e => { e.currentTarget.classList.remove('takes'); drop(e); }} className={`slide ${live ? 'live' : ''}`} aria-label={`${x.group.name}, slide ${x.index + 1}`} onClick={e => { if (e.ctrlKey) edit(); else fire(x.index); }} onContextMenu={menu}>
-    <span className="thumb"><Canvas background={CHECKER}><Slide slide={s} theme={theme} slideMedia /></Canvas>{!s.enabled && <span className="skip">Skipped</span>}{actions.length > 0 && <span className="acts" title={actions.map(a => a.text).join('\n')}>{actions.filter(a => a.color).slice(0, 3).map((a, i) => <span key={i} style={{ background: M.css(a.color!), color: dark(a.color!) ? '#14171a' : '#fff' }}>{a.text}</span>)}{rest.length > 0 && <span>{rest.length === 1 ? rest[0].text : rest.length === actions.length ? `${rest.length} actions` : `+${rest.length}`}</span>}</span>}{live && turn && <TurnBar t={turn} />}</span>
+    <span className="thumb"><Canvas background={CHECKER}><Slide slide={s} theme={theme} slideMedia /></Canvas>{!s.enabled && <span className="skip">Skipped</span>}{actions.length > 0 && <span className="acts" title={actions.map(a => a.text).join('\n')}>{actions.filter(a => a.color).slice(0, 3).map((a, i) => <span key={i} style={{ background: M.css(a.color!), color: dark(a.color!) ? '#14171a' : '#fff' }}>{a.text}</span>)}{rest.length > 0 && <span>{rest.length === 1 ? rest[0].text : rest.length === actions.length ? `${rest.length} actions` : `+${rest.length}`}</span>}</span>}<Plays s={s} />{live && turn && <TurnBar t={turn} />}</span>
     <span className="slide-foot" style={{ background: M.css(x.group.color), color: dark(x.group.color) ? '#14171a' : '#fff' }}><b>{x.index + 1}</b>{x.slideIndex === 0 && <span>{x.group.name}</span>}<span className="grow" /><span className="slide-label" style={tag && { background: M.css(tag), color: dark(tag) ? '#14171a' : '#fff', padding: '0 6px', borderRadius: 3 }}>{s.label}</span>{s.chords ? <span title="Has chords">♯</span> : null}{M.waitsFor(s) ? <span title={`Goes to the next slide when its ${M.waitsFor(s)} ends`}>after {M.waitsFor(s)}</span> : s.autoAdvance !== undefined && <span title="Goes to the next slide by itself">{s.autoAdvance}s</span>}</span></button>;
 });
 

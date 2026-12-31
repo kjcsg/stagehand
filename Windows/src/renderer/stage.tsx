@@ -13,18 +13,19 @@ import { Ask, Check, ColorBox, Dialog, Field, Menu, MenuButton, Num, Pick, Slide
 import { drawnBox, heldBy, nameOf, newObjects, ObjectLook, useNudge } from './object.tsx';
 import { PLAIN, StageItem } from './screen.tsx';
 import { Element, SharedVideo } from './slide.tsx';
+import { TokenBox } from './token.tsx';
 import { TextStyleBox } from './style.tsx';
 import { Measure, useMeasured, useNow } from './words.tsx';
 
 export const KINDS: Record<string, string> = { currentText: 'Current words', nextText: 'Next words', currentSlide: 'Current slide, as a picture', nextSlide: 'Next slide, as a picture', notes: 'Slide notes', groupName: 'Group now', nextGroup: 'Group next', playlistItem: 'Presentation name', clock: 'Clock', timer: 'Timer', videoCountdown: 'Video time left', stageMessage: 'Message to the stage', screen: 'Another output' };
-const PICTURES = new Set(['currentSlide', 'nextSlide', 'screen']), WORDS = new Set(['currentText', 'nextText']), PREFIX = new Set(['groupName', 'nextGroup', 'playlistItem', 'videoCountdown']);
+const PICTURES = new Set(['currentSlide', 'nextSlide', 'screen']), WORDS = new Set(['currentText', 'nextText']), TOKENS: Record<string, string> = { groupName: 'Group now', nextGroup: 'Group next', playlistItem: 'Presentation name', videoCountdown: 'Video countdown', clock: 'Clock' }, SAMPLE = '2:30';
 export const isMultiview = (l: M.StageLayout) => l.items.some(i => i.kind === 'screen');
 const titleOf = (i: M.StageItem, s: M.ShowConfig) => (i.kind === 'timer' ? `Timer: ${s.timers.find(t => t.id === i.timerID)?.name ?? 'none chosen'}` : i.of === 'music' ? 'Music time left' : i.kind === 'screen' ? `Output: ${s.screens.find(c => c.id === i.screenID)?.name ?? i.screenName ?? 'none chosen'}` : KINDS[i.kind] ?? i.kind);
 
 function Drawing({ s, v }: { s: AppState; v: StageView }) {
   const now = useNow(true, 500), clock = useMemo(() => ({ timers: s.show.timers.map(def => ({ def, run: s.live.timers[def.id] })), serviceTimes: s.show.serviceTimes }), [s.show, s.live]);
   return <SharedVideo value={true}>{v.layout.extras?.map(e => <Element key={e.id} e={e} theme={PLAIN} themeBox={false} live={false} clock={clock} />)}
-    {v.layout.items.map(i => <div key={i.id} style={{ position: 'absolute', left: i.box.x, top: i.box.y, width: i.box.w, height: i.box.h, transform: i.rotation ? `rotate(${i.rotation}deg)` : undefined }}><StageItem i={i} s={v} clock={clock} now={now} /></div>)}</SharedVideo>;
+    {v.layout.items.map(i => <div key={i.id} style={{ position: 'absolute', left: i.box.x, top: i.box.y, width: i.box.w, height: i.box.h, transform: i.rotation ? `rotate(${i.rotation}deg)` : undefined }}><StageItem i={i} s={v} clock={clock} now={now} sample={SAMPLE} /></div>)}</SharedVideo>;
 }
 
 export function StageEditor({ s, start, onClose }: { s: AppState; start?: string; onClose: () => void }) {
@@ -51,7 +52,7 @@ export function StageEditor({ s, start, onClose }: { s: AppState; start?: string
   const v = stageView(s, sample, l);
   // A layout made for another shape is first brought back to the canvas from the whole of its own screen.
   const refit = (b: M.Box) => { const r = reach(made.w / made.h); return spread({ x: ((b.x + r.x) * 1920) / r.w, y: ((b.y + r.y) * 1080) / r.h, w: (b.w * 1920) / r.w, h: (b.h * 1080) / r.h }, size.aspect); };
-  const empty = (i: M.StageItem) => (i.kind === 'videoCountdown' ? (i.of ? !v.music : !v.media) : i.kind === 'notes' ? !v.current?.slide.notes : i.kind === 'nextGroup' ? !v.next || v.next.group.id === v.current?.group.id : i.kind === 'timer' ? !show.timers.some(t => t.id === i.timerID) : i.kind === 'screen' ? !v.screens?.[i.screenID ?? ''] : !(i.kind in KINDS));
+  const empty = (i: M.StageItem) => (i.kind === 'notes' ? !v.current?.slide.notes : i.kind === 'nextGroup' ? !v.next || v.next.group.id === v.current?.group.id : i.kind === 'timer' ? !show.timers.some(t => t.id === i.timerID) : i.kind === 'screen' ? !v.screens?.[i.screenID ?? ''] : !(i.kind in KINDS));
   const held: Held[] = [...(l.extras ?? []).map(e => heldBy(e, undefined, measured)), ...l.items.map(i => ({ id: i.id, box: i.box, turn: i.rotation ?? 0, hint: empty(i) ? titleOf(i, show) : undefined }))];
   const folderMenu = (x: M.StageLayout): MenuItem[] => [{ title: 'Rename…', run: () => setAsk({ title: 'Rename layout', start: x.name, ok: name => setList(all => all.map(y => (y.id === x.id ? { ...y, name } : y))) }) }, { title: 'Duplicate', run: () => copy(x) },
     { title: 'Move to', items: [{ title: 'No folder', on: !x.folder, run: () => setList(all => all.map(y => (y.id === x.id ? { ...y, folder: undefined } : y))) }, ...names.map(f => ({ title: f, on: x.folder === f, run: () => setList(all => all.map(y => (y.id === x.id ? { ...y, folder: f } : y))) })), { title: 'New folder…', run: () => setAsk({ title: 'New folder', ok: f => { setFolders([...new Set([...folders, f])]); setList(all => all.map(y => (y.id === x.id ? { ...y, folder: f } : y))); } }) }] },
@@ -71,7 +72,8 @@ export function StageEditor({ s, start, onClose }: { s: AppState; start?: string
           {item.kind === 'timer' && <Field label="Timer"><Pick label="Timer" value={item.timerID ?? ''} set={timerID => change(item.id, { timerID })} options={show.timers.map(t => ({ id: t.id, title: t.name }))} /></Field>}
           {item.kind === 'screen' && <Field label="Output"><Pick label="Output" value={item.screenID ?? ''} set={screenID => change(item.id, { screenID })} options={show.screens.map(c => ({ id: c.id, title: c.name }))} /></Field>}
           {item.kind === 'clock' && <Field label="Shows"><Pick label="Clock format" value={item.clockFormat ?? 'h:mm:ss'} set={clockFormat => change(item.id, { clockFormat })} options={[...new Set(['h:mm:ss', 'h:mm', 'h:mm a', 'h:mm:ss a', 'HH:mm', 'HH:mm:ss', item.clockFormat ?? 'h:mm'])].map(f => ({ id: f, title: ({ 'h:mm:ss': '9:05:30', 'h:mm': '9:05', 'h:mm a': '9:05 AM', 'h:mm:ss a': '9:05:30 AM', 'HH:mm': '09:05', 'HH:mm:ss': '09:05:30' } as Record<string, string>)[f] ?? f }))} /></Field>}
-          {PREFIX.has(item.kind) && <Field label="Words before it"><input value={item.prefix ?? ''} placeholder={item.kind === 'nextGroup' ? 'Next: ' : ''} onChange={e => change(item.id, { prefix: e.target.value })} /></Field>}
+          {TOKENS[item.kind] && <div className="field"><span>Words</span><TokenBox key={item.id} label="Words" token={M.VALUE} name={item.of === 'music' ? 'Music countdown' : TOKENS[item.kind]} value={M.wordsOf(item)} set={words => change(item.id, { words, prefix: words.split(M.VALUE)[0] })} /></div>}
+          {item.kind === 'videoCountdown' && !(item.of ? v.music?.long : v.media) && <p className="muted">Nothing is playing, so {SAMPLE} stands in here. The stage display stays empty until something plays.</p>}
           {item.kind === 'groupName' && <Check label="Show the key" on={item.showKey ?? true} set={showKey => change(item.id, { showKey })} />}
           {item.kind === 'videoCountdown' && <Pick label="Counts down" value={item.of ?? 'video'} set={of => change(item.id, { of: of === 'music' ? 'music' : undefined })} options={[{ id: 'video', title: 'The video' }, { id: 'music', title: 'The music' }]} />}
           {WORDS.has(item.kind) && <><Check label="Chords over the words" on={item.showChords} set={showChords => change(item.id, { showChords })} />{item.showChords && <><Check label="Numbers for chords" on={item.numbers} set={numbers => change(item.id, { numbers })} /><Slider label="Chord size" value={item.chordScale ?? 0.7} min={0.3} max={1.5} reset={0.7} unit="%" set={chordScale => change(item.id, { chordScale })} /><Field label="Chord color"><ColorBox label="Chord color" value={item.chordColor ?? M.REFRESH} set={chordColor => change(item.id, { chordColor })} /></Field></>}</>}

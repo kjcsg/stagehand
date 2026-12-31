@@ -161,7 +161,13 @@ export interface ScreenConfig {
 export interface ScreenLook { layers: string[]; themeID?: string; stageLayoutID?: string; lowerThirdID?: string; songsWordsOnly: boolean }
 export interface Look { id: string; name: string; screens: (string | ScreenLook)[] }
 
+/** Where a stage item's own value goes among the words around it. */
+export const VALUE = '{value}';
+/** The words around an item's value. `words` holds all of them; `prefix`, from before, only those in front. */
+export const wordsOf = (i: Pick<StageItem, 'kind' | 'words' | 'prefix'>) => i.words ?? (i.prefix ?? (i.kind === 'nextGroup' ? 'Next: ' : '')) + VALUE;
 export interface StageItem {
+  /** Only this version writes it. The words in front are also kept as the prefix, for the original app. */
+  words?: string;
   id: string; kind: string; box: Box; size: number; color: RGBA; showChords: boolean; numbers: boolean;
   timerID?: string; screenID?: string; chordColor?: RGBA; font?: string; weight?: number; hAlign?: HAlign; vAlign?: VAlign;
   uppercase?: boolean; chordScale?: number; fill?: RGBA; cornerRadius?: number; borderColor?: RGBA; borderWidth?: number;
