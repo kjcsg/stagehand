@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as M from '../src/core/model.ts';
 import { changeElement, changeItem, changeTheme, covers, dark, elementAt, fromSeen, itemAt, plainAt, pulled, seenPlace, shapeOf, spread, themeAt, wound } from '../src/core/sizes.ts';
-import { ordered } from '../src/core/sort.ts';
+import { az, ordered } from '../src/core/sort.ts';
 import { screenView } from '../src/core/view.ts';
 import { Live } from '../src/core/live.ts';
 import { starterShow } from '../src/core/defaults.ts';
@@ -37,6 +37,7 @@ test('turned boxes are where they look', () => {
 });
 test('lists in every order', () => {
   const l = [{ n: 'Song 10', d: '2026-02-01' }, { n: 'song 2', d: '2026-03-01' }, { n: 'Abba', d: undefined }], by = (o: Parameters<typeof ordered>[1], d = true) => ordered(l, o, x => x.n, d ? x => x.d : undefined).map(x => x.n);
+  assert.deepEqual(az(['20 FLC', '6 MINUTE', 'video', 'Band', '10 Min']), ['6 MINUTE', '10 Min', '20 FLC', 'Band', 'video']);
   assert.deepEqual(by('az'), ['Abba', 'song 2', 'Song 10']); assert.deepEqual(by('za'), ['Song 10', 'song 2', 'Abba']); assert.deepEqual(by('new'), ['song 2', 'Song 10', 'Abba']); assert.deepEqual(by('old'), ['Song 10', 'song 2', 'Abba']); assert.deepEqual(by('new', false), ['Abba', 'song 2', 'Song 10']); assert.deepEqual(by('as'), l.map(x => x.n));
 });
 test('a stage layout picked for now lasts until something else picks one', () => {

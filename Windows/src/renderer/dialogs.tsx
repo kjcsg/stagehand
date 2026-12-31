@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
+import { az } from '../core/sort.ts';
 import { importText, isSheet } from '../core/import.ts';
 import { lyricsText, parseLyrics } from '../core/lyrics.ts';
 import { KEYS, chartKey } from '../core/chords.ts';
@@ -46,7 +47,7 @@ export function Details({ s, p, folders, onClose }: { s: AppState; p: M.Presenta
   return <Dialog title="Details" size="wide" onClose={save} footer={<>{undoing}<span className="grow" /><button onClick={() => { if (d === p || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="row"><Field label="Name"><input value={d.name} onChange={e => edit({ name: e.target.value })} /></Field>
       <Field label="Type"><Pick label="Type" value={d.kind} set={kind => edit({ kind })} options={M.KINDS} /></Field>
-      <Field label="Folder"><Pick label="Folder" value={M.folderOf(d)} set={folder => edit({ folder })} options={folders.map(f => ({ id: f, title: f }))} /></Field>
+      <Field label="Folder"><Pick label="Folder" value={M.folderOf(d)} set={folder => edit({ folder })} options={az(folders).map(f => ({ id: f, title: f }))} /></Field>
       <div className="field"><span>Theme</span><ThemePicker show={s.show} value={d.themeID} set={themeID => edit({ themeID })} none="Follow the Theme for Its Type" slide={d.groups[0]?.slides[0]} /></div></div>
     <div className="row"><TransitionBox label="Words Transition" usual="Follow Global Word Transition" value={d.slideTransition} set={slideTransition => edit({ slideTransition })} /><TransitionBox label="Media Transition" usual="Follow Global Media Transition" value={d.mediaTransition} set={mediaTransition => edit({ mediaTransition })} /></div>
     <Check label="Loop back to the first slide at the end" on={d.loops} set={loops => edit({ loops })} />
@@ -73,7 +74,7 @@ export function Scripture({ s, more, onClose, onMade }: { s: AppState; more: () 
   const add = async () => { if (made && !busy) { await call('update', made); onMade(made.id); } };
   return <Dialog title="Add scripture" size="wide" loose onClose={onClose} footer={<><span className="grow muted">{busy && bible?.from === 'online' ? `Asking for the ${bible.abbreviation}…` : bible?.name}</span><button onClick={onClose}>Cancel</button><button className="primary" disabled={!made || busy} onClick={add}>Add slides</button></>}>
     <div className="row top-row"><Field label="Reference" hint="Several work too, with semicolons: Psalm 23; John 10:11-15"><input autoFocus value={ref} placeholder="John 3:16-18" onChange={e => setRef(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add(); }} /></Field>
-      <Field label="Bible"><Pick label="Bible" value={bible?.id ?? ''} set={id => (id === '+' ? more() : void call('setPrefs', { bible: id }))} options={[...list.map(b => ({ id: b.id, title: `${b.abbreviation}  ${b.name}` })), { id: '+', title: 'Get more Bibles…' }]} /></Field></div>
+      <Field label="Bible"><Pick label="Bible" value={bible?.id ?? ''} set={id => (id === '+' ? more() : void call('setPrefs', { bible: id }))} options={[...az(list).map(b => ({ id: b.id, title: `${b.abbreviation}  ${b.name}` })), { id: '+', title: 'Get more Bibles…' }]} /></Field></div>
     <Check label="Show verse numbers" on={numbers} set={setNumbers} />
     {error && <p className="error" role="alert">{error}</p>}
     {made && <div className="grid small">{made.groups.flatMap(g => g.slides).slice(0, 12).map(x => <div key={x.id} className="thumb still"><Canvas background="#000"><Slide slide={x} theme={themeFor(s.show, made)} /></Canvas></div>)}</div>}
@@ -100,7 +101,7 @@ export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
     {undoing}<span className="grow muted">Drag things to move them, pull a corner to resize.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="editor three"><div className="layers">
       <div className="field"><span>Theme</span><ThemePicker show={draft} value={t.id} set={v => { if (v) { setID(v); setPick('words'); } }} /></div>
-      <Field label="Name"><input value={t.name} onChange={e => edit({ name: e.target.value })} /></Field><Field label="Folder"><Pick label="Folder" value={t.folder ?? ''} set={v => (v === '+' ? setAsking(true) : edit({ folder: v || undefined }))} options={[{ id: '', title: 'No folder' }, ...names.map(f => ({ id: f, title: f })), { id: '+', title: 'New folder…' }]} /></Field>
+      <Field label="Name"><input value={t.name} onChange={e => edit({ name: e.target.value })} /></Field><Field label="Folder"><Pick label="Folder" value={t.folder ?? ''} set={v => (v === '+' ? setAsking(true) : edit({ folder: v || undefined }))} options={[{ id: '', title: 'No folder' }, ...az(names).map(f => ({ id: f, title: f })), { id: '+', title: 'New folder…' }]} /></Field>
       <div className="row"><h3 className="grow">On it, front to back</h3><MenuButton className="quiet" label="+" title="Add something behind the words" items={() => newObjects(add)} /></div>
       <button className="layer-item" aria-pressed={pick === 'words'} onClick={() => setPick('words')}>Words of the slide</button>{[...things].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={e.id === pick} onClick={() => setPick(e.id)}>{nameOf(e)}</button>)}{t.media && <button className="layer-item" aria-pressed={pick === 'media'} onClick={() => setPick('media')}>Background: {M.mediaName(t.media)}</button>}
       <h3>Background, when nothing else is playing</h3><Field label="Color"><ColorBox label="Background color" value={t.background} set={background => edit({ background })} /></Field><Field label="Picture or video"><MediaPicker show={s.show} value={t.media} set={media => { edit({ media }); setPick(media ? 'media' : 'words'); }} /></Field>

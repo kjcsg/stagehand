@@ -1,6 +1,7 @@
 // The order a presentation's sections are used in, changed by dragging them; and running its slides by themselves.
 import { useState, type DragEvent } from 'react';
 import * as M from '../core/model.ts';
+import { az } from '../core/sort.ts';
 import { nextName } from '../core/names.ts';
 import { Ask, Check, Field, Num, Popover } from './kit.tsx';
 
@@ -25,7 +26,7 @@ export function Arrange({ p, set }: { p: M.Presentation; set: Change }) {
   };
   const drags = (at: number) => ({ onDragOver: (e: DragEvent) => { if (['text/place', 'text/section'].some(t => e.dataTransfer.types.includes(t))) { e.preventDefault(); e.stopPropagation(); setOver(at); } }, onDrop: drop(at) });
   return <div className="arrange">
-    <div className="row"><select aria-label="Arrangement" value={arr?.id ?? ''} onChange={e => set({ arrangementID: e.target.value || undefined })}><option value="">Groups as Written</option>{p.arrangements.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+    <div className="row"><select aria-label="Arrangement" value={arr?.id ?? ''} onChange={e => set({ arrangementID: e.target.value || undefined })}><option value="">Groups as Written</option>{az(p.arrangements).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
       <button onClick={() => { const a = { id: M.uuid(), name: nextName('Arrangement', p.arrangements.map(x => x.name)), groupIDs: order }; set({ arrangements: [...p.arrangements, a], arrangementID: a.id }); }}>New</button>
       {arr && <><button onClick={() => setAsk(true)}>Rename…</button><button className="danger" onClick={() => set({ arrangements: p.arrangements.filter(a => a !== arr), arrangementID: undefined })}>Delete</button></>}</div>
     <p className="muted">Drag sections into the order you want.</p>

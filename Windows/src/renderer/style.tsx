@@ -1,5 +1,6 @@
 // How words look: the same choices wherever words can be edited.
 import { useEffect, useState } from 'react';
+import { az } from '../core/sort.ts';
 import * as M from '../core/model.ts';
 import { Check, ColorBox, Field, MediaPicker, Num, Pick } from './kit.tsx';
 
@@ -24,7 +25,7 @@ export function TextStyleBox({ t, set, drawn = 1, show, stage }: { t: M.TextStyl
   const fonts = useFontList(), a = t.animation, shadow = t.shadowStyle ?? { color: M.rgba(0, 0, 0, 0.65), blur: 10, x: 0, y: 4 };
   return <>
     <div className="row"><button onClick={() => { copied = structuredClone(t); again(n => n + 1); }}>Copy style</button><button disabled={!copied} onClick={() => set({ ...Object.fromEntries(Object.keys(t).map(k => [k, undefined])), ...structuredClone(copied!) })}>Paste style</button></div>
-    <div className="row"><Field label="Font"><Pick label="Font" value={t.font} set={font => set({ font })} options={[...new Set([t.font, ...fonts])].map(f => ({ id: f, title: f }))} /></Field><Field label="Size"><Num label="Size" value={real} min={fitted ? 1 : 8} max={2000} disabled={fit === 'both'} set={resize} /></Field></div>
+    <div className="row"><Field label="Font"><Pick label="Font" value={t.font} set={font => set({ font })} options={az([...new Set([t.font, ...fonts])]).map(f => ({ id: f, title: f }))} /></Field><Field label="Size"><Num label="Size" value={real} min={fitted ? 1 : 8} max={2000} disabled={fit === 'both'} set={resize} /></Field></div>
     <Field label="Words and their box"><Pick label="Words and their box" value={fit} set={f => set(M.withFit(f))} options={stage ? FITS.filter(f => f.id !== 'box') : FITS} /></Field>
     {fit === 'both' ? <small className="muted">The box sets the size: {real} now.</small> : fitted && <small className="muted">Set to {t.size}, drawn at {real} to {drawn < 1 ? 'fit' : 'fill'} the box.</small>}
     <div className="row"><Field label="Weight"><Pick label="Weight" value={String(t.weight)} set={v => set({ weight: Number(v) })} options={[300, 400, 500, 600, 700, 800, 900].map((w, i) => ({ id: String(w), title: ['Light', 'Regular', 'Medium', 'Semibold', 'Bold', 'Extra bold', 'Black'][i] }))} /></Field>

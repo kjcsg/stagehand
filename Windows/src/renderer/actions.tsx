@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { LibraryUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
+import { az, ordered } from '../core/sort.ts';
 import { messageFields } from '../core/live.ts';
 import { call } from './bridge.ts';
 import { Dialog, editShow, ColorBox, Field, MenuButton, message, Name, Num, Pick, type MenuItem } from './kit.tsx';
@@ -77,15 +78,15 @@ export function actionMenu(s: M.ShowConfig, add: (a: M.Action) => void): MenuIte
   const each = (l: { id: string; name: string }[], f: (id: string) => M.Action): MenuItem[] => l.map(x => ({ title: x.name, run: () => add(f(x.id)) }));
   const one = (title: string, a: M.Action): MenuItem => ({ title, run: () => add(a) });
   return [
-    { title: 'Macro', items: s.macros.map(m => ({ title: m.name, color: m.color, run: () => add({ macro: { _0: m.id } }) })) },
-    { title: 'Look', items: each(s.looks, _0 => ({ setLook: { _0 } })) },
+    { title: 'Macro', items: az(s.macros).map(m => ({ title: m.name, color: m.color, run: () => add({ macro: { _0: m.id } }) })) },
+    { title: 'Look', items: each(az(s.looks), _0 => ({ setLook: { _0 } })) },
     { title: 'Clear', items: [one('Everything', { clearAll: {} }), one('To logo', { clearToLogo: {} }), ...each([...M.layersOf(s)].reverse(), _0 => ({ clear: { _0 } }))] },
-    { title: 'Timer', items: s.timers.map(t => ({ title: t.name, items: [one('Start', { startTimer: { _0: t.id } }), one('Stop', { stopTimer: { _0: t.id } }), one('Reset', { resetTimer: { _0: t.id } })] })) },
-    { title: 'Message', items: [...s.messages.map(m => one(m.name, { showMessage: { _0: m.id, _1: Object.fromEntries(messageFields(m.template).map(f => [f.name, f.start])) } })), one('Hide', { hideMessage: {} })] },
-    { title: 'Overlay', items: s.props.map(p => ({ title: p.name, items: [one('Show', { toggleProp: { _0: p.id, on: true } }), one('Hide', { toggleProp: { _0: p.id, on: false } }), one('Show or hide', { toggleProp: { _0: p.id } })] })) },
-    { title: 'Stage layout', items: s.stageLayouts.map(l => ({ title: l.name, items: [one('On every stage display', { setStageLayout: { layout: l.id } }), ...s.screens.filter(c => c.role === 'stage').map(c => one(`On ${c.name}`, { setStageLayout: { screen: c.id, layout: l.id } }))] })) },
-    { title: 'Media', items: [...s.media.map(m => one(M.mediaName(m), { playMedia: { _0: m } })), one('Pause', { pauseMedia: {} }), one('Resume', { resumeMedia: {} }), one('Stop music', { stopAudio: {} })] },
-    { title: 'Music', items: [...M.audioLists(s).map(l => one(l.name, { playAudioPlaylist: { _0: l.id } })), one('Next track', { nextTrack: {} }), one('Stop music', { stopAudio: {} })] },
+    { title: 'Timer', items: az(s.timers).map(t => ({ title: t.name, items: [one('Start', { startTimer: { _0: t.id } }), one('Stop', { stopTimer: { _0: t.id } }), one('Reset', { resetTimer: { _0: t.id } })] })) },
+    { title: 'Message', items: [...az(s.messages).map(m => one(m.name, { showMessage: { _0: m.id, _1: Object.fromEntries(messageFields(m.template).map(f => [f.name, f.start])) } })), one('Hide', { hideMessage: {} })] },
+    { title: 'Overlay', items: az(s.props).map(p => ({ title: p.name, items: [one('Show', { toggleProp: { _0: p.id, on: true } }), one('Hide', { toggleProp: { _0: p.id, on: false } }), one('Show or hide', { toggleProp: { _0: p.id } })] })) },
+    { title: 'Stage layout', items: az(s.stageLayouts).map(l => ({ title: l.name, items: [one('On every stage display', { setStageLayout: { layout: l.id } }), ...az(s.screens.filter(c => c.role === 'stage')).map(c => one(`On ${c.name}`, { setStageLayout: { screen: c.id, layout: l.id } }))] })) },
+    { title: 'Media', items: [...ordered(s.media, 'az', M.mediaName).map(m => one(M.mediaName(m), { playMedia: { _0: m } })), one('Pause', { pauseMedia: {} }), one('Resume', { resumeMedia: {} }), one('Stop music', { stopAudio: {} })] },
+    { title: 'Music', items: [...az(M.audioLists(s)).map(l => one(l.name, { playAudioPlaylist: { _0: l.id } })), one('Next track', { nextTrack: {} }), one('Stop music', { stopAudio: {} })] },
     { title: 'Lights (Onyx)', items: ONYX.map(o => one(o.title, { sendTCP: { host: '', port: 2323, device: 'onyx', text: ['RAQL', 'RAQLDF', 'RAO'].includes(o.id) ? o.id : `${o.id} 1${o.id === 'GTQ' ? ',1' : o.id === 'SQL' ? ',255' : ''}` } })) },
     { title: 'Send', items: [one('MIDI', { sendMIDI: { port: '', kind: 'noteOn', channel: 1, number: 60, value: 127 } }), one('OSC', { sendOSC: { host: '', port: 8000, address: '/', args: [] } }), one('Text over TCP', { sendTCP: { host: '', port: 9000, text: '' } }), one('Text over UDP', { sendUDP: { host: '', port: 9000, text: '' } }), one('RossTalk', { sendRossTalk: { host: '', port: 7788, command: 'GPI 1' } }), one('Web address', { http: { method: 'GET', url: '', body: '' } })] },
     { title: 'Go to', items: [one('Next slide', { next: {} }), one('Previous slide', { previous: {} }), one('Next item', { nextItem: {} }), one('A group', { triggerGroup: { name: 'Chorus' } })] },

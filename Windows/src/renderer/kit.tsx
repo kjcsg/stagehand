@@ -1,7 +1,7 @@
 // Small pieces the operator window is made of.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
-import { ordered } from '../core/sort.ts';
+import { az, ordered } from '../core/sort.ts';
 import { folderOrder, useSort } from './sort.tsx';
 import { clock12, onFrame, readClock, readTime, timecode } from '../core/timecode.ts';
 import { formatTime, readLength } from '../core/live.ts';
@@ -181,7 +181,7 @@ export function ThemePicker({ show, value, set, none, slide }: { show: M.ShowCon
 }
 function ThemeGrid({ show, value, set, none, slide }: { show: M.ShowConfig; value?: string; set: (id: string | undefined) => void; none?: string; slide?: M.Slide }) {
   const folders = themeFolders(show).filter(f => show.themes.some(t => (t.folder ?? '') === f)), one = folders.length < 2, [folder, setFolder] = useState<string | undefined>(one ? folders[0] : undefined);
-  const by = useSort('themes'), inside = by.sort(show.themes.filter(t => (t.folder ?? '') === folder), t => t.name), shelves = ordered(folders.filter(Boolean), folderOrder(by.order), f => f).concat(folders.filter(f => !f));
+  const by = useSort('themes', { usual: 'az' }), inside = by.sort(show.themes.filter(t => (t.folder ?? '') === folder), t => t.name), shelves = ordered(folders.filter(Boolean), folderOrder(by.order), f => f).concat(folders.filter(f => !f));
   return <div className="theme-grid"><div className="row"><span className="grow" />{by.button}</div>
     {none && folder === (one ? folders[0] : undefined) && <button className="row-button" aria-pressed={!value} onClick={() => set(undefined)}>{none}</button>}
     {folder === undefined ? <div className="cards">{shelves.map(f => { const all = show.themes.filter(t => (t.folder ?? '') === f); return <button key={f} className="card" onClick={() => setFolder(f)}><span className="stack">{all.slice(0, 4).map(t => <ThemeThumb key={t.id} t={t} />)}</span><b>{f || 'No folder'}</b><small>{all.length} theme{all.length === 1 ? '' : 's'}</small></button>; })}</div>
@@ -199,10 +199,10 @@ export function TransitionBox({ label, value, set, usual }: { label: string; val
 
 /** Media from the library's list, by folder. */
 export function MediaPicker({ show, value, set, none = 'None', kinds = ['image', 'video', 'camera', 'ndi'] }: { show: M.ShowConfig; value?: M.MediaRef; set: (m: M.MediaRef | undefined) => void; none?: string; kinds?: M.MediaKind[] }) {
-  const all = show.media.filter(m => kinds.includes(m.kind)), hit = all.find(m => M.showsSame(m, value)), folders = [...new Set(all.map(m => m.folder ?? ''))].sort();
+  const all = show.media.filter(m => kinds.includes(m.kind)), hit = all.find(m => M.showsSame(m, value)), folders = az([...new Set(all.map(m => m.folder ?? ''))]);
   return <select aria-label="Media" value={hit?.id ?? (value ? 'own' : '')} onChange={e => { if (e.target.value === 'own') return; const m = all.find(x => x.id === e.target.value); set(m && { ...m, id: M.uuid() }); }}>
     <option value="">{none}</option>{value && !hit && <option value="own">{M.mediaName(value)}</option>}
-    {folders.map(f => { const o = all.filter(m => (m.folder ?? '') === f).map(m => <option key={m.id} value={m.id}>{M.mediaName(m)}</option>); return f ? <optgroup key={f} label={f}>{o}</optgroup> : o; })}</select>;
+    {folders.map(f => { const o = ordered(all.filter(m => (m.folder ?? '') === f), 'az', M.mediaName).map(m => <option key={m.id} value={m.id}>{M.mediaName(m)}</option>); return f ? <optgroup key={f} label={f}>{o}</optgroup> : o; })}</select>;
 }
 
 /** Asks for a line of text: window.prompt isn't there in this kind of app. */

@@ -1,6 +1,7 @@
 // The Settings window: a list of sections, one page each.
 import { useEffect, useState, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
+import { az } from '../core/sort.ts';
 import type { AppState, Backup, TestPicture, UpdateNews } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { Media } from './slide.tsx';
@@ -58,7 +59,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
       {page === 'Bibles' && <BiblePage s={s} say={say} />}
       {page === 'Media' && <MediaPage s={s} set={set} run={run} say={say} />}
       {page === 'Import' && <><Card><Switch title="Keep ProPresenter's library folders" note="A song from the Worship library is filed in a Worship folder here." on={prefs.keepFolders !== false} set={keepFolders => set({ keepFolders })} />
-        <Row title="File everything else in"><Pick label="Folder for imports" value={prefs.importFolder ?? ''} set={v => set({ importFolder: v || undefined })} options={[{ id: '', title: 'A folder for its type' }, ...[...new Set([...(show.folders ?? []), ...s.presentations.map(M.folderOf)])].sort().map(id => ({ id, title: id }))]} /></Row></Card>
+        <Row title="File everything else in"><Pick label="Folder for imports" value={prefs.importFolder ?? ''} set={v => set({ importFolder: v || undefined })} options={[{ id: '', title: 'A folder for its type' }, ...az([...new Set([...(show.folders ?? []), ...s.presentations.map(M.folderOf)])]).map(id => ({ id, title: id }))]} /></Row></Card>
         <Card title="New pictures"><Row title="Fit"><Pick label="New pictures fit" value={prefs.newImage?.fit ?? 'fill'} set={fit => set({ newImage: { fit } })} options={FITS} /></Row></Card>
         <Card title="New videos"><Row title="Fit"><Pick label="New videos fit" value={video.fit ?? 'fill'} set={fit => set({ newVideo: { ...video, fit } })} options={FITS} /></Row><Row title="At the end"><Pick label="New videos end" value={video.end ?? 'loop'} set={end => set({ newVideo: { ...video, end } })} options={[{ id: 'loop', title: 'Loop' }, { id: 'hold', title: 'Stop on the last frame' }, { id: 'clear', title: 'Clear itself' }]} /></Row><Switch title="Start muted" on={!!video.muted} set={muted => set({ newVideo: { ...video, muted } })} /></Card>
         <p className="muted">You can also drop files, or a whole ProPresenter library folder, onto the main window.</p><div className="row"><button className="primary" onClick={importSongs}>Import songs…</button><button onClick={importPro}>Import from ProPresenter…</button></div></>}
@@ -159,7 +160,7 @@ const PATTERNS: { id: TestPicture['pattern']; title: string; uses: string }[] = 
 function TestPictures({ s }: { s: AppState }) {
   const t = s.test, set = (x: Partial<TestPicture>) => void call('setTest', { ...t, ...x }), p = PATTERNS.find(x => x.id === t.pattern)!, has = (k: string) => p.uses.includes(k), c = s.show.screens.find(x => x.id === t.screen) ?? s.show.screens[0], color = (label: string, v: string, to: (v: string) => void) => <Field label={label}><input type="color" aria-label={label} value={v} onChange={e => to(e.target.value)} /></Field>;
   return <><h3>Test pictures</h3><div className="set-card"><div className="row top-row"><div className="test-view" style={{ aspectRatio: `${c.width} / ${c.height}` }}><Pattern t={t} w={c.width} h={c.height} logo={s.show.logo?.path} /></div><div className="grow">
-    <Field label="Picture"><Pick label="Test picture" value={t.pattern} set={pattern => set({ pattern })} options={PATTERNS} /></Field><Field label="On"><Pick label="Test screen" value={t.screen} set={screen => set({ screen })} options={[{ id: '', title: 'Every output' }, ...s.show.screens.map(x => ({ id: x.id, title: x.name }))]} /></Field>
+    <Field label="Picture"><Pick label="Test picture" value={t.pattern} set={pattern => set({ pattern })} options={PATTERNS} /></Field><Field label="On"><Pick label="Test screen" value={t.screen} set={screen => set({ screen })} options={[{ id: '', title: 'Every output' }, ...az(s.show.screens).map(x => ({ id: x.id, title: x.name }))]} /></Field>
     <div className="row">{has('c') && color('Color', t.color, color => set({ color }))}{has('b') && color('Behind', t.back, back => set({ back }))}{has('s') && <Field label="Spacing"><Num label="Grid spacing" value={t.spacing} min={8} max={960} set={spacing => set({ spacing })} /></Field>}</div>
     {has('v') && <Slider label="Speed" value={t.speed} min={0.1} max={4} reset={1} set={speed => set({ speed })} />}{has('w') && <Field label="Words"><input value={t.words} onChange={e => set({ words: e.target.value })} /></Field>}</div></div>
     <Switch title="Show the test picture" note={t.on ? 'It covers what is live. Turn it off before the service.' : 'It will cover what is live.'} on={t.on} set={on => set({ on })} /><Switch title="Show each output's name on it" on={t.names} set={names => set({ names })} /></div></>;
