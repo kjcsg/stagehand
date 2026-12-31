@@ -2,7 +2,7 @@
 // the in and out points by the frame, goes round as often as asked, and fades the end into the start for a soft loop.
 import type * as M from '../core/model.ts';
 import { courseOf, where } from '../core/playing.ts';
-import { mediaURL } from './bridge.ts';
+import { bridge, mediaURL } from './bridge.ts';
 import { leave, route, type Sound } from './mix.ts';
 export type { Sound };
 
@@ -63,7 +63,15 @@ export class Deck {
     if (changed && this.at?.startedAt) this.place(); else if (changed && this.on && this.time >= this.c.to) this.seek(this.c.from);
   }
   /** Follows the clock, so every screen shows the same moment. */
-  follow(startedAt?: number, pausedAt?: number) { this.at = { startedAt, pausedAt }; this.led = !!startedAt; if (this.v.readyState >= 1) this.place(); }
+  follow(startedAt?: number, pausedAt?: number, clock?: string) {
+    const going = this.on && this.led && !!startedAt && !pausedAt && !this.v.seeking && this.v.readyState >= 1;
+    this.at = { startedAt, pausedAt }; this.led = !!startedAt; this.clock = clock; this.recent = []; this.told = 0;
+    // A small correction to the clock is for keepTime to see to; placing it anew would show.
+    if (going) { const w = where(this.m, Math.max(0, Date.now() - startedAt!) / 1000, this.duration); if (!w.done && Math.abs(this.behind(w.at, this.v.currentTime)) < 0.35) return; }
+    if (this.v.readyState >= 1) this.place();
+  }
+  /** How far it is behind where it should be, the short way round when it loops. */
+  private behind(should: number, is: number) { const c = this.c, period = c.long - c.soft, late = should - is; return c.loops && period > 0.5 ? late - Math.round(late / period) * period : late; }
   private place() {
     const { startedAt, pausedAt } = this.at!, gone = startedAt ? Math.max(0, (pausedAt ?? Date.now()) - startedAt) / 1000 : 0, w = where(this.m, gone, this.duration);
     this.round = w.round; this.began = startedAt ?? Date.now(); this.over = w.done;
@@ -74,19 +82,28 @@ export class Deck {
   }
 
   // Every window plays a copy of its own, and each starts, seeks and goes round in its own time. So each keeps checking
-  // itself against the clock they share, and runs a touch fast or slow until it is right.
+  // itself against the clock they share. The one that is heard is never sped up, slowed or moved, since any of that is
+  // heard too: it says how far off the clock is, and the clock is set by it. The silent ones run a touch fast or slow
+  // until they are right.
+  private clock?: string; private told = 0;
+  private get leads() { return !!this.sound && !this.m.muted; }
   private led = false; private nudge = 0; private retry = 0; private patience = 2500; private recent: number[] = [];
   private keepTime(t: number, shownAt: number) {
     if (!this.led || !this.on || this.v.seeking || !this.at?.startedAt || this.at.pausedAt) return;
     const c = this.c, now = Date.now() + (shownAt - performance.now()), w = where(this.m, Math.max(0, now - this.at.startedAt) / 1000, this.duration), period = c.long - c.soft;
     if (w.done || !(period > 0.5)) return;
-    let late = w.at - t;
-    if (c.loops) late -= Math.round(late / period) * period;
+    const late = this.behind(w.at, t);
     // One odd frame says little; the middle of five says where it is.
     this.recent.push(late / c.speed); if (this.recent.length < 5) return;
     const by = this.recent.sort((a, b) => a - b)[2]; this.recent = [];
+    if (this.leads) {
+      if (this.nudge) this.pace(0);
+      // Told once, then the clock's answer is waited for.
+      if (this.clock && Math.abs(by) > 0.012 && now - this.told > 1500) { this.told = now; bridge.clock(this.clock, by * 1000); }
+      return;
+    }
     // Near the end of a round a jump would land in the next one, so it waits.
-    if (Math.abs(by) > 0.7 && Date.now() > this.retry) {
+    if (Math.abs(by) > 0.4 && Date.now() > this.retry) {
       const to = w.at + 0.12 * c.speed;
       if (to < c.to - 0.3 && !(this.spare && !this.spare.paused)) {
         // A computer that can't keep up would only stutter more, so each try waits longer than the last.
@@ -96,7 +113,7 @@ export class Deck {
     }
     if (Math.abs(by) < 0.1) this.patience = 2500;
     if (Math.abs(by) < 0.006) this.pace(0);
-    else if (this.nudge || Math.abs(by) > 0.02) this.pace(Math.sign(by) * Math.min(this.sound && !this.m.muted ? 0.03 : 0.1, Math.max(0.005, Math.abs(by) * 0.8)));
+    else if (this.nudge || Math.abs(by) > 0.02) this.pace(Math.sign(by) * Math.min(0.1, Math.max(0.005, Math.abs(by) * 0.8)));
   }
   private pace(nudge: number) { if (Math.abs(nudge - this.nudge) < 0.004 && (nudge || !this.nudge)) return; this.nudge = nudge; this.v.playbackRate = this.c.speed * (1 + nudge); }
 
@@ -166,14 +183,14 @@ export class Deck {
   hide(c: HTMLCanvasElement) { this.users.delete(c); return !this.users.size; }
 
   hear(sound?: Sound) {
-    this.sound = sound;
+    this.sound = sound; if (this.leads && this.nudge) this.pace(0);
     for (const v of [this.v, this.spare]) if (v) {
-      v.muted = !sound || this.m.muted;
+      const quiet = !sound || this.m.muted; if (v.muted !== quiet) v.muted = quiet;
       if (sound) route(v, sound);
     }
     this.level(1 - this.mix);
   }
-  private level(k: number) { const full = Math.min(1, Math.max(0, (this.m.adjust?.volume ?? 1) * (this.sound?.volume ?? 1))); this.v.volume = full * k; if (this.spare) this.spare.volume = full * (1 - k); }
+  private level(k: number) { const full = Math.min(1, Math.max(0, (this.m.adjust?.volume ?? 1) * (this.sound?.volume ?? 1))); const set = (v: HTMLVideoElement, to: number) => { if (Math.abs(v.volume - to) > 0.0005) v.volume = to; }; set(this.v, full * k); if (this.spare) set(this.spare, full * (1 - k)); }
 
   private drop(v: HTMLVideoElement) { v.pause(); leave(v); v.removeAttribute('src'); v.load(); }
   release(keep = false) { this.off.forEach(f => f()); this.on = false; this.onEnd = this.onTime = this.onError = () => {}; if (this.spare) this.drop(this.spare); if (!keep) this.drop(this.v); }

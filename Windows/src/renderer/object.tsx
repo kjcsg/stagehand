@@ -1,5 +1,6 @@
 // How one thing on a slide, theme, overlay or stage display looks, and a window for arranging a few of them.
 import { useEffect, useRef, useState } from 'react';
+import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
 import { Board, Place, type Held } from './board.tsx';
 import { Check, ColorBox, Dialog, Field, MediaPicker, MenuButton, Num, Slider, type MenuItem } from './kit.tsx';
@@ -50,8 +51,9 @@ export function Designer({ title, name, items: given, show, one, words, onSave, 
   const [items, setItems] = useState(given), [called, setCalled] = useState(name ?? ''), [pick, setPick] = useState<string | undefined>(given[0]?.id), el = items.find(e => e.id === pick) ?? (one ? items[0] : undefined);
   const change = (id: string, x: Partial<M.SlideElement>) => setItems(l => l.map(e => (e.id === id ? { ...e, ...x } : e))), save = () => { if (items !== given || called !== name) onSave(items, called.trim() || name || 'Untitled'); onClose(); };
   const remove = () => { if (el && !one) { setItems(l => l.filter(e => e !== el)); setPick(undefined); } }, add = (x: Partial<M.SlideElement>) => { const e = M.element(x.kind === 'shape' || x.kind === 'media' ? x : { ...x, style: M.textStyle() }); setItems(l => [...l, e]); setPick(e.id); };
+  const undoing = useUndo({ items, called }, x => { setItems(x.items); setCalled(x.called); });
   useNudge(el && !el.locked ? el.box : undefined, box => change(el!.id, { box }), one ? undefined : remove);
-  return <Dialog title={title} size="full" onClose={save} footer={<>{onDelete && <button className="danger" onClick={() => { onDelete(); onClose(); }}>Delete</button>}<span className="grow muted">Drag to move, pull a corner to resize. Hold Alt to turn snapping off. Arrow keys nudge.</span><button onClick={() => { if (items === given || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+  return <Dialog title={title} size="full" onClose={save} footer={<>{onDelete && <button className="danger" onClick={() => { onDelete(); onClose(); }}>Delete</button>}{undoing}<span className="grow muted">Drag to move, pull a corner to resize. Hold Alt to turn snapping off. Arrow keys nudge.</span><button onClick={() => { if (items === given || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className={`editor ${one ? 'two' : 'three'}`}>
       {!one && <div className="layers">{name !== undefined && <Field label="Name"><input value={called} onChange={e => setCalled(e.target.value)} /></Field>}<div className="row"><h3 className="grow">On it, front to back</h3><MenuButton className="quiet" label="+" title="Add something" items={() => newObjects(add)} /></div>{[...items].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={e.id === pick} onClick={() => setPick(e.id)}>{nameOf(e)}</button>)}{!items.length && <p className="muted">Nothing yet. Use + to add text, a picture or a shape.</p>}</div>}
       <div className="stage-side"><Board items={items.map(e => heldBy(e))} pick={el?.id} setPick={setPick} move={(id, box) => change(id, { box })}>{items.map(e => <Element key={e.id} e={words ? { ...e, text: words.drawn(e.text) } : e} theme={show.themes[0]} themeBox={false} live={false} />)}</Board></div>

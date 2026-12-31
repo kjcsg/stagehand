@@ -21,6 +21,8 @@ import { bringPlan, plans, planTypes } from './planning.ts';
 import { ndiProblem } from './ndi.ts';
 import { Bibles } from './bibles.ts';
 import { Feeds } from './feeds.ts';
+import { Sync, hubIn } from './sync.ts';
+import { swap } from '../core/merge.ts';
 import { Reach } from './reach.ts';
 import { secretsSet, setSecret, type SecretName } from './secrets.ts';
 
@@ -38,7 +40,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
 const feeds = new Feeds();
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, quitting = false, test: TestPicture = TEST_PICTURE;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, synced = false, quitting = false, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -145,6 +147,12 @@ async function start() {
   setInterval(() => live.tick(), 200);
   for (const e of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.on(e as 'display-added', () => setTimeout(() => { outputs.sync(); push({}); }, 300));
 
+  sync = new Sync({
+    store: () => store, hub: () => settings.prefs.sync?.folder, auto: () => !!settings.prefs.sync?.auto, changed: () => push({}),
+    busy: () => { const l = live.state; return outputs.states().some(o => o.open) && !!(l.slide || l.media || l.announcement || l.audio); },
+    done: at => { if (settings.prefs.sync) { settings.prefs = { ...settings.prefs, sync: { ...settings.prefs.sync, at } }; saveSettings(); } },
+    rename: ids => { live.setFocus(undefined); settings.surfaces = swap(settings.surfaces, ids); settings.screensOff = swap(settings.screensOff, ids); saveSettings(); },
+  });
   handleCommands();
   openOperator();
   reach.server.apply();
@@ -176,7 +184,7 @@ function push(p: Patch) {
   win.webContents.send('patch', { ...p, ...around() } satisfies Patch);
 }
 const around = () => ({
-  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: settings.prefs, test, control: reach.server.state(), keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
+  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: settings.prefs, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
   library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
 
@@ -206,6 +214,12 @@ function openOperator() {
     if (store.unsaved && !store.readOnly && !TEST) {
       const r = dialog.showMessageBoxSync(w, { type: 'warning', message: "Some changes couldn't be saved", detail: `${store.problems.at(-1) ?? ''}\n\nClosing now loses them.`, buttons: ['Keep Open', 'Close Anyway'], defaultId: 0, cancelId: 0, noLink: true });
       if (r === 0) return e.preventDefault();
+    }
+    // The day's last changes go out before it closes, if the shared folder answers.
+    if (!synced && sync.owing) {
+      e.preventDefault(); w.hide(); outputs.closeAll();
+      void Promise.race([sync.run().catch(() => {}), new Promise(r => setTimeout(r, 45_000))]).then(() => { synced = true; if (!w.isDestroyed()) w.close(); });
+      return;
     }
     quitting = true;
   });
@@ -365,6 +379,19 @@ function handleCommands() {
     setTest: t => { test = t; outputs.send(); push({}); },
     checkUpdates: () => checkUpdates(!!settings.prefs.testVersions),
     openRelease: p => { const u = releasePage(p); if (u) void shell.openExternal(u); },
+    syncChoose: async () => {
+      const r = await dialog.showOpenDialog(win!, { title: 'Choose the shared folder', properties: ['openDirectory', 'createDirectory'] });
+      if (r.canceled) return;
+      const folder = hubIn(r.filePaths[0]); sync.check(folder);
+      const has = fs.existsSync(path.join(folder, 'sync.json')), { response } = await dialog.showMessageBox(win!, { type: 'question', buttons: [has ? 'Join it' : 'Start it', 'Cancel'], cancelId: 1, noLink: true, message: has ? 'Join the library that is shared there?' : 'Start a shared library there?',
+        detail: has ? `${folder}\n\nWhat is there and what is here are put together, on both. This library is backed up first.` : `${folder}\n\nThis library is copied there. Then choose the same folder on the other computers.` });
+      if (response) return;
+      if (settings.prefs.sync?.folder !== folder) sync.forget();
+      if (!store.readOnly) store.backupNow('before syncing');
+      settings.prefs = { ...settings.prefs, sync: { folder, auto: settings.prefs.sync?.auto ?? true } }; saveSettings(); push({});
+      void sync.run();
+    },
+    syncNow: sure => sync.run(sure), syncStop: () => { const { sync: _, ...rest } = settings.prefs; settings.prefs = rest; saveSettings(); sync.forget(); push({}); },
     findSong: (site, words) => { const host = { songselect: 'songselect.ccli.com', multitracks: 'multitracks.com', hymnary: 'hymnary.org' }[site]; if (host) void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(`site:${host} ${words}`.trim())}`); },
     planTypes: () => planTypes(), plans: t => plans(t), planImport: async (t, p) => { const r = await bringPlan(store, t, p); live.setFocus(undefined); return r; },
     frameRate: async p => {
@@ -437,6 +464,7 @@ function handleCommands() {
   ipcMain.on('ready', e => outputs.ready(e.sender));
   ipcMain.on('ended', (e, kind: string, id: string) => { if (mine(e.sender) || outputs.has(e.sender)) { if (kind === 'audio') live.audioEnded(id); else live.mediaEnded(id); } });
   ipcMain.on('feeds', e => { if (mine(e.sender) || outputs.has(e.sender)) feeds.attach(e.sender); });
+  ipcMain.on('clock', (e, id: string, by: number) => { if ((mine(e.sender) || outputs.has(e.sender)) && Number.isFinite(by)) live.correct(String(id), by); });
   ipcMain.on('heard', (e, kind: string, piece: Float32Array) => { if ((mine(e.sender) || outputs.has(e.sender)) && piece instanceof Float32Array && piece.length === 2048) outputs.heard(`${e.sender.id} ${kind}`, piece); });
   ipcMain.on('midi', (e, name: string, bytes: number[]) => { if (mine(e.sender) && Array.isArray(bytes)) reach.midi(String(name), bytes.map(Number)); });
   ipcMain.on('key', (e, k: string) => { if (outputs.has(e.sender) && (k === 'next' || k === 'previous')) live.perform({ [k]: {} }); });

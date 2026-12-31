@@ -6,6 +6,7 @@ import './operator.css';
 import * as M from '../core/model.ts';
 import type { AppState } from '../core/api.ts';
 import { actionMenu, describe } from './actions.tsx';
+import { typesItself, undoHere } from './undo.tsx';
 import { mixOf } from '../core/mix.ts';
 import { bridge, call } from './bridge.ts';
 import { Block, dark, type BlockActions } from './block.tsx';
@@ -109,7 +110,7 @@ function App() {
     if (what === 'close') dispatchEvent(new Event('close-menus'));
     else if (what === 'stage') setModal({ stage: undefined });
     else if (what === 'import') void importSongs();
-    else if (what === 'undo' || what === 'redo') { if (typing(document.activeElement)) document.execCommand(what); else void call(what); }
+    else if (what === 'undo' || what === 'redo') { const el = document.activeElement; if (typesItself(el) || (typing(el) && !el?.closest('dialog'))) document.execCommand(what); else undoHere(what, el); }
     else if (what === 'screens' || what === 'looks' || what === 'settings') show(what);
     else setModal(what as Modal);
   };
@@ -121,6 +122,8 @@ function App() {
         e.preventDefault();
         return perform(e.key === 'F1' ? { clearAll: {} } : { clear: { _0: M.LAYERS[6 - Number(e.key[1])].id } });
       }
+      const el = e.target as HTMLElement, z = e.ctrlKey && !e.altKey && { z: e.shiftKey ? 'redo' as const : 'undo' as const, y: 'redo' as const }[e.key.toLowerCase()];
+      if (z && el.closest?.('dialog') && !typesItself(el)) { e.preventDefault(); return undoHere(z, el); }
       if (document.querySelector('dialog:modal, .menu, .popover') || (e.target as HTMLElement).closest?.('dialog')) return;
       if (e.ctrlKey && !e.altKey) {
         const k = e.key.toLowerCase();

@@ -1,5 +1,6 @@
 // What slides, macros and markers can do: names for it, menus to add it, and a list to edit it.
 import { useState } from 'react';
+import { LibraryUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
 import { messageFields } from '../core/live.ts';
 import { call } from './bridge.ts';
@@ -106,7 +107,7 @@ export function ActionList({ show, actions, set, empty = 'Nothing yet.' }: { sho
 export function MacroEditor({ show, id, onClose }: { show: M.ShowConfig; id: string; onClose: () => void }) {
   const m = show.macros.find(x => x.id === id), set = (x: Partial<M.Macro>) => editShow({ macros: show.macros.map(y => (y.id === id ? { ...y, ...x } : y)) });
   if (!m) return null;
-  return <Dialog title="Edit macro" loose onClose={onClose} footer={<><button className="danger" onClick={() => { editShow({ macros: show.macros.filter(x => x.id !== id) }); onClose(); }}>Delete macro</button><span className="grow" /><button className="primary" onClick={onClose}>Done</button></>}>
+  return <Dialog title="Edit macro" loose onClose={onClose} footer={<><button className="danger" onClick={() => { editShow({ macros: show.macros.filter(x => x.id !== id) }); onClose(); }}>Delete macro</button><LibraryUndo /><span className="grow" /><button className="primary" onClick={onClose}>Done</button></>}>
     <div className="row"><Field label="Name"><Name label="Name" value={m.name} set={name => set({ name })} /></Field><Field label="Color"><ColorBox label="Color" alpha={false} value={m.color} set={color => set({ color })} /></Field></div>
     <h3>What it does, in order</h3><ActionList show={show} actions={m.actions} set={actions => set({ actions })} /></Dialog>;
 }

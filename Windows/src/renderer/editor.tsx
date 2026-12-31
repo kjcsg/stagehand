@@ -1,5 +1,6 @@
 // The slide editor: what is on each layer, where it sits on each screen, and how it looks.
 import { useEffect, useRef, useState } from 'react';
+import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
 import { chartKey } from '../core/chords.ts';
 import { withWords } from './flow.tsx';
@@ -18,14 +19,13 @@ const TABS = ['Object', 'Slide', 'Actions', 'Chords'] as const;
 
 export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentation; slideID: string; onClose: () => void }) {
   const show = s.show, [d, setD] = useState(p), [sid, setSid] = useState(slideID), [pick, setPick] = useState<string>(), [tab, setTab] = useState<(typeof TABS)[number]>('Slide'), [screenID, setScreen] = useState(''), [inspect, setInspect] = useState<string>();
-  const [hidden, setHidden] = useState<string[]>([]), past = useRef<M.Presentation[]>([]), lastAt = useRef(0);
+  const [hidden, setHidden] = useState<string[]>([]);
   const all = d.groups.flatMap(g => g.slides), x = all.find(y => y.id === sid) ?? all[0], main = d.kind === 'announcement' ? 'announcements' : M.mainLayer(show), mainMedia = M.mainMediaLayer(show), layers = [...M.layersOf(show)].reverse();
   const theme = themeFor(show, d, x), el = x?.elements.find(e => e.id === pick), screen = show.screens.find(c => c.id === screenID), look = screen && M.lookFor(show.looks.find(l => l.id === show.lookID), screen.id);
-  const change = (n: M.Presentation) => { const now = Date.now(); if (now - lastAt.current > 500) past.current = [...past.current.slice(-99), d]; lastAt.current = now; setD(n); };
+  const change = setD, undoing = useUndo({ d }, x => setD(x.d));
   const set = (y: M.Slide) => change({ ...d, groups: d.groups.map(g => ({ ...g, slides: g.slides.map(z => (z.id === y.id ? y : z)) })) }), edit = (y: Partial<M.Slide>) => set({ ...x, ...y });
   const editEl = (y: Partial<M.SlideElement>) => el && edit({ elements: x.elements.map(e => (e.id === el.id ? { ...e, ...y } : e)) });
   const add = (y: Partial<M.SlideElement>, layerID = el?.layerID) => { const e = M.element({ ...y, ...(layerID && layerID !== main ? { layerID } : {}) }); edit({ elements: [...x.elements, e] }); setPick(e.id); setTab('Object'); };
-  const undo = () => { const b = past.current.pop(); if (b) { setD(b); lastAt.current = 0; } };
   const save = async () => { if (d !== p) await call('update', d); onClose(); };
   const leave = () => { if (d === p || confirm('Throw away your changes?')) onClose(); };
   const mediaOn = (id: string) => (id === mainMedia ? x.media : x.layerMedia?.[id]);
@@ -36,7 +36,6 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
   keys.current = e => {
     const t = e.target as HTMLElement;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-    if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     if (!el || el.locked) return;
     const by = e.shiftKey ? 20 : 2, to = ({ ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] } as Record<string, number[]>)[e.key], b = boxOf(el, theme);
     if (to) { e.preventDefault(); editEl({ box: { ...b, x: b.x + to[0], y: b.y + to[1] } }); }
@@ -48,7 +47,7 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
   const drawing = [...layers].reverse().filter(l => drawn(l.id)).map(l => ({ id: l.id, media: mediaOn(l.id) ?? theme.layerMedia?.[l.id], elements: M.partFor(x, l.id, main, screen?.id).elements }));
   const at = all.indexOf(x), inspected = inspect !== undefined ? (inspect === 'el' ? el?.source?.media?._0 : mediaOn(inspect)) : undefined;
 
-  return <Dialog title={`Edit slides: ${d.name}`} size="full" onClose={save} footer={<><button disabled={!past.current.length} onClick={undo}>Undo</button><span className="grow muted">{pick ? 'Drag to move, pull a corner to resize. Hold Alt to turn snapping off. Arrow keys nudge.' : 'Click something on the slide to change it.'}</span><button onClick={leave}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+  return <Dialog title={`Edit slides: ${d.name}`} size="full" onClose={save} footer={<>{undoing}<span className="grow muted">{pick ? 'Drag to move, pull a corner to resize. Hold Alt to turn snapping off. Arrow keys nudge.' : 'Click something on the slide to change it.'}</span><button onClick={leave}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="editor">
       <div className="strip">{all.map((y, i) => <button key={y.id} className="slide" aria-pressed={y === x} onClick={() => { setSid(y.id); setPick(undefined); }}><span className="thumb"><Canvas><Slide slide={y} theme={themeFor(show, d, y)} slideMedia /></Canvas></span><small>{i + 1} {y.label}</small></button>)}</div>
       <div className="layers"><h3>Layers</h3>

@@ -117,7 +117,7 @@ export class Outputs {
     }
     // A drawing process that dies is started again and put straight back on what is live.
     win.webContents.on('render-process-gone', () => { o.ready = false; setTimeout(() => { if (!win.isDestroyed()) win.reload(); }, 200); });
-    win.on('closed', () => { if (this.wins.get(id) === o) { this.wins.delete(id); o.ndi?.close(); this.deps.changed(); } });
+    win.on('closed', () => { if (this.wins.get(id) === o) { this.wins.delete(id); o.ndi?.close(); /* Another output may have the sound now. */ this.send(); this.deps.changed(); } });
     void win.loadFile(this.deps.page, { query: { kind } });
     return true;
   }

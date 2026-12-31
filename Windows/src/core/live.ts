@@ -8,6 +8,8 @@ export interface TimerRun { running: boolean; startedAt?: number; banked: number
 
 export interface LiveState {
   slide?: Cue; slideShownAt: number; announcement?: Cue; announceShownAt: number;
+  /** How much later than it was started a video on another layer really runs, in milliseconds. */
+  late?: Record<string, number>;
   media?: M.MediaRef; mediaStartedAt: number; mediaPausedAt?: number;
   /** Goes up each time media is started, so the same file started again counts as new, and a pause or a jump doesn't. */
   mediaPlay: number;
@@ -362,6 +364,16 @@ export class Live {
 
   musicClock(x: { at: number; long: number; playing: boolean }) { if (this.state.audio) this.set({ musicClock: { at: x.at, long: x.long, ...(x.playing ? { since: this.now() } : {}) } }); }
   pauseAudio(audioPaused: boolean) { this.set({ audioPaused }); }
+
+  /** The player that is heard is never moved to fit the clock, so the clock is moved to fit it. */
+  correct(clock: string, by: number) {
+    if (clock === `main ${this.state.mediaPlay}`) {
+      if (!this.state.media || this.state.mediaPausedAt) return;
+      const at = this.state.mediaStartedAt + by; if (this.lastMark?.startedAt === this.state.mediaStartedAt) this.lastMark.startedAt = at;
+      return this.set({ mediaStartedAt: at }, true);
+    }
+    const now = Object.entries(this.state.late ?? {}).slice(-20); this.set({ late: { ...Object.fromEntries(now), [clock]: (this.state.late?.[clock] ?? 0) + by } }, true);
+  }
 
   /** Holds, carries on or jumps to a time in the video that is on, without starting it over. */
   playback(x: { paused?: boolean; seek?: number }) {

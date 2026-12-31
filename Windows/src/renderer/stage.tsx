@@ -1,5 +1,6 @@
 // The stage display editor: what the band and speakers see. Layouts that show other outputs are the multiviews.
 import { useMemo, useState, type ReactNode } from 'react';
+import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
 import type { AppState } from '../core/api.ts';
 import { stageView, type StageView } from '../core/view.ts';
@@ -31,6 +32,7 @@ export function StageEditor({ s, start, onClose }: { s: AppState; start?: string
   const item = l?.items.find(i => i.id === pick), extra = l?.extras?.find(e => e.id === pick), stages = show.screens.filter(c => c.role === 'stage'), used = (c: M.ScreenConfig) => uses[c.id] ?? c.stageLayoutID ?? show.stageLayouts[0]?.id;
   const remove = () => { edit({ items: l.items.filter(i => i.id !== pick), ...(l.extras ? { extras: l.extras.filter(e => e.id !== pick) } : {}) }); setPick(undefined); };
   useNudge(item?.box ?? (extra && !extra.locked ? extra.box : undefined), box => (item ? change(item.id, { box }) : changeExtra(extra!.id, { box })), remove);
+  const undoing = useUndo({ list, folders, uses }, x => { setList(x.list); setFolders(x.folders); setUses(x.uses); });
   const dirty = list !== show.stageLayouts || folders !== (show.stageFolders ?? folders) || Object.keys(uses).length > 0;
   const save = async () => { if (dirty) await call('editShow', { stageLayouts: list, stageFolders: folders, ...(Object.keys(uses).length ? { screens: show.screens.map(c => (uses[c.id] ? { ...c, stageLayoutID: uses[c.id] } : c)) } : {}) }); onClose(); };
   const addLayout = (n: M.StageLayout) => { setList(all => [...all, n]); setID(n.id); setPick(undefined); }, copy = (x: M.StageLayout) => addLayout({ ...structuredClone(x), id: M.uuid(), name: x.name + ' copy' });
@@ -49,7 +51,7 @@ export function StageEditor({ s, start, onClose }: { s: AppState; start?: string
     { title: 'Move to', items: [{ title: 'No folder', on: !x.folder, run: () => setList(all => all.map(y => (y.id === x.id ? { ...y, folder: undefined } : y))) }, ...names.map(f => ({ title: f, on: x.folder === f, run: () => setList(all => all.map(y => (y.id === x.id ? { ...y, folder: f } : y))) })), { title: 'New folder…', run: () => setAsk({ title: 'New folder', ok: f => { setFolders([...new Set([...folders, f])]); setList(all => all.map(y => (y.id === x.id ? { ...y, folder: f } : y))); } }) }] },
     { title: 'Delete', danger: true, off: list.length < 2, run: () => { if (!confirm(`Delete the layout "${x.name}"?`)) return; const rest = list.filter(y => y.id !== x.id); setList(rest); if (x.id === l.id) setID(rest[0].id); } }];
   const row = (x: M.StageLayout): ReactNode => <button key={x.id} className="layer-item" aria-pressed={x.id === l.id} onClick={() => { setID(x.id); setPick(undefined); }} onContextMenu={e => { e.preventDefault(); setMenu({ at: { x: e.clientX, y: e.clientY }, items: folderMenu(x) }); }}>{x.name}{stages.some(c => used(c) === x.id) && <small className="good"> in use</small>}</button>;
-  return <Dialog title="Stage display layouts" size="full" onClose={save} footer={<><span className="grow muted">Drag to move, pull a corner to resize. Hold Alt to turn snapping off. Right-click a layout for more.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+  return <Dialog title="Stage display layouts" size="full" onClose={save} footer={<>{undoing}<span className="grow muted">Drag to move, pull a corner to resize. Hold Alt to turn snapping off. Right-click a layout for more.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="editor stage-editor">
       <div className="layers"><div className="row"><h3 className="grow">Layouts</h3><MenuButton className="quiet" label="+" title="New layout or folder" items={() => [{ title: 'New layout', run: () => addLayout({ id: M.uuid(), name: 'New layout', background: M.BLACK, items: [], folder: l.folder }) }, { title: 'New multiview of every output', run: () => addLayout(M.multiview(show)) }, { title: 'Copy of this one', run: () => copy(l) }, { title: 'New folder…', run: () => setAsk({ title: 'New folder', ok: f => setFolders([...new Set([...folders, f])]) }) }]} /></div>
         {list.filter(x => !x.folder).map(row)}

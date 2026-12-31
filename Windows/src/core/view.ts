@@ -16,7 +16,7 @@ export interface StageView {
   /** The video that is on, for its countdown; and what other outputs show, for a layout that watches them. */
   media?: ViewMedia; music?: LiveState['musicClock']; screens?: Record<string, ScreenView>;
 }
-export interface ViewMedia { ref: M.MediaRef; startedAt: number; pausedAt?: number; /** Different each time it's started. */ play: string }
+export interface ViewMedia { ref: M.MediaRef; startedAt: number; pausedAt?: number; /** Different each time it's started. */ play: string; /** Which clock it runs on, for the player that is heard to set it by. */ clock?: string }
 /** What one layer has on one screen; the layers are drawn in order, the first at the bottom. */
 export interface ViewLayer { id: string; media?: ViewMedia; slide?: ShownSlide; announcement?: ShownSlide; extra?: ShownSlide; props?: M.Prop[]; message?: M.SlideElement }
 export interface ScreenView {
@@ -109,10 +109,11 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
   const mediaOn = (id: string): ViewMedia | undefined => {
     if (id === mainMedia) {
       const ref = live.media ?? (live.logo ? show.logo : undefined);
-      if (ref) return { ref, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: live.media ? String(live.mediaPlay) : 'logo' };
+      if (ref) return { ref, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: live.media ? String(live.mediaPlay) : 'logo', ...(live.media ? { clock: `main ${live.mediaPlay}` } : {}) };
     }
     const l = live.layers[id], own = slideTheme?.layerMedia?.[id];
-    return l?.media ? { ref: l.media, startedAt: l.mediaAt, play: String(l.mediaAt) } : own && { ref: own, startedAt: live.slideShownAt, play: 'theme' };
+    const by = (clock: string, at: number) => ({ startedAt: at + (live.late?.[clock] ?? 0), clock });
+    return l?.media ? { ref: l.media, ...by(`${id} ${l.mediaAt}`, l.mediaAt), play: String(l.mediaAt) } : own && { ref: own, ...by(`theme ${live.slideShownAt}`, live.slideShownAt), play: 'theme' };
   };
   // A theme's own background shows only where no layer under the words has media.
   const under = on.slice(0, on.findIndex(l => l.id === main) + 1), themeBackground = !transparent && !show.noBackgrounds && !under.some(l => mediaOn(l.id));
@@ -152,7 +153,7 @@ export function stageView(lib: Lib, live: LiveState, layout: M.StageLayout, insi
   return {
     layout, current: ps, next, currentTheme: p && themeFor(show, p, ps?.slide), nextTheme: np && themeFor(show, np, next?.slide),
     itemName: p?.name ?? '', key: p && (p.playKey ?? chartKey(p)), chartKey: p && chartKey(p), message: live.stageMessage,
-    ...(live.media?.kind === 'video' ? { media: { ref: live.media, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: String(live.mediaPlay) } } : {}),
+    ...(live.media?.kind === 'video' ? { media: { ref: live.media, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: String(live.mediaPlay), clock: `main ${live.mediaPlay}` } } : {}),
     ...(live.audio && live.musicClock ? { music: live.musicClock } : {}),
     ...(shown.length ? { screens: Object.fromEntries(shown.flatMap(id => { const v = screenView(lib, live, id, false, true); return v ? [[id, v]] : []; })) } : {}),
   };

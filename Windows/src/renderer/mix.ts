@@ -27,6 +27,7 @@ class Bus {
     else if (this.tap) void this.tap.then(t => { try { this.into.disconnect(t); } catch { /* it wasn't joined */ } });
   }
 }
+const device = new WeakMap<HTMLMediaElement, string>();
 const buses = new Map<string, Bus>(), joined = new WeakMap<HTMLMediaElement, { bus: Bus; from: AudioNode }>();
 const busFor = (kind: string) => { const b = buses.get(kind) ?? new Bus(kind); buses.set(kind, b); return b; };
 
@@ -39,7 +40,7 @@ export function route(el: HTMLMediaElement, s: Sound) {
   }
   if (j) void j.bus.set(s.device, s.mix).catch(e => console.warn(`Sound: ${(e as Error).message}`));
   // A sound device that was unplugged leaves the sound on the computer's own.
-  else void (el as any).setSinkId?.(s.device ?? '').catch(() => (el as any).setSinkId('').catch(() => {}));
+  else if (device.get(el) !== (s.device ?? '')) { device.set(el, s.device ?? ''); void (el as any).setSinkId?.(s.device ?? '').catch(() => { device.delete(el); return (el as any).setSinkId('').catch(() => {}); }); }
 }
 export function leave(el: HTMLMediaElement) { joined.get(el)?.from.disconnect(); }
 /** The mix itself, for sound that doesn't come from a player. */

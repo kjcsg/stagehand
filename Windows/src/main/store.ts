@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import * as M from '../core/model.ts';
+import { same } from '../core/merge.ts';
 import { repair, starterPlaylist, starterPresentations, starterShow } from '../core/defaults.ts';
 
 export const LOCK = '.cuescreens-open';
@@ -34,6 +35,15 @@ export function otherHolder(root: string): string | undefined {
   } catch { return undefined; }
 }
 
+export function resolveIn(mediaDir: string, p: string): string | undefined {
+  const native = path.normalize(p);
+  if (fs.existsSync(native)) return native;
+  const rest = /[\\/]Media[\\/](.+)$/.exec(p)?.[1];
+  if (!rest) return undefined;
+  const here = path.join(mediaDir, ...rest.split(/[\\/]/).filter(x => x !== '..'));
+  return fs.existsSync(here) ? here : undefined;
+}
+
 const two = (n: number) => String(n).padStart(2, '0');
 const dayName = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
@@ -44,6 +54,10 @@ export class Store {
   /** Opened while someone else has it, or show.json couldn't be read: nothing is written. */
   readOnly: boolean;
   problems: string[] = [];
+  /** How much of it couldn't be read. Those things are still there, so nothing may treat them as deleted. */
+  unread = 0;
+  /** Something has been saved since it was opened. */
+  changed = false;
   onChange: (c: Change) => void = () => {};
   onProblem: () => void = () => {};
 
@@ -71,11 +85,12 @@ export class Store {
     if (!fresh) {
       try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
         // There but unreadable (a dropped share, permissions) isn't a first launch: never write over it.
-        this.readOnly = true;
+        this.readOnly = true; this.unread++;
         this.problem(`show.json couldn't be read (${(e as Error).message}). Nothing will be saved until it can be.`);
       }
     }
     try { this.show = text === undefined ? starterShow() : M.show(JSON.parse(text.replace(/^\ufeff/, ''))); } catch {
+      this.unread++;
       const aside = `show.unreadable-${Math.floor(Date.now() / 1000)}.json`;
       this.show = starterShow();
       try { if (!this.readOnly) fs.renameSync(file, path.join(this.root, aside)); this.showDirty = true; this.problem(`show.json was damaged. It's kept as ${aside}, and the app started with default settings.`); }
@@ -92,7 +107,7 @@ export class Store {
         if (this.files.has(p.id)) { p.id = M.uuid(); this.dirty.add(p.id); }
         this.files.set(p.id, f);
         list.push(p);
-      } catch (e) { this.problem(`${f} couldn't be read, so it was left out (${(e as Error).message}).`); }
+      } catch (e) { this.unread++; this.problem(`${f} couldn't be read, so it was left out (${(e as Error).message}).`); }
     }
     if (fresh && !names.length) {
       list.push(...starterPresentations());
@@ -199,7 +214,14 @@ export class Store {
   undo() { const s = this.undoStack.pop(); if (s) { this.redoStack.push({ show: this.show, presentations: this.presentations }); this.restore(s.before); } }
   redo() { const s = this.redoStack.pop(); if (s) { this.undoStack.push({ key: 'redo', at: 0, before: { show: this.show, presentations: this.presentations } }); this.restore(s); } }
 
-  private restore(to: Snapshot) {
+  /** What syncing made of it. Undo starts afresh, since going back would take away what others did. */
+  take(to: Snapshot) {
+    const was = new Map(this.presentations.map(p => [p.id, p])), presentations = to.presentations.map(p => { const o = was.get(p.id); return o && same(o, p) ? o : p; }), show = same(this.show, to.show) ? this.show : to.show;
+    if (show === this.show && presentations.length === was.size && presentations.every(p => was.get(p.id) === p)) return;
+    this.undoStack = []; this.redoStack = [];
+    this.restore({ show, presentations }, true);
+  }
+  private restore(to: Snapshot, lookToo = false) {
     const was = this.presentations;
     for (const p of was) if (!to.presentations.some(x => x.id === p.id)) {
       const f = this.files.get(p.id);
@@ -218,7 +240,7 @@ export class Store {
     // Undo never changes the look the room is seeing.
     const old = this.show;
     if (to.show !== old) {
-      this.show = { ...to.show, lookID: to.show.looks.some(l => l.id === old.lookID) ? old.lookID : to.show.lookID };
+      this.show = lookToo ? to.show : { ...to.show, lookID: to.show.looks.some(l => l.id === old.lookID) ? old.lookID : to.show.lookID };
       this.showDirty = true;
       this.onChange({ show: this.show, old });
     }
@@ -246,7 +268,7 @@ export class Store {
     if (this.readOnly) return;
     clearTimeout(this.timer);
     if (!this.unsaved) return;
-    this.backup();
+    this.backup(); this.changed = true;
     let failed = '';
     for (const id of [...this.dirty]) {
       const p = this.presentations.find(x => x.id === id);
@@ -328,14 +350,7 @@ export class Store {
    * Where a media file is on this computer. The library stores whole paths, so one made on the Mac or copied from
    * elsewhere points at a folder that isn't here; the part after its Media folder is looked for in this library's.
    */
-  resolveMedia(p: string): string | undefined {
-    const native = path.normalize(p);
-    if (fs.existsSync(native)) return native;
-    const rest = /[\\/]Media[\\/](.+)$/.exec(p)?.[1];
-    if (!rest) return undefined;
-    const here = path.join(this.mediaDir, ...rest.split(/[\\/]/).filter(x => x !== '..'));
-    return fs.existsSync(here) ? here : undefined;
-  }
+  resolveMedia(p: string) { return resolveIn(this.mediaDir, p); }
 
   /** Copies a file into the library's Media folder, unless it's there, and gives its new path. */
   addMedia(file: string): string {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
 import { importText, isSheet } from '../core/import.ts';
 import { lyricsText, parseLyrics } from '../core/lyrics.ts';
@@ -36,10 +37,10 @@ export function NewSong({ folder, onClose, onMade }: { folder?: string; onClose:
 }
 
 export function Details({ s, p, folders, onClose }: { s: AppState; p: M.Presentation; folders: string[]; onClose: () => void }) {
-  const [d, set] = useState(p), key = chartKey(p);
+  const [d, set] = useState(p), key = chartKey(p), undoing = useUndo({ d }, x => set(x.d));
   const edit = (x: Partial<M.Presentation>) => set({ ...d, ...x }), ccli = (x: Partial<M.CCLIInfo>) => edit({ ccli: { ...d.ccli, ...x } });
   const save = async () => { if (d !== p) await call('update', { ...d, name: d.name.trim() || p.name }); onClose(); };
-  return <Dialog title="Details" size="wide" onClose={save} footer={<><span className="grow" /><button onClick={() => { if (d === p || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+  return <Dialog title="Details" size="wide" onClose={save} footer={<>{undoing}<span className="grow" /><button onClick={() => { if (d === p || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="row"><Field label="Name"><input value={d.name} onChange={e => edit({ name: e.target.value })} /></Field>
       <Field label="Type"><Pick label="Type" value={d.kind} set={kind => edit({ kind })} options={M.KINDS} /></Field>
       <Field label="Folder"><Pick label="Folder" value={M.folderOf(d)} set={folder => edit({ folder })} options={folders.map(f => ({ id: f, title: f }))} /></Field>
@@ -84,13 +85,14 @@ export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
   // The background picture is moved by its own settings, so its box comes from them.
   const a = t.media?.adjust ?? {}, z = a.zoom ?? 1, held = t.media && { x: 960 + (a.offsetX ?? 0) - 960 * z, y: 540 + (a.offsetY ?? 0) - 540 * z, w: 1920 * z, h: 1080 * z };
   const move = (id: string, b: M.Box) => (id === 'words' ? edit({ textBox: b }) : id === 'media' ? edit({ media: { ...t.media!, adjust: { ...a, zoom: Math.max(0.05, b.w / 1920), offsetX: Math.round(b.x + b.w / 2 - 960), offsetY: Math.round(b.y + b.h / 2 - 540) } } }) : thing(id, { box: b }));
+  const undoing = useUndo({ list, types, folders }, x => { setList(x.list); setTypes(x.types); setFolders(x.folders); });
   const dirty = list !== s.show.themes || types !== (s.show.typeThemes ?? types) || folders !== (s.show.themeFolders ?? folders), save = async () => { if (dirty) await call('editShow', { themes: list, typeThemes: types, themeFolders: folders }); onClose(); };
   const add = (x: Partial<M.SlideElement>) => { const e = M.element(x.kind === 'shape' || x.kind === 'media' ? x : { ...x, style: structuredClone(t.text) }); edit({ elements: [...things, e] }); setPick(e.id); };
   useNudge(pick === 'words' ? t.textBox : el && !el.locked ? el.box : undefined, b => move(pick!, b), el && (() => { edit({ elements: things.filter(e => e !== el) }); setPick('words'); }));
   return <Dialog title="Themes" size="full" onClose={save} footer={<>
     <button onClick={() => { const n = { ...structuredClone(t), id: M.uuid(), name: t.name + ' copy' }; setList([...list, n]); setID(n.id); }}>Duplicate</button>
     <button className="danger" disabled={list.length < 2} onClick={() => { if (!confirm(`Delete the theme "${t.name}"?`)) return; const l = list.filter(x => x.id !== t.id); setList(l); setID(l[0].id); }}>Delete</button>
-    <span className="grow muted">Drag things to move them, pull a corner to resize.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+    {undoing}<span className="grow muted">Drag things to move them, pull a corner to resize.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="editor three"><div className="layers">
       <div className="field"><span>Theme</span><ThemePicker show={draft} value={t.id} set={v => { if (v) { setID(v); setPick('words'); } }} /></div>
       <Field label="Name"><input value={t.name} onChange={e => edit({ name: e.target.value })} /></Field><Field label="Folder"><Pick label="Folder" value={t.folder ?? ''} set={v => (v === '+' ? setAsking(true) : edit({ folder: v || undefined }))} options={[{ id: '', title: 'No folder' }, ...names.map(f => ({ id: f, title: f })), { id: '+', title: 'New folder…' }]} /></Field>

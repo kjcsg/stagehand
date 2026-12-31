@@ -103,7 +103,7 @@ function DrawLayer({ l, v, clock, sound }: { l: ViewLayer; v: ScreenView; clock:
   const fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.2, seconds(v.slideTransition)), direction: 'left' }, m = l.media;
   return <>
     <LayerOf<ViewMedia> id={m && [m.ref.id, m.ref.path, m.play].join('|')} item={m} transition={v.mediaTransition} opaque>
-      {(x, leaving) => <Media m={x.ref} live play={x.play} startedAt={x.startedAt} pausedAt={x.pausedAt} sound={leaving ? undefined : sound} />}
+      {(x, leaving) => <Media m={x.ref} live play={x.play} startedAt={x.startedAt} pausedAt={x.pausedAt} clock={x.clock} sound={leaving ? undefined : sound} />}
     </LayerOf>
     <Canvas top>
       <LayerOf id={l.slide?.key} item={l.slide} transition={v.slideTransition}>{slide}</LayerOf>

@@ -16,7 +16,7 @@ const ending = (d: Deck, m: M.MediaRef) => { d.onEnd = () => { if (afterOf(m) !=
 export const SharedVideo = createContext(false);
 const decks = new Map<string, Deck>();
 /** A canvas, or two with the blurred copy behind, that a shared player draws on. */
-function Drawn({ m, play, startedAt, pausedAt, sound, bad }: { m: M.MediaRef; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound; bad: () => void }) {
+function Drawn({ m, play, startedAt, pausedAt, sound, clock, bad }: { m: M.MediaRef; clock?: string; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound; bad: () => void }) {
   const front = useRef<HTMLCanvasElement>(null), back = useRef<HTMLCanvasElement>(null), blur = !!m.adjust?.blurFill, key = JSON.stringify([m.id, m.path, play ?? startedAt]);
   useLayoutEffect(() => {
     let d = decks.get(key);
@@ -27,7 +27,7 @@ function Drawn({ m, play, startedAt, pausedAt, sound, bad }: { m: M.MediaRef; pl
     return () => { if (on.map(c => mine.hide(c)).pop()) queueMicrotask(() => { if (mine.empty && decks.get(key) === mine) { decks.delete(key); mine.release(); } }); };
   }, [key, blur]);
   useEffect(() => { const d = decks.get(key); if (d) { d.set(m); ending(d, m); } }, [key, m]);
-  useEffect(() => decks.get(key)?.follow(startedAt, pausedAt), [key, startedAt, pausedAt]);
+  useEffect(() => decks.get(key)?.follow(startedAt, pausedAt, clock), [key, startedAt, pausedAt, clock]);
   useMoving(m, front, () => decks.get(key), [key]);
   // Only the screen with the sound changes it, and it goes quiet when that screen lets go.
   useEffect(() => { const d = decks.get(key); if (!d || !sound) return; d.hear(sound); return () => d.hear(undefined); }, [key, soundKey(sound)]);
@@ -65,14 +65,14 @@ export function Framed({ m, back, children }: { m: M.MediaRef; back?: (s: CSSPro
 }
 
 /** A picture, video or color filling its frame. A live video follows the clock, so every screen shows the same moment. */
-export const Media = memo(function Media({ m, live, play, startedAt, pausedAt, sound }: { m: M.MediaRef; live: boolean; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound }) {
+export const Media = memo(function Media({ m, live, play, startedAt, pausedAt, sound, clock }: { m: M.MediaRef; live: boolean; clock?: string; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound }) {
   const a = m.adjust ?? {}, ref = useRef<HTMLVideoElement>(null), [bad, setBad] = useState(false), deck = useRef<Deck>(undefined), src = mediaURL(m.path);
   useEffect(() => setBad(false), [m.path]);
   // One screen on its own plays the video itself; copying it is only for sharing, soft loops and the blurred copy.
   const many = useContext(SharedVideo), drawn = live && m.kind === 'video' && (many || !!a.softLoop || !!a.blurFill), own = live && m.kind === 'video' && !drawn && !bad;
   useLayoutEffect(() => { if (!own || !ref.current) return; const d = (deck.current = new Deck(m, ref.current)); return () => { d.release(true); deck.current = undefined; }; }, [own, m.path]);
   useEffect(() => { const d = deck.current; if (d) { d.set(m); ending(d, m); } }, [m, own]);
-  useEffect(() => deck.current?.follow(startedAt, pausedAt), [m.path, own, startedAt, pausedAt]);
+  useEffect(() => deck.current?.follow(startedAt, pausedAt, clock), [m.path, own, startedAt, pausedAt, clock]);
   useMoving(m, ref, () => deck.current, [own]);
   useEffect(() => deck.current?.hear(sound), [m.path, own, soundKey(sound)]);
 
@@ -82,7 +82,7 @@ export const Media = memo(function Media({ m, live, play, startedAt, pausedAt, s
   if (m.kind === 'camera' || m.kind === 'ndi') return <div className="fill input"><span>◉</span>{M.mediaName(m)}</div>;
   // A missing file is black in the room and named in the operator's previews.
   if (bad || (m.kind !== 'image' && m.kind !== 'video')) return live ? null : <div className="fill missing">{bad ? 'Missing: ' : ''}{M.mediaName(m)}</div>;
-  if (drawn) return <Drawn m={m} play={play} startedAt={startedAt} pausedAt={pausedAt} sound={sound} bad={() => setBad(true)} />;
+  if (drawn) return <Drawn m={m} play={play} startedAt={startedAt} pausedAt={pausedAt} clock={clock} sound={sound} bad={() => setBad(true)} />;
   const pic = (s: CSSProperties) => (m.kind === 'image' ? <img src={src} style={s} onError={() => setBad(true)} draggable={false} />
     : <video crossOrigin="anonymous" ref={live ? ref : undefined} src={src + (live ? '' : `#t=${m.thumbAt ?? (a.inPoint ?? 0) + 0.5}`)} style={s} muted playsInline preload={live ? 'auto' : 'metadata'} onError={() => setBad(true)} />);
   return <Framed m={m} back={a.blurFill ? pic : undefined}>{pic}</Framed>;

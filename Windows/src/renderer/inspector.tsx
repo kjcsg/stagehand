@@ -1,5 +1,6 @@
 // The media inspector: how a picture or video plays and looks, and what it does as it plays.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
 import type { Prefs } from '../core/api.ts';
 import { afterOf, plainEnd, playbackOf, type After, type Playback } from '../core/playing.ts';
@@ -58,10 +59,11 @@ const EFFECTS: Effect[] = [['Opacity', 'opacity', 1, 0, 1, '%'], ['Zoom', 'zoom'
 
 function Inspector({ m: given, show, set: save, onClose, where, deck }: Parameters<typeof MediaInspector>[0] & { deck?: Deck }) {
   const [prefs, setPrefs] = useState<Prefs>(), [m, setM] = useState(given), [tab, setTab] = useState<(typeof TABS)[number]>('Info'), [size, setSize] = useState(''), [fps, setFps] = useState(30), [known, setKnown] = useState(false), [bad, setBad] = useState(false), [cropping, setCropping] = useState(!!given.adjust?.crop);
-  const now = useRef(m), keep = useRef(save), waiting = useRef<ReturnType<typeof setTimeout>>(undefined); keep.current = save;
+  const found = useRef(false), now = useRef(m), keep = useRef(save), waiting = useRef<ReturnType<typeof setTimeout>>(undefined); keep.current = save;
   // The picture here follows at once; the library and the screens a few times a second while something is dragged.
   const store = () => { clearTimeout(waiting.current); waiting.current = undefined; keep.current(now.current); };
   const set = (x: Partial<M.MediaRef>) => { now.current = { ...now.current, ...x }; setM(now.current); waiting.current ??= setTimeout(store, 100); }, adjust = (x: Partial<M.MediaAdjust>) => set({ adjust: { ...now.current.adjust, ...x } });
+  const undoing = useUndo({ m }, x => { now.current = x.m; setM(x.m); waiting.current ??= setTimeout(store, 100); }, found);
   useEffect(() => () => { if (waiting.current) store(); }, []);
   const a = m.adjust ?? {}, video = m.kind === 'video', input = m.kind === 'camera' || m.kind === 'ndi', plays = !!deck, long = m.duration ?? 0, from = a.inPoint ?? 0, to = a.outPoint ?? long, here = () => frameAt(deck!.time, fps) / fps;
   const tabs = TABS.filter(t => (t !== 'Effects' || m.kind !== 'audio') && (t !== 'Markers' || video));
@@ -70,7 +72,7 @@ function Inspector({ m: given, show, set: save, onClose, where, deck }: Paramete
   useEffect(() => deck?.hear({ volume: prefs?.previewVolume ?? 1, device: prefs?.previewDevice }), [prefs, m.muted]);
   useEffect(() => {
     if (!deck) { if (m.kind === 'image') { const i = new Image(); i.onload = () => setSize(`${i.naturalWidth} × ${i.naturalHeight}`); i.src = mediaURL(m.path); } return; }
-    const look = () => { if (deck.size.w) setSize(`${deck.size.w} × ${deck.size.h}`); if (deck.duration && Math.abs((now.current.duration ?? 0) - deck.duration) > 0.01) set({ duration: deck.duration }); };
+    const look = () => { if (deck.size.w) setSize(`${deck.size.w} × ${deck.size.h}`); if (deck.duration && Math.abs((now.current.duration ?? 0) - deck.duration) > 0.01) { found.current = true; set({ duration: deck.duration }); } };
     look(); deck.v0.addEventListener('loadedmetadata', look); deck.onError = () => setBad(true); if (deck.failed) setBad(true);
     return () => deck.v0.removeEventListener('loadedmetadata', look);
   }, [deck]);
@@ -88,7 +90,7 @@ function Inspector({ m: given, show, set: save, onClose, where, deck }: Paramete
       <div className="field"><span>Line up</span><div className="nine">{[0, 50, 100].flatMap(y => [0, 50, 100].map(x => <button key={`${x}${y}`} aria-label={`${['top', 'middle', 'bottom'][y / 50]} ${['left', 'center', 'right'][x / 50]}`} aria-pressed={(a.alignX ?? 50) === x && (a.alignY ?? 50) === y} onClick={() => adjust({ alignX: x, alignY: y })} />))}</div></div></div>
     <div className="row"><Check label="Flip left to right" on={!!a.flipH} set={flipH => adjust({ flipH })} /><Check label="Flip upside down" on={!!a.flipV} set={flipV => adjust({ flipV })} /><Check label="Crop" on={cropping} set={on => { setCropping(on); if (!on) adjust({ crop: undefined }); }} /></div>
     {cropping && <>{trim('Left', 'l')}{trim('Right', 'r')}{trim('Top', 't')}{trim('Bottom', 'b')}</>}</>;
-  return <Dialog title={M.mediaName(m)} size="wide" onClose={onClose} footer={<><span className="grow muted">{where}</span><button className="primary" onClick={onClose}>Done</button></>}>
+  return <Dialog title={M.mediaName(m)} size="wide" onClose={onClose} footer={<>{undoing}<span className="grow muted">{where}</span><button className="primary" onClick={onClose}>Done</button></>}>
     <div className="split inspector"><div>
       <div className="thumb still">{bad ? <div className="fill missing">Missing: {M.mediaName(m)}</div> : video ? <Preview deck={deck!} m={m} /> : m.kind === 'audio' ? <span className="note">♪</span> : <Media m={m} live={m.kind === 'camera' || m.kind === 'ndi'} />}</div>
       {plays && <Transport deck={deck} m={m} fps={fps} long={long} adjust={adjust} />}

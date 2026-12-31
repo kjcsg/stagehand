@@ -39,6 +39,8 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   control?: Control;
   /** Where video sound and music come out, when it isn't simply left and right. */
   routes?: { video?: Route; music?: Route };
+  /** The folder this computer keeps in step with. */
+  sync?: { folder: string; auto: boolean; at?: number };
   /** What works video out. It counts from the next start. */
   decode?: 'auto' | 'processor';
 }
@@ -67,7 +69,7 @@ export interface AppState {
   show: M.ShowConfig; presentations: M.Presentation[]; live: LiveState;
   displays: DisplayInfo[]; surfaces: Surface[]; surfaceStates: SurfaceState[]; screensOff: string[]; outputsOn: boolean; audible: boolean; ndi: string; prefs: Prefs; test: TestPicture;
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
-  control: ControlState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger };
+  control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger };
 }
 /** A change to part of the state; presentations come one at a time. */
 export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** How far an import has come. */ importing?: string; /** Something to tell the operator. */ say?: string };
@@ -80,6 +82,12 @@ export interface ProResult { added: Partial<Record<ProPart, number>>; copied: nu
 export interface PlanType { id: string; name: string }
 export interface PlanInfo { id: string; title: string; dates: string; date?: string }
 export interface PlanResult { playlist: string; name: string; /** It was brought in before, and is now up to date. */ again: boolean; notes: string[] }
+export interface SyncState {
+  /** What it is doing now; empty when it isn't. */
+  doing: string; error?: string; /** Another computer is at it. */ wait?: string;
+  /** This many presentations were deleted on another computer, which is enough to ask first. */
+  many?: number; missing?: number; copied?: { up: number; down: number }; notes: { at: number; text: string }[];
+}
 export type SongSite = 'songselect' | 'multitracks' | 'hymnary';
 
 export interface Commands {
@@ -114,6 +122,8 @@ export interface Commands {
   setTest(t: TestPicture): void;
   checkUpdates(): UpdateNews;
   openRelease(page: string): void;
+  /** Asks for the shared folder. */
+  syncChoose(): void; syncNow(sure?: boolean): void; syncStop(): void;
   /** Looks for a song in the web browser. */
   findSong(site: SongSite, words: string): void;
   planTypes(): PlanType[]; plans(type: string): PlanInfo[]; planImport(type: PlanType, plan: PlanInfo): PlanResult;

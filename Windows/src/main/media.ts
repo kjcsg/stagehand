@@ -28,7 +28,7 @@ export function serveMedia(resolve: (p: string) => string | undefined) {
       // The mix may only take in sound that is marked as anyone's to use; only this app's windows can ask for it.
       const headers: Record<string, string> = { 'access-control-allow-origin': '*', 'content-type': type, 'accept-ranges': 'bytes', 'content-length': String(Math.max(0, end - start + 1)) };
       if (m) headers['content-range'] = `bytes ${start}-${end}/${size}`;
-      const body = size ? (Readable.toWeb(fs.createReadStream(file, { start, end })) as ReadableStream) : null;
+      const body = size ? (Readable.toWeb(fs.createReadStream(file, { start, end, highWaterMark: 1 << 20 })) as ReadableStream) : null;
       return new Response(body, { status: m ? 206 : 200, headers });
     } catch { return new Response(null, { status: 404 }); }
   });
