@@ -9,6 +9,9 @@ import { screenView } from '../src/core/view.ts';
 import { importFile } from '../src/core/import.ts';
 import { readRTF } from '../src/core/rtf.ts';
 import { attachChords, moveChords, nashville, transpose, guessKey } from '../src/core/chords.ts';
+import { slideForKey } from '../src/core/keys.ts';
+import { mediaIn, unused } from '../src/core/files.ts';
+import { newer } from '../src/core/version.ts';
 import { reworded } from '../src/core/lyrics.ts';
 import { walls } from '../src/core/wall.ts';
 import { Bible } from '../src/core/bible.ts';
@@ -290,4 +293,21 @@ test('displays share a window when it would cover nothing else', () => {
   assert.deepEqual(ids(walls([d(1, -1920), d(2, 1920), d(3, 3840)])), ['1', '23']);
   assert.deepEqual(ids(walls([d(1, 0), d(2, 1920), d(3, 0, 1080)], [[1, 3]])), ['13', '2']);
   assert.deepEqual(ids(walls([d(1, 0), d(2, 1920, 0, 1920, 1080, 1.5)])), ['1', '2']);
+});
+
+test('a section key goes to its section, then to the next with the same key', () => {
+  const g = (name: string, n = 1) => ({ name, slides: Array.from({ length: n }, () => M.textSlide('x')) }), p = M.presentation({ name: 'K', kind: 'song', groups: [g('Verse 1', 2), g('Chorus'), g('Verse 2'), g('Chorus')] });
+  const kinds = [{ name: 'verse 1', color: M.WHITE, key: 'A' }, { name: 'Chorus', color: M.WHITE, key: 'C' }], go = (k: string, live?: number) => slideForKey(M.ordered(p), kinds, k, live);
+  assert.equal(go('a'), 0); assert.equal(go('c'), 2); assert.equal(go('c', 2), 4); assert.equal(go('c', 4), 2); assert.equal(go('z'), undefined);
+});
+test('the copyright line goes on the first slide with words', () => {
+  const { live, on, lib } = setup(), p = M.presentation({ name: 'Hymn', kind: 'song', ccli: { author: 'A. Writer', songNumber: '12' }, groups: [{ name: 'V', slides: [M.textSlide(''), M.textSlide('One'), M.textSlide('Two')] }] });
+  lib.presentations.push(p); lib.show.copyright = { on: true, where: 'first', license: '99', size: 24 };
+  const line = (index: number) => { live.trigger({ presentationID: p.id, index }); return on('Front Screens', 'slide').slide!.slide.elements.find(e => e.id === 'copyright')?.text; };
+  assert.equal(line(0), undefined); assert.match(line(1)!, /Hymn by A\. Writer .* CCLI Song #12 .* CCLI License #99/); assert.equal(line(2), undefined);
+});
+test('versions, and media nothing uses', () => {
+  assert.ok(newer('v0.10.0', '0.9.9')); assert.ok(newer('1.0.0', '1.0.0-beta.2')); assert.ok(newer('1.0.0-beta.10', '1.0.0-beta.2')); assert.ok(!newer('0.3.0', '0.3.0'));
+  const data = { a: [{ media: { path: 'D:\\Lib\\Media\\Sky.PNG', kind: 'image' } }], logoPath: '/x/logo.png' };
+  assert.equal(mediaIn(data).length, 1); assert.deepEqual(unused(['sky.png', 'logo.png', 'old/spare.mp4'], data), ['old/spare.mp4']);
 });

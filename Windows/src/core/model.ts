@@ -144,6 +144,11 @@ export interface LowerThird {
   line1: TextStyle; line2: TextStyle; lineGap: number; motion: 'slide' | 'wipe' | 'rise' | 'fade' | 'cut'; duration: number;
 }
 
+/** `key` is the letter that jumps to a section of this name. */
+export interface NamedColor { name: string; color: RGBA; key?: string }
+export interface Copyright { on: boolean; where: 'first' | 'last' | 'both' | 'every'; license: string; size: number }
+export const copyrightOf = (s: ShowConfig): Copyright => ({ on: false, where: 'first', license: '', size: 24, ...s.copyright });
+
 /** One key, the action's name, holding its values: {"setLook": {"_0": id}}. */
 export type Action = Record<string, any>;
 
@@ -152,7 +157,8 @@ export interface ShowConfig {
   props: Prop[]; messages: MessageDef[]; timers: TimerDef[]; macros: Macro[]; media: MediaRef[]; logo?: MediaRef;
   slideTransition: Transition; mediaTransition: Transition; typeThemes?: Record<string, string>;
   lowerThirds: LowerThird[]; serviceTimes: ServiceTime[];
-  layers?: LayerDef[]; mainLayerID?: string; mainMediaLayerID?: string; mainScreenID?: string; folders?: string[]; serviceFolders?: string[]; mediaFolders?: string[]; themeFolders?: string[]; [other: string]: unknown;
+  layers?: LayerDef[]; mainLayerID?: string; mainMediaLayerID?: string; mainScreenID?: string; folders?: string[]; serviceFolders?: string[]; mediaFolders?: string[]; themeFolders?: string[];
+  copyright?: Copyright; sections?: NamedColor[]; labels?: NamedColor[]; favoriteTransitions?: Transition[]; noBackgrounds?: boolean; [other: string]: unknown;
 }
 
 // MARK: Making values
@@ -242,15 +248,19 @@ export function slide(v: Raw = {}): Slide {
 }
 export const textSlide = (text: string, label = ''): Slide => slide({ label, elements: [element({ text })] });
 
-/** Group colors, by the start of the group's name. */
+/** Section colors, by the start of the section's name. */
+export const SECTIONS: NamedColor[] = ([
+  ['Verse', '#7D93AB'], ['Chorus', '#B68E8C'], ['Pre', '#BBA67F'], ['Bridge', '#9D90B3'], ['Tag', '#88A59B'], ['Intro', '#7E868F'],
+  ['Outro', '#7E868F'], ['Ending', '#7E868F'], ['Interlude', '#8CA7B5'], ['Instrumental', '#8CA7B5'], ['Vamp', '#AA8FA2'],
+  ['Title', '#A9C6D8'], ['Scripture', '#91A98C'], ['Point', '#B7AA84'],
+] as const).map(([name, c]) => ({ name, color: hex(c)! }));
+let sections = SECTIONS;
+/** The library's own section colors, for sections made from now on. */
+export const useSections = (l?: NamedColor[]) => { sections = l ?? SECTIONS; };
 export function groupColor(name: string): RGBA {
-  const table: [string, string][] = [
-    ['verse', '#7D93AB'], ['chorus', '#B68E8C'], ['pre', '#BBA67F'], ['bridge', '#9D90B3'], ['tag', '#88A59B'], ['intro', '#7E868F'],
-    ['outro', '#7E868F'], ['ending', '#7E868F'], ['interlude', '#8CA7B5'], ['instrumental', '#8CA7B5'], ['vamp', '#AA8FA2'],
-    ['title', '#A9C6D8'], ['scripture', '#91A98C'], ['point', '#B7AA84'],
-  ];
-  const n = name.toLowerCase();
-  return hex(table.find(([k]) => n.startsWith(k))?.[1] ?? '#8B939C')!;
+  // The longest name that fits, so "Chorus 2" can differ from "Chorus".
+  const n = name.toLowerCase(), hit = sections.filter(x => x.name && n.startsWith(x.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0];
+  return { ...(hit?.color ?? hex('#8B939C')!) };
 }
 export function group(v: Raw): SlideGroup {
   const g = under<SlideGroup>({ id: uuid(), name: 'Group', color: undefined as unknown as RGBA, slides: [] }, v);

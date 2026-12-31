@@ -113,8 +113,11 @@ export function Popover({ label, children, className, title, right }: { label: R
   const [at, set] = useState<DOMRect>(), ref = useRef<HTMLDivElement>(null), close = () => set(undefined), [pos, setPos] = useState({ left: 0, top: 0 });
   useLayoutEffect(() => {
     if (!at) return;
-    const r = ref.current!.getBoundingClientRect();
-    setPos({ left: Math.max(6, Math.min(right ? at.right - r.width : at.left, innerWidth - r.width - 6)), top: Math.max(6, Math.min(at.bottom + 4, innerHeight - r.height - 6)) });
+    const place = () => { const r = ref.current?.getBoundingClientRect(); if (r) setPos({ left: Math.max(6, Math.min(right ? at.right - r.width : at.left, innerWidth - r.width - 6)), top: Math.max(6, Math.min(at.bottom + 4, innerHeight - r.height - 6)) }); };
+    place();
+    // What is inside can grow after it opens.
+    const o = new ResizeObserver(place); o.observe(ref.current!);
+    return () => o.disconnect();
   }, [at]);
   useEffect(() => {
     if (!at) return;
@@ -146,7 +149,7 @@ function ThemeGrid({ show, value, set, none, slide }: { show: M.ShowConfig; valu
   </div>;
 }
 
-const KINDS: { id: M.Transition['kind']; title: string }[] = [{ id: 'cut', title: 'Cut' }, { id: 'dissolve', title: 'Dissolve' }, { id: 'dip', title: 'Dip to black' }, { id: 'push', title: 'Push' }, { id: 'cover', title: 'Cover' }, { id: 'wipe', title: 'Wipe' }, { id: 'zoom', title: 'Zoom' }];
+export const KINDS: { id: M.Transition['kind']; title: string }[] = [{ id: 'cut', title: 'Cut' }, { id: 'dissolve', title: 'Dissolve' }, { id: 'dip', title: 'Dip to black' }, { id: 'push', title: 'Push' }, { id: 'cover', title: 'Cover' }, { id: 'wipe', title: 'Wipe' }, { id: 'zoom', title: 'Zoom' }];
 export function TransitionBox({ label, value, set, usual }: { label: string; value?: M.Transition; set: (t: M.Transition | undefined) => void; /** What none is called, when that is a choice. */ usual?: string }) {
   const moves = value && ['push', 'cover', 'wipe'].includes(value.kind);
   return <Field label={label}><span className="row"><Pick label={label} value={value?.kind ?? ''} set={v => set(v ? { duration: 0.5, direction: 'left', ...value, kind: v as M.Transition['kind'] } : undefined)} options={[...(usual ? [{ id: '' as string, title: usual }] : []), ...KINDS]} />

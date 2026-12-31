@@ -40,7 +40,7 @@ function LayerItem<T>({ e, opaque, done, children }: { e: Entry<T>; opaque: bool
 }
 
 /** Shows one thing at a time and goes from one to the next with its transition. */
-function LayerOf<T>({ id, item, transition, opaque = false, children }: { id?: string; item?: T; transition: M.Transition; opaque?: boolean; children: (item: T, leaving: boolean) => ReactNode }) {
+export function LayerOf<T>({ id, item, transition, opaque = false, children }: { id?: string; item?: T; transition: M.Transition; opaque?: boolean; children: (item: T, leaving: boolean) => ReactNode }) {
   const shown = id !== undefined && item !== undefined;
   const [list, setList] = useState<Entry<T>[]>(() => (shown ? [{ key: '0', item, enter: CUT }] : [])), [last, setLast] = useState(id), [count, setCount] = useState(1);
   let entries = list;

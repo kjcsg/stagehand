@@ -1,6 +1,7 @@
 // The media inspector: how a picture or video plays and looks, and what it does as it plays.
 import { useEffect, useRef, useState } from 'react';
 import * as M from '../core/model.ts';
+import type { Prefs } from '../core/api.ts';
 import { endOf, formatTime } from '../core/live.ts';
 import { ActionList } from './actions.tsx';
 import { call } from './bridge.ts';
@@ -11,13 +12,15 @@ const TABS = ['Info', 'Playback', 'Picture', 'Effects', 'Markers'] as const;
 const clock = (s: number) => `${formatTime(s)}.${String(Math.floor((s % 1) * 10))}`;
 
 export function MediaInspector({ m: given, show, set: save, onClose, where }: { m: M.MediaRef; show: M.ShowConfig; set: (m: M.MediaRef) => void; onClose: () => void; where: string }) {
-  const [m, setM] = useState(given), [tab, setTab] = useState<(typeof TABS)[number]>('Info'), [at, setAt] = useState(0), [size, setSize] = useState(''), [playing, setPlaying] = useState(false);
+  const [prefs, setPrefs] = useState<Prefs>(), [m, setM] = useState(given), [tab, setTab] = useState<(typeof TABS)[number]>('Info'), [at, setAt] = useState(0), [size, setSize] = useState(''), [playing, setPlaying] = useState(false);
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null), a = m.adjust ?? {}, plays = m.kind === 'video' || m.kind === 'audio';
   const set = (x: Partial<M.MediaRef>) => { const n = { ...m, ...x }; setM(n); save(n); }, adjust = (x: Partial<M.MediaAdjust>) => set({ adjust: { ...a, ...x } });
   const tabs = TABS.filter(t => (t !== 'Playback' || plays) && (!['Picture', 'Effects'].includes(t) || m.kind !== 'audio') && (t !== 'Markers' || m.kind === 'video'));
   const long = m.duration ?? 0, end = endOf(m), seek = (t: number) => { const v = player.current; if (v) { v.currentTime = Math.min(long, Math.max(0, t)); setAt(v.currentTime); } };
   const loaded = () => { const v = player.current!; if (v.videoWidth) setSize(`${v.videoWidth} × ${v.videoHeight}`); if (Number.isFinite(v.duration) && Math.abs((m.duration ?? 0) - v.duration) > 0.01) set({ duration: v.duration }); };
-  useEffect(() => { const v = player.current; if (v) { v.playbackRate = Math.min(8, Math.max(0.1, a.speed ?? 1)); v.volume = Math.min(1, a.volume ?? 1); } }, [a.speed, a.volume]);
+  useEffect(() => { void call('state').then(s => setPrefs(s.prefs)); }, []);
+  useEffect(() => { const v = player.current; if (v) { v.playbackRate = Math.min(8, Math.max(0.1, a.speed ?? 1)); v.volume = Math.min(1, (a.volume ?? 1) * (prefs?.previewVolume ?? 1)); } }, [a.speed, a.volume, prefs?.previewVolume]);
+  useEffect(() => { const v = player.current as any; void v?.setSinkId?.(prefs?.previewDevice ?? '').catch(() => {}); }, [prefs?.previewDevice]);
   useEffect(() => { if (m.kind === 'image') { const i = new Image(); i.onload = () => setSize(`${i.naturalWidth} × ${i.naturalHeight}`); i.src = mediaURL(m.path); } }, []);
   const slide = (label: string, k: keyof M.MediaAdjust, usual: number, min: number, max: number, shown?: (v: number) => string, step?: number) => <Slider label={label} value={(a[k] as number | undefined) ?? usual} set={v => adjust({ [k]: v })} min={min} max={max} step={step} reset={usual} show={shown} />;
   return <Dialog title={M.mediaName(m)} size="wide" onClose={onClose} footer={<><span className="grow muted">{where}</span><button className="primary" onClick={onClose}>Done</button></>}>

@@ -13,9 +13,12 @@ import { Details, NewSong, Scripture, Themes } from './dialogs.tsx';
 import { Editor } from './editor.tsx';
 import { WordsTab } from './flow.tsx';
 import { apply, Ask, CHECKER, editShow, Menu, message, Name, perform, Tabs, themeFolders, type MenuItem } from './kit.tsx';
-import { Clears, Looks, Monitor, Music, ScreensMenu, Tools } from './panels.tsx';
+import { Clears, Looks, Monitor, Clicks, Music, ScreensMenu, Tools } from './panels.tsx';
 import { Canvas, Slide } from './slide.tsx';
-import { Looks as LooksWindow, Screens, Settings } from './windows.tsx';
+import { Looks as LooksWindow, Screens } from './windows.tsx';
+import { Settings } from './settings.tsx';
+import { OwnTransition, TransitionBar } from './transitions.tsx';
+import { slideForKey } from '../core/keys.ts';
 
 type Modal = 'new' | 'bible' | 'details' | 'themes' | { slide: string };
 type Loose = 'screens' | 'looks' | 'settings';
@@ -38,7 +41,7 @@ function App() {
   const state = useRef(s), said = useRef<ReturnType<typeof setTimeout>>(undefined), findBox = useRef<HTMLInputElement>(null);
   state.current = s;
   const say = useCallback((t: string) => { setToast(t); clearTimeout(said.current); said.current = setTimeout(() => setToast(''), 9000); }, []);
-  const doMenu = useRef((_: string) => {});
+  const doMenu = useRef((_: string) => {}), jump = useRef((_: string): boolean => false);
 
   useEffect(() => {
     const off = bridge.onPatch(p => { if (p.menu) doMenu.current(p.menu); else setS(x => (x ? apply(x, p) : x)); });
@@ -79,6 +82,8 @@ function App() {
     const r = await call('importSongs').catch(e => { say(message(e)); return undefined; });
     if (r) report(r);
   };
+  // One look at launch, and only when it was asked for.
+  useEffect(() => { if (s?.prefs.checkUpdates) void call('checkUpdates').then(n => { if (n.state === 'newer') say(`Version ${n.version} is out. See Settings, Updates.`); }); }, [!s]);
   const report = (r: { added: string[]; failed: string[] }) => {
     if (r.added.length) open({ pid: r.added[0] });
     const n = r.added.length, parts = [n && `Added ${n} presentation${n === 1 ? '' : 's'}.`, r.failed.length && `${r.failed.length} couldn't be added: ${r.failed.slice(0, 3).join('; ')}`];
@@ -107,6 +112,7 @@ function App() {
         return;
       }
       if (typing(e.target) || e.altKey) return;
+      if (!e.repeat && !e.metaKey && /^[a-z0-9]$/i.test(e.key) && jump.current(e.key)) return e.preventDefault();
       if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) perform({ next: {} }); }
       if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); if (!e.repeat) perform({ previous: {} }); }
     };
@@ -149,6 +155,7 @@ function App() {
   const oneSlide = (x: M.PlaySlide, y: Partial<M.Slide>) => editSlides(l => l.map(z => (z.id === x.slide.id ? { ...z, ...y } : z)), x.group.id), editGroup = (id: string, y: Partial<M.SlideGroup>) => p && void call('update', { ...p, groups: p.groups.map(g => (g.id === id ? { ...g, ...y } : g)) });
   const remove = (x: M.Presentation) => { if (confirm(`Delete "${x.name}" from the library? It also comes out of every service.`)) { void call('remove', x.id); if (sel?.pid === x.id) setSel(undefined); } };
   const slides = p ? M.ordered(p) : [], problem = s.library.problems.at(-1), skipped = slides.filter(x => !x.slide.enabled).length;
+  jump.current = key => { const i = slideForKey(slides, lib.sections ?? [], key, live?.presentationID === p?.id ? live?.index : undefined); if (i !== undefined) fire(i); return i !== undefined; };
   const isLive = (i: number) => (live?.presentationID === p?.id && live?.index === i) || (ann?.presentationID === p?.id && ann?.index === i);
 
   const folders = [...new Set([...(lib.folders ?? []), 'Songs', ...s.presentations.map(M.folderOf)])], makeFolder = (then?: (f: string) => void) => setAsk({ title: 'New library folder', ok: f => { editShow({ folders: [...new Set([...(lib.folders ?? []), f])] }); then?.(f); } });
@@ -172,6 +179,7 @@ function App() {
     { title: 'Theme', items: themeMenu(sl.themeID, themeID => oneSlide(x, { themeID })) },
     { title: 'Add an action', items: actionMenu(lib, a => oneSlide(x, { actions: [...sl.actions, a] })) },
     ...(sl.actions.length ? [{ title: `Actions here (${sl.actions.length})`, items: [...sl.actions.map((a, i) => ({ title: describe(a, lib), items: [{ title: 'Remove', danger: true, run: () => oneSlide(x, { actions: sl.actions.filter((_, k) => k !== i) }) }] })), { title: 'Edit them…', run: () => setModal({ slide: sl.id }) }, { title: 'Remove all', danger: true, run: () => oneSlide(x, { actions: [] }) }] }] : []),
+    { title: 'Label', items: [{ title: 'None', on: !sl.label, run: () => oneSlide(x, { label: '' }) }, ...(lib.labels ?? []).map(l => ({ title: l.name, color: l.color, on: sl.label === l.name, run: () => oneSlide(x, { label: l.name }) })), { title: 'Other…', run: () => setAsk({ title: 'Label this slide', start: sl.label, ok: label => oneSlide(x, { label }) }) }] },
     { title: 'Section', items: [{ title: 'Rename…', run: () => setAsk({ title: 'Rename section', start: x.group.name, ok: name => editGroup(x.group.id, { name }) }) }, { title: 'Color', items: colors(c => editGroup(x.group.id, { color: c ?? M.groupColor(x.group.name) }), x.group.color).slice(1) }] },
     ...(sl.media || sl.layerMedia ? [{ title: 'Take its media off', run: () => oneSlide(x, { media: undefined, layerMedia: undefined }) }] : []),
     { title: sl.enabled ? 'Skip this slide' : "Don't skip this slide", run: () => oneSlide(x, { enabled: !sl.enabled }) },
@@ -223,19 +231,20 @@ function App() {
               return <li key={i.id} {...drag} onContextMenu={e => popup(e, [...(x ? [{ title: 'Go live from the top', run: () => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } }) }, { title: 'This item is called…', run: () => setAsk({ title: 'Name in this service', start: i.label ?? x.name, ok: v => on({ label: v === x.name ? undefined : v }) }) }] : []), color, out])}><button style={i.color && { background: M.css({ ...i.color, a: 0.22 }) }} className={`${sel?.item === i.id ? 'picked' : ''} ${onAir ? 'live' : ''}`} disabled={!x} onClick={() => open({ pid: pid!, playlist: pl.id, item: i.id })}>{i.label ?? x?.name ?? 'Missing presentation'}</button></li>;
             })}</ol></>}</section></aside>
 
-    <main>{p ? <><div className="row bar"><h1>{p.name}</h1><Tabs value={view} set={setView} options={VIEWS} /><button onClick={() => setModal('details')}>Details</button><button disabled={!slides.length} onClick={() => setModal({ slide: (live?.presentationID === p.id && slides[live.index]?.slide.id) || slides[0].slide.id })}>Edit slides</button>
+    <main>{p ? <><div className="row bar"><h1>{p.name}</h1><Tabs value={view} set={setView} options={VIEWS} /><button onClick={() => setModal('details')}>Details</button><OwnTransition key={p.id} show={lib} p={p} /><button disabled={!slides.length} onClick={() => setModal({ slide: (live?.presentationID === p.id && slides[live.index]?.slide.id) || slides[0].slide.id })}>Edit slides</button>
       {p.arrangements.length > 0 && <select aria-label="Arrangement" value={p.arrangementID ?? ''} onChange={e => void call('update', { ...p, arrangementID: e.target.value || undefined })}><option value="">Sections as written</option>{p.arrangements.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
-      <span className="grow" />{view === 'Slides' && <input type="range" aria-label="Slide size" min={150} max={520} value={size} onChange={e => setSize(Number(e.target.value))} />}</div>
+      <span className="grow" /></div>
       {view === 'Words' ? <WordsTab key={p.id} p={p} show={lib} edit={slide => setModal({ slide })} /> : view === 'Chords' ? <ChordsTab key={p.id} p={p} /> : <>
         {skipped > 0 && <div className="row bar notice"><span>{skipped} of {slides.length} slides are marked to be skipped, so Next passes over them. Clicking them still works.</span><button onClick={() => void call('update', { ...p, groups: p.groups.map(g => ({ ...g, slides: g.slides.map(x => ({ ...x, enabled: true })) })) })}>Use them all</button></div>}
-        <div className="grid" data-testid="slides" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>{slides.map(x => <Thumb key={`${x.index}-${x.slide.id}`} x={x} theme={themeFor(lib, p, x.slide)} live={isLive(x.index)} fire={fire} edit={() => setModal({ slide: x.slide.id })} menu={e => popup(e, slideMenu(x))} drop={e => slideDrop(e, x)} actions={x.slide.actions.map(a => describe(a, lib))} />)}</div></>}</>
+        <div className="grid" data-testid="slides" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>{slides.map(x => <Thumb key={`${x.index}-${x.slide.id}`} x={x} tag={lib.labels?.find(l => l.name === x.slide.label)?.color} theme={themeFor(lib, p, x.slide)} live={isLive(x.index)} fire={fire} edit={() => setModal({ slide: x.slide.id })} menu={e => popup(e, slideMenu(x))} drop={e => slideDrop(e, x)} actions={x.slide.actions.map(a => describe(a, lib))} />)}</div></>}
+      <div className="row bottom"><TransitionBar show={lib} p={p} /><span className="grow" />{view === 'Slides' && <input type="range" aria-label="Slide size" title="Slide size" min={150} max={520} value={size} onChange={e => setSize(Number(e.target.value))} />}</div></>
       : <div className="empty"><h1>Pick a song or service item</h1><p>Click a slide to put it live. Space or the right arrow goes to the next slide, F3 clears the slide, F1 clears everything. Right-click almost anything for more.</p></div>}</main>
 
     <aside className="right"><Monitor s={s} screenID={preview} /><Clears s={s} /><Looks s={s} /><Tools s={s} menu={popup} toast={say} /></aside>
-    <Music m={s.live.audio} paused={s.live.audioPaused} level={s.prefs.musicVolume} device={s.prefs.soundDevice} />
+    {s.test.on && s.test.pattern === 'sync' && <Clicks device={s.prefs.soundDevice} />}<Music m={s.live.audio} paused={s.live.audioPaused} level={s.prefs.musicVolume} device={s.prefs.soundDevice} />
     {loose.includes('screens') && <Screens s={s} onClose={() => hide('screens')} looks={() => show('looks')} />}
     {loose.includes('looks') && <LooksWindow s={s} onClose={() => hide('looks')} />}
-    {loose.includes('settings') && <Settings s={s} say={say} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}
+    {loose.includes('settings') && <Settings s={s} say={say} importSongs={importSongs} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}
     {modal === 'new' && <NewSong folder={'folder' in place ? place.folder : undefined} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
     {modal === 'bible' && <Scripture s={s} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
     {modal === 'themes' && <Themes s={s} onClose={() => setModal(undefined)} />}
@@ -247,12 +256,14 @@ function App() {
   </div>;
 }
 
-function Thumb({ x, theme, live, fire, edit, menu, drop, actions }: { x: M.PlaySlide; theme: M.Theme; live: boolean; fire: (i: number) => void; edit: () => void; menu: (e: MouseEvent) => void; drop: (e: DragEvent) => void; actions: string[] }) {
+/** Whether dark letters read better on a color. */
+const dark = (c: M.RGBA) => c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.42;
+function Thumb({ x, tag, theme, live, fire, edit, menu, drop, actions }: { x: M.PlaySlide; tag?: M.RGBA; theme: M.Theme; live: boolean; fire: (i: number) => void; edit: () => void; menu: (e: MouseEvent) => void; drop: (e: DragEvent) => void; actions: string[] }) {
   const ref = useRef<HTMLButtonElement>(null), s = x.slide;
   useEffect(() => { if (live) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [live]);
   return <button ref={ref} draggable onDragStart={e => e.dataTransfer.setData('text/slide', s.id)} onDragOver={e => { if (['text/slide', 'text/media'].some(t => e.dataTransfer.types.includes(t))) e.preventDefault(); }} onDrop={drop} className={`slide ${live ? 'live' : ''}`} aria-label={`${x.group.name}, slide ${x.index + 1}`} onClick={e => { if (e.ctrlKey) edit(); else fire(x.index); }} onContextMenu={menu}>
     <span className="thumb"><Canvas background={CHECKER}><Slide slide={s} theme={theme} slideMedia /></Canvas>{!s.enabled && <span className="skip">Skipped</span>}{actions.length > 0 && <span className="acts" title={actions.join('\n')}>{actions.length === 1 ? actions[0] : `${actions.length} actions`}</span>}</span>
-    <span className="slide-foot" style={{ background: M.css(x.group.color), color: x.group.color.r * 0.3 + x.group.color.g * 0.59 + x.group.color.b * 0.11 > 0.42 ? '#14171a' : '#fff' }}><b>{x.index + 1}</b>{x.slideIndex === 0 && <span>{x.group.name}</span>}<span className="grow" /><span className="slide-label">{s.label}</span>{s.chords ? <span title="Has chords">♯</span> : null}{s.autoAdvance !== undefined && <span>{s.autoAdvance}s</span>}</span></button>;
+    <span className="slide-foot" style={{ background: M.css(x.group.color), color: dark(x.group.color) ? '#14171a' : '#fff' }}><b>{x.index + 1}</b>{x.slideIndex === 0 && <span>{x.group.name}</span>}<span className="grow" /><span className="slide-label" style={tag && { background: M.css(tag), color: dark(tag) ? '#14171a' : '#fff', padding: '0 6px', borderRadius: 3 }}>{s.label}</span>{s.chords ? <span title="Has chords">♯</span> : null}{s.autoAdvance !== undefined && <span>{s.autoAdvance}s</span>}</span></button>;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

@@ -1,9 +1,9 @@
-// The windows for setting up: screens and outputs, looks and layers, and settings.
-import { useEffect, useState } from 'react';
+// The windows for setting up screens and outputs, and looks and layers.
+import { useState } from 'react';
 import * as M from '../core/model.ts';
-import type { AppState, Backup, DisplayRef, Region, Surface } from '../core/api.ts';
+import type { AppState, DisplayRef, Region, Surface } from '../core/api.ts';
 import { call } from './bridge.ts';
-import { Check, Dialog, editShow, Field, message, Name, Num, percent, Pick, Slider, ThemePicker, TransitionBox } from './kit.tsx';
+import { Check, Dialog, editShow, Field, MenuButton, Name, Num, Pick, ThemePicker } from './kit.tsx';
 
 const RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
 const SIZES = ['1920 x 1080', '1280 x 720', '3840 x 2160', '2304 x 960', '1152 x 960', '1080 x 1920'];
@@ -12,15 +12,24 @@ export function Screens({ s, onClose, looks }: { s: AppState; onClose: () => voi
   const show = s.show, surfaces = s.surfaces, setAll = (l: Surface[]) => void call('setSurfaces', l), one = (id: string, x: Partial<Surface>) => setAll(surfaces.map(y => (y.id === id ? { ...y, ...x } : y)));
   const screens = (l: M.ScreenConfig[]) => editShow({ screens: l }), screen = (id: string, x: Partial<M.ScreenConfig>) => screens(show.screens.map(y => (y.id === id ? { ...y, ...x } : y)));
   const fresh = (name: string, width = 1920, height = 1080): M.ScreenConfig => ({ id: M.uuid(), name, role: 'audience', output: { none: {} }, width, height, enabled: true });
-  const add = (kind: Surface['kind']) => { const c = show.screens.find(x => !surfaces.some(o => o.regions.some(r => r.screenID === x.id))) ?? show.screens[0]; setAll([...surfaces, { id: M.uuid(), name: kind === 'ndi' ? `Church Screens ${c.name}` : c.name, kind, on: true, width: c.width, height: c.height, fps: kind === 'ndi' ? 30 : 60, keying: 'none', regions: [{ screenID: c.id, x: 0, y: 0, w: c.width, h: c.height }] }]); };
+  const add = (kind: Surface['kind']) => { const c = show.screens.find(x => !surfaces.some(o => o.regions.some(r => r.screenID === x.id))) ?? show.screens[0]; setAll([...surfaces, { id: M.uuid(), name: kind === 'ndi' ? `Church Screens ${c.name}` : c.name, kind, on: true, width: c.width, height: c.height, fps: 60, keying: 'none', regions: [{ screenID: c.id, x: 0, y: 0, w: c.width, h: c.height }] }]); };
   const ref = (v: string): DisplayRef | undefined => { const d = s.displays.find(x => String(x.id) === v); return d && { id: d.id, name: d.name, width: d.width, height: d.height }; };
+  const rate = (o: Surface) => (o.kind === 'display' ? s.displays.find(d => d.id === o.display?.id)?.hz : o.fps) || 60;
   const resize = (o: Surface, w: number, h: number): Partial<Surface> => ({ width: w, height: h, regions: o.regions.map(r => ({ ...r, x: Math.round((r.x * w) / o.width), y: Math.round((r.y * h) / o.height), w: Math.round((r.w * w) / o.width), h: Math.round((r.h * h) / o.height) })) });
   const displays = (value: DisplayRef | undefined, set: (d: DisplayRef) => void, label: string) => <Pick label={label} value={value ? String(value.id) : ''} set={v => { const d = ref(v); if (d) set(d); }} options={[{ id: '', title: 'Choose a display' }, ...s.displays.map(d => ({ id: String(d.id), title: `${d.name}, ${d.width} × ${d.height}, ${d.hz} Hz${d.operator ? ' (this window is here)' : ''}` })), ...(value && !s.displays.some(d => d.id === value.id) ? [{ id: String(value.id), title: `${value.name} (not connected)` }] : [])]} />;
-  const split = (o: Surface) => {
-    const w = Math.floor(o.width / 2), first = show.screens.find(c => c.id === o.regions[0]?.screenID), free = show.screens.find(c => c.role === 'audience' && c.id !== first?.id && !surfaces.some(x => x.regions.some(r => r.screenID === c.id)) && c.width === w && c.height === o.height);
-    const left = first?.width === w ? first : fresh('Left', w, o.height), right = free ?? fresh('Right', w, o.height), made = [left, right].filter(c => !show.screens.includes(c));
+  /** Cuts an output into equal parts, keeping the screens that are on it and already fit. */
+  const split = (o: Surface, across: number, down: number) => {
+    const w = Math.floor(o.width / across), h = Math.floor(o.height / down), side = across === 3 ? ['Left', 'Center', 'Right'] : ['Left', 'Right'], fits = (c?: M.ScreenConfig) => !!c && c.width === w && c.height === h;
+    const used = new Set(surfaces.filter(x => x.id !== o.id).flatMap(x => x.regions.map(r => r.screenID))), made: M.ScreenConfig[] = [], taken = new Set<string>();
+    const regions = Array.from({ length: across * down }, (_, i): Region => {
+      const own = show.screens.find(c => c.id === o.regions[i]?.screenID), free = show.screens.find(c => c.role === 'audience' && !used.has(c.id) && !taken.has(c.id) && fits(c));
+      let c = fits(own) && !taken.has(own!.id) ? own! : free;
+      if (!c) made.push((c = fresh((down > 1 ? (i < across ? 'Top ' : 'Bottom ') + side[i % across].toLowerCase() : side[i]), w, h)));
+      taken.add(c.id);
+      return { screenID: c.id, x: (i % across) * w, y: Math.floor(i / across) * h, w, h };
+    });
     if (made.length) screens([...show.screens, ...made]);
-    one(o.id, { regions: [{ screenID: left.id, x: 0, y: 0, w, h: o.height }, { screenID: right.id, x: w, y: 0, w: o.width - w, h: o.height }] });
+    one(o.id, { regions });
   };
   return <Dialog title="Screens" size="wide" loose onClose={onClose} footer={<><Check label="All outputs on" on={s.outputsOn} set={v => void call('setOutputsOn', v)} /><span className="grow" /><button onClick={looks}>Looks and layers…</button><button className="primary" onClick={onClose}>Done</button></>}>
     <h3>Screens</h3><p className="muted">A screen is something people look at. It has its own picture, whichever cable or feed it goes out on.</p>
@@ -38,14 +47,15 @@ export function Screens({ s, onClose, looks }: { s: AppState; onClose: () => voi
         {o.kind === 'display' ? <Field label={o.keying === 'keyfill' ? 'Fill goes to' : 'Goes to'}>{displays(o.display, d => one(o.id, { display: d, ...resize(o, d.width, d.height) }), 'Goes to')}</Field> : <>
           <Field label="Size"><span className="row"><Num label="Output width" value={o.width} min={16} max={16384} set={w => one(o.id, resize(o, Math.round(w), o.height))} />×<Num label="Output height" value={o.height} min={16} max={16384} set={h => one(o.id, resize(o, o.width, Math.round(h)))} /><Pick label="Common sizes" value="" set={v => { const [w, h] = v.split(' x ').map(Number); if (w) one(o.id, resize(o, w, h)); }} options={[{ id: '', title: '…' }, ...SIZES.map(id => ({ id, title: id }))]} /></span></Field>
           {o.kind === 'ndi' && <Field label="Frames a second"><Pick label="Frames a second" value={String(o.fps)} set={v => one(o.id, { fps: Number(v) })} options={RATES.map(r => ({ id: String(r), title: String(r) }))} /></Field>}</>}
-        <Field label="Delay (ms)"><Num label="Delay" value={o.delay ?? 0} max={5000} step={10} set={delay => one(o.id, { delay })} /></Field>
+        <Field label="Delay (frames)"><Num label="Delay in frames" value={Math.round(((o.delay ?? 0) * rate(o)) / 1000)} max={300} set={n => one(o.id, { delay: (Math.round(n) * 1000) / rate(o) })} /></Field>
+        {o.keying === 'keyfill' && <Field label="Fill colors"><Pick label="Fill colors" value={o.straight ? 'straight' : 'pre'} set={v => one(o.id, { straight: v === 'straight' })} options={[{ id: 'pre', title: 'Premultiplied' }, { id: 'straight', title: 'Straight' }]} /></Field>}
         {o.kind === 'display' && o.keying === 'keyfill' && <Field label="Key goes to">{displays(o.keyDisplay, keyDisplay => one(o.id, { keyDisplay }), 'Key goes to')}</Field>}</div>
       {o.kind === 'display' && <p className="muted">A display runs at the size and refresh rate Windows gives it. <button className="link" onClick={() => void call('displaySettings')}>Change them in Windows</button></p>}
       <div className="row top-row"><div className="map" style={{ aspectRatio: `${o.width} / ${o.height}` }}>{o.regions.map((r, i) => <span key={i} style={{ left: `${(r.x / o.width) * 100}%`, top: `${(r.y / o.height) * 100}%`, width: `${(r.w / o.width) * 100}%`, height: `${(r.h / o.height) * 100}%` }}>{show.screens.find(c => c.id === r.screenID)?.name}</span>)}</div>
         <div className="grow">{o.regions.map((r, i) => { const c = show.screens.find(y => y.id === r.screenID); return <div key={i} className="row region"><Pick label="Screen" value={r.screenID} set={screenID => region(i, { screenID })} options={show.screens.map(y => ({ id: y.id, title: y.name }))} />
           {o.regions.length > 1 && <>{(['x', 'y', 'w', 'h'] as const).map((k, n) => <label key={k}>{['Left', 'Top', 'Width', 'Height'][n]}<Num label={['Left', 'Top', 'Width', 'Height'][n]} value={r[k]} min={n < 2 ? 0 : 16} max={16384} set={v => region(i, { [k]: Math.round(v) })} /></label>)}<button className="quiet" aria-label="Take out" onClick={() => one(o.id, { regions: o.regions.filter((_, k) => k !== i) })}>✕</button></>}
           {c && Math.abs(c.width / c.height - r.w / r.h) > 0.02 && <button className="link" title="So previews and the slide editor match" onClick={() => screen(c.id, { width: r.w, height: r.h })}>Make {c.name} {r.w} × {r.h}</button>}</div>; })}
-          <div className="row"><button onClick={() => split(o)}>Split into left and right</button><button onClick={() => { const c = show.screens.find(y => !o.regions.some(r => r.screenID === y.id)) ?? show.screens[0]; one(o.id, { regions: [...o.regions, { screenID: c.id, x: 0, y: 0, w: Math.min(c.width, o.width), h: Math.min(c.height, o.height) }] }); }}>Add a screen to it</button></div></div></div>
+          <div className="row"><MenuButton label="Split it ▾" items={() => [{ title: 'Left and right (2 × 1)', run: () => split(o, 2, 1) }, { title: 'Three across (3 × 1)', run: () => split(o, 3, 1) }, { title: 'Quarters (2 × 2)', run: () => split(o, 2, 2) }, { title: 'One screen', off: o.regions.length < 2, run: () => one(o.id, { regions: [{ ...o.regions[0], x: 0, y: 0, w: o.width, h: o.height }] }) }]} /><button onClick={() => { const c = show.screens.find(y => !o.regions.some(r => r.screenID === y.id)) ?? show.screens[0]; one(o.id, { regions: [...o.regions, { screenID: c.id, x: 0, y: 0, w: Math.min(c.width, o.width), h: Math.min(c.height, o.height) }] }); }}>Add a screen to it</button></div></div></div>
       {st?.notes.map(n => <p key={n} className="error">{n}</p>)}</section>; })}
     <div className="row"><button onClick={() => add('display')}>Add a display</button><button onClick={() => add('ndi')}>Add NDI</button><button onClick={() => add('window')}>Add a test window</button></div>
     {s.ndi && <p className="error">{s.ndi}</p>}
@@ -76,26 +86,4 @@ export function Looks({ s, onClose }: { s: AppState; onClose: () => void }) {
     <div className="row gap"><Field label="Words go to, unless a slide says otherwise"><Pick label="Main layer for words" value={main} set={mainLayerID => editShow({ mainLayerID })} options={top.map(l => ({ id: l.id, title: l.name }))} /></Field><Field label="Media goes to, unless a slide says otherwise"><Pick label="Main layer for media" value={mainMedia} set={mainMediaLayerID => editShow({ mainMediaLayerID })} options={top.map(l => ({ id: l.id, title: l.name }))} /></Field></div>
     <h3>Theme on each screen, in this look</h3><div className="columns">{audience.map(themeOf)}{stages.map(c => { const x = M.lookFor(look, c.id); return <Field key={c.id} label={`${c.name}: layout`}><Pick label={`${c.name}: layout`} value={x.stageLayoutID ?? ''} set={v => inLook(c.id, { stageLayoutID: v || undefined })} options={[{ id: '', title: "The screen's own" }, ...show.stageLayouts.map(t => ({ id: t.id, title: t.name }))]} /></Field>; })}</div>
   </Dialog>;
-}
-
-const PAGES = ['Library', 'Sound', 'Transitions', 'Outputs', 'Service times'] as const;
-export function Settings({ s, onClose, screens, looks, say }: { s: AppState; onClose: () => void; screens: () => void; looks: () => void; say: (t: string) => void }) {
-  const [page, setPage] = useState<(typeof PAGES)[number]>('Library'), show = s.show, [backups, setBackups] = useState<Backup[]>([]), [devices, setDevices] = useState<MediaDeviceInfo[]>([]), [error, setError] = useState('');
-  const load = () => void call('backups').then(setBackups);
-  useEffect(load, []);
-  useEffect(() => { const f = () => void navigator.mediaDevices.enumerateDevices().then(l => setDevices(l.filter(d => d.kind === 'audiooutput'))); f(); navigator.mediaDevices.addEventListener('devicechange', f); return () => navigator.mediaDevices.removeEventListener('devicechange', f); }, []);
-  const run = (p: Promise<unknown>, done: string) => { setError(''); p.then(() => { say(done); load(); }, e => setError(message(e))); };
-  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  return <Dialog title="Settings" size="wide" loose onClose={onClose} footer={<><span className="grow muted">Church Screens {s.version}</span><button className="primary" onClick={onClose}>Done</button></>}><div className="settings"><nav>{PAGES.map(p => <button key={p} aria-pressed={p === page} onClick={() => setPage(p)}>{p}</button>)}</nav><div>
-    {error && <p className="error" role="alert">{error}</p>}
-    {page === 'Library' && <><p>{s.library.path}</p><div className="row"><button onClick={() => void call('openLibraryFolder')}>Open the folder</button><button onClick={() => void call('chooseLibrary')}>Use another folder…</button></div><p className="muted">The folder can be on a network share, so several computers use the same songs. One computer saves at a time.</p>
-      <h3>Backups</h3><p className="muted">One is made each day before the first change, and the last 14 are kept. Those made by hand stay until you delete them. Media isn't in them.</p><button onClick={() => run(call('backupNow'), 'Backed up.')}>Back up now</button>
-      <div className="backups">{backups.map(b => <div key={b.name} className="row"><span className="grow">{b.name}</span><button onClick={() => { if (confirm(`Go back to "${b.name}"? Your songs, services and settings are replaced. They're backed up first, and Undo brings them back.`)) run(call('restore', b.name), 'Restored.'); }}>Restore</button></div>)}</div></>}
-    {page === 'Sound' && <><Field label="Play sound through"><Pick label="Sound device" value={s.prefs.soundDevice ?? ''} set={v => void call('setPrefs', { soundDevice: v || undefined })} options={[{ id: '', title: "This computer's usual output" }, ...devices.filter(d => d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, title: d.label || `Output ${i + 1}` }))]} /></Field>
-      <Slider label="Video level" value={s.prefs.videoVolume} set={videoVolume => void call('setPrefs', { videoVolume })} min={0} max={1} reset={1} show={percent} /><Slider label="Music level" value={s.prefs.musicVolume} set={musicVolume => void call('setPrefs', { musicVolume })} min={0} max={1} reset={1} show={percent} /></>}
-    {page === 'Transitions' && <><p className="muted">Used unless a song or slide has its own.</p><TransitionBox label="Words" value={show.slideTransition} set={t => { if (t) editShow({ slideTransition: t }); }} /><TransitionBox label="Media" value={show.mediaTransition} set={t => { if (t) editShow({ mediaTransition: t }); }} /></>}
-    {page === 'Outputs' && <><div className="row"><button onClick={screens}>Screens and outputs…</button><button onClick={looks}>Looks and layers…</button></div>{s.ndi ? <p className="error">{s.ndi}</p> : <p className="muted">NDI needs the free NDI Tools on this computer.</p>}</>}
-    {page === 'Service times' && <><p className="muted">Timers can count down to the next one.</p>{show.serviceTimes.map(t => { const set = (x: Partial<M.ServiceTime>) => editShow({ serviceTimes: show.serviceTimes.map(y => (y.id === t.id ? { ...y, ...x } : y)) }); return <div key={t.id} className="row"><Pick label="Day" value={String(t.weekday)} set={v => set({ weekday: Number(v) })} options={days.map((title, i) => ({ id: String(i + 1), title }))} /><input type="time" aria-label="Time" value={`${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`} onChange={e => { const [hour, minute] = e.target.value.split(':').map(Number); if (Number.isFinite(hour)) set({ hour, minute }); }} /><button className="quiet" aria-label="Delete" onClick={() => editShow({ serviceTimes: show.serviceTimes.filter(y => y !== t) })}>✕</button></div>; })}
-      <button onClick={() => editShow({ serviceTimes: [...show.serviceTimes, { id: M.uuid(), weekday: 1, hour: 10, minute: 0 }] })}>Add a service time</button></>}
-  </div></div></Dialog>;
 }

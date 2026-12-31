@@ -7,8 +7,12 @@ import { screenView } from '../core/view.ts';
 import { importFile, IMPORT_EXTENSIONS } from '../core/import.ts';
 import { Bible } from '../core/bible.ts';
 import type { AppState, CommandName, Commands, Patch, Prefs, Surface } from '../core/api.ts';
-import { otherHolder, Store, writeWhole } from './store.ts';
+import { LOCK, otherHolder, Store, writeWhole } from './store.ts';
 import { Outputs } from './outputs.ts';
+import { TEST_PICTURE, type TestPicture } from '../core/api.ts';
+import { mediaIn, unused } from '../core/files.ts';
+import { copyLibrary, copyTarget } from './copy.ts';
+import { checkUpdates, releasePage } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
 import { ndiProblem } from './ndi.ts';
 
@@ -23,7 +27,7 @@ else void app.whenReady().then(start);
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bible: Bible | undefined, quitting = false;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bible: Bible | undefined, quitting = false, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -85,7 +89,8 @@ async function start() {
   }
   // Nothing in a window may ask for the camera, notifications and the like. The theme editor lists fonts.
   session.defaultSession.setPermissionRequestHandler((_, what, allow) => allow(['local-fonts', 'speaker-selection'].includes(what as string)));
-  serveMedia(p => store.resolveMedia(p));
+  serveMedia(find);
+  M.useSections(store.show.sections);
 
   live = new Live({
     get show() { return store.show; }, get presentations() { return store.presentations; },
@@ -95,7 +100,9 @@ async function start() {
   outputs = new Outputs({
     preload: path.join(__dirname, 'preload.cjs'), page: path.join(__dirname, 'output.html'), operator: () => (win?.isDestroyed() ? undefined : win),
     surfaces: () => settings.surfaces, screenOff: id => settings.screensOff.includes(id), view: (id, clear) => screenView(store, live.state, id, clear), sound, changed: () => push({}),
+    test: () => test, frameRate: () => !!settings.prefs.frameRate, logo: () => store.show.logo?.path,
   });
+  outputs.on = settings.prefs.outputsAtLaunch !== false;
 
   // Many changes in one action are sent once.
   let waiting = false;
@@ -104,6 +111,7 @@ async function start() {
     if ('presentation' in c) { if (c.old) live.presentationChanged(c.old, c.presentation); push({ presentation: c.presentation }); }
     else if ('deleted' in c) { if (live.state.focus?.presentationID === c.deleted) live.setFocus(undefined); push({ deleted: c.deleted }); }
     else {
+      M.useSections(c.show.sections);
       if (c.old.playlists !== c.show.playlists) live.playlistsChanged(c.old.playlists, c.show.playlists);
       if (c.old.screens !== c.show.screens) outputs.sync();
       push({ show: c.show });
@@ -125,7 +133,7 @@ function push(p: Patch) {
   win.webContents.send('patch', { ...p, ...around() } satisfies Patch);
 }
 const around = () => ({
-  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: settings.prefs, canUndo: store.canUndo, canRedo: store.canRedo,
+  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: settings.prefs, test, canUndo: store.canUndo, canRedo: store.canRedo,
   library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
 
@@ -213,6 +221,45 @@ function findMedia(from: string) {
   };
 }
 
+/** Files in the extra folders to look in, by name. Read once for each choice of folders. */
+let extra: { of: string; files: Map<string, string> } | undefined;
+function find(p: string): string | undefined {
+  const here = store.resolveMedia(p), folders = settings.prefs.searchFolders ?? [];
+  if (here || !folders.length) return here;
+  const of = folders.join('|');
+  if (extra?.of !== of) {
+    const files = new Map<string, string>();
+    for (const root of folders) {
+      const todo = [root];
+      while (todo.length && files.size < 100_000) {
+        const dir = todo.pop()!;
+        let list: fs.Dirent[] = [];
+        try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+        for (const e of list) { const f = path.join(dir, e.name); if (e.isDirectory()) todo.push(f); else if (M.kindOfFile(e.name) && !files.has(e.name.toLowerCase())) files.set(e.name.toLowerCase(), f); }
+      }
+    }
+    extra = { of, files };
+  }
+  const hit = extra.files.get(p.split(/[\\/]/).pop()!.toLowerCase());
+  return hit && fs.existsSync(hit) ? hit : undefined;
+}
+const everything = () => [store.show, store.presentations];
+function spare() {
+  // A song that couldn't be read may use anything, so nothing is called unused until it can be.
+  if (store.readOnly) throw new Error("This library was opened without saving, so it can't be cleaned up here.");
+  if (store.problems.length) throw new Error("Part of the library couldn't be read, so it isn't safe to clean up.");
+  let all: string[] = [];
+  try { all = (fs.readdirSync(store.mediaDir, { recursive: true }) as string[]).filter(f => M.kindOfFile(f) && fs.statSync(path.join(store.mediaDir, f)).isFile()); } catch { /* no media yet */ }
+  return unused(all, everything());
+}
+
+/** New media with the settings chosen for it. */
+function started(m: M.MediaRef): M.MediaRef {
+  const v = m.kind === 'video' ? settings.prefs.newVideo : undefined, fit = v?.fit ?? (m.kind === 'image' ? settings.prefs.newImage?.fit : undefined);
+  const adjust = { ...(fit && fit !== 'fill' ? { scaling: fit } : {}), ...(v?.end ? { end: v.end } : {}) };
+  return { ...m, ...(v?.end ? { loop: v.end === 'loop' } : {}), ...(v?.muted ? { muted: true } : {}), ...(Object.keys(adjust).length ? { adjust } : {}) };
+}
+
 function addPaths(paths: string[]) {
   const added: string[] = [], failed: string[] = [], media: M.MediaRef[] = [], files: string[] = [];
   for (const p of paths) {
@@ -222,11 +269,12 @@ function addPaths(paths: string[]) {
   }
   for (const f of files) {
     try {
-      if (M.kindOfFile(f)) { const m = M.mediaFromFile(store.addMedia(f))!; media.push(m); continue; }
+      if (M.kindOfFile(f)) { const m = started(M.mediaFromFile(store.addMedia(f))!); media.push(m); continue; }
       if (fs.statSync(f).size > 50_000_000) throw new Error('is too large to be a song');
       const p = importFile(path.basename(f), fs.readFileSync(f), path.basename(path.dirname(f)), findMedia(f));
       // A file from a ProPresenter library folder keeps that folder.
-      if (path.basename(path.dirname(path.dirname(f))) === 'Libraries') p.folder = path.basename(path.dirname(f));
+      if (settings.prefs.importFolder) p.folder = settings.prefs.importFolder;
+      if (settings.prefs.keepFolders !== false && path.basename(path.dirname(path.dirname(f))) === 'Libraries') p.folder = path.basename(path.dirname(f));
       if (!p.groups.some(g => g.slides.length)) throw new Error('has no slides in it');
       // The same file again makes a second copy rather than writing over edits.
       if (store.presentations.some(x => x.id === p.id)) p.id = M.uuid();
@@ -257,7 +305,30 @@ function handleCommands() {
     setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); push({}); },
     backups: () => store.backups(), backupNow: () => store.backupNow(),
     restore: name => { store.restoreBackup(name); outputs.sync(); },
-    showFile: p => { const f = store.resolveMedia(p); if (f) shell.showItemInFolder(f); },
+    showFile: p => { const f = find(p); if (f) shell.showItemInFolder(f); },
+    setTest: t => { test = t; outputs.send(); push({}); },
+    checkUpdates: () => checkUpdates(!!settings.prefs.testVersions),
+    openRelease: p => { const u = releasePage(p); if (u) void shell.openExternal(u); },
+    missingMedia: () => { extra = undefined; return [...new Set(mediaIn(everything()).map(m => m.path))].filter(p => !find(p)).sort(); },
+    addSearchFolder: async () => {
+      const r = await dialog.showOpenDialog(win!, { title: 'Choose a folder to look for media in', properties: ['openDirectory'] });
+      if (!r.canceled) { settings.prefs = { ...settings.prefs, searchFolders: [...new Set([...(settings.prefs.searchFolders ?? []), r.filePaths[0]])] }; saveSettings(); push({}); }
+    },
+    copyLibrary: async ask => {
+      let to = settings.prefs.copyFolder;
+      if (ask || !to) {
+        const r = await dialog.showOpenDialog(win!, { title: 'Choose where to keep the copy', properties: ['openDirectory', 'createDirectory'] });
+        if (r.canceled) return undefined;
+        to = copyTarget(r.filePaths[0]);
+      }
+      store.saveNow();
+      const done = await copyLibrary(store.root, to, [LOCK]);
+      settings.prefs = { ...settings.prefs, copyFolder: to, copiedAt: Date.now() }; saveSettings(); push({});
+      return done;
+    },
+    unusedMedia: () => { const files = spare(); return { files, bytes: files.reduce((n, f) => n + fs.statSync(path.join(store.mediaDir, f)).size, 0) }; },
+    // Checked again here, since something may have come into use since the list was shown.
+    trashUnused: async files => { const now = new Set(spare()); let n = 0; for (const f of files) if (now.has(f)) { await shell.trashItem(path.join(store.mediaDir, f)); n++; } return n; },
     setOutputsOn: on => { outputs.on = on; outputs.sync(); push({}); },
     importSongs: async () => {
       const r = await dialog.showOpenDialog(win!, { title: 'Import songs and presentations', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Songs and presentations', extensions: IMPORT_EXTENSIONS }] });

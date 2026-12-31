@@ -12,7 +12,11 @@
 - [ ] Bibles: CSB, NIV, NLT, ESV, AMP, and downloads from the internet
 - [ ] Song and song details import from the internet and MultiTracks
 - [ ] Syncing, remote control, MIDI, OSC, Obsidian Onyx
-- [ ] Sound over NDI
+- [ ] Sound over NDI, sound delay, channel routing
+- [ ] Video inputs: cameras, capture cards, NDI
+- [ ] Corner pin and color for each output
+- [ ] Planning Center, SongSelect
+- [ ] Updates from GitHub: needs a public repository, then a Windows build and installer made there
 
 ## To check on real equipment
 

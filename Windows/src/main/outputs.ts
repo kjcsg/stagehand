@@ -1,7 +1,7 @@
 // What this computer sends out: windows that fill its displays, NDI feeds and test windows. Each is sent what to
 // draw and knows nothing else, so trouble in the operator window never reaches the room.
 import { BrowserWindow, powerSaveBlocker, screen, type Display } from 'electron';
-import type { DisplayInfo, DisplayRef, Surface, SurfaceState } from '../core/api.ts';
+import type { DisplayInfo, DisplayRef, Surface, SurfaceState, TestPicture } from '../core/api.ts';
 import type { ScreenView, Sound, SurfaceView, WallView } from '../core/view.ts';
 import { around, walls, type Rect } from '../core/wall.ts';
 import { NdiSender } from './ndi.ts';
@@ -19,6 +19,7 @@ export class Outputs {
   private deps: {
     preload: string; page: string; operator: () => BrowserWindow | undefined; surfaces: () => Surface[]; screenOff: (id: string) => boolean;
     view: (screenID: string, transparent: boolean) => ScreenView | undefined; sound: () => Sound; changed: () => void;
+    test: () => TestPicture; frameRate: () => boolean; logo: () => string | undefined;
   };
   constructor(deps: Outputs['deps']) { this.deps = deps; }
 
@@ -133,14 +134,14 @@ export class Outputs {
   }
   get audible() { return !!this.loud; }
   send() {
-    const loud = this.loud, sound = this.deps.sound();
+    const loud = this.loud, sound = this.deps.sound(), t = this.deps.test();
     for (const w of this.wins.values()) {
       if (!w.ready || w.win.isDestroyed()) continue;
-      const v: WallView = { sound, parts: w.parts.map(({ surface: s, at, matte, key }) => {
+      const v: WallView = { sound, frameRate: this.deps.frameRate(), logo: this.deps.logo(), parts: w.parts.map(({ surface: s, at, matte, key }) => {
         const transparent = s.keying !== 'none';
         return {
-          id: s.id + (key ? ':key' : ''), at, matte, key, transparent, delay: (s.delay ?? 0) / 1000,
-          regions: s.regions.map(r => ({ x: r.x / s.width, y: r.y / s.height, w: r.w / s.width, h: r.h / s.height, view: this.deps.screenOff(r.screenID) ? undefined : this.deps.view(r.screenID, transparent), audible: !key && loud === s.id + '|' + r.screenID })),
+          id: s.id + (key ? ':key' : ''), at, matte, key, transparent, straight: s.straight && s.keying === 'keyfill', delay: (s.delay ?? 0) / 1000,
+          regions: s.regions.map(r => ({ x: r.x / s.width, y: r.y / s.height, w: r.w / s.width, h: r.h / s.height, view: this.deps.screenOff(r.screenID) ? undefined : this.deps.view(r.screenID, transparent), audible: !key && loud === s.id + '|' + r.screenID, w0: r.w, h0: r.h, name: t.names ? this.deps.view(r.screenID, false)?.name : undefined, test: t.on && (!t.screen || t.screen === r.screenID) ? t : undefined })),
         };
       }) };
       w.win.webContents.send('view', v);

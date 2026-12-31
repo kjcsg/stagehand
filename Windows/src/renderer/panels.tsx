@@ -105,6 +105,23 @@ function Overlays({ s }: { s: AppState }) {
   return <>{!s.show.props.length && <p className="muted">No overlays in this library.</p>}<div className="macro-grid">{s.show.props.map(p => <button key={p.id} aria-pressed={s.live.props.includes(p.id)} onClick={() => perform({ toggleProp: { _0: p.id } })}>{p.name}</button>)}</div></>;
 }
 
+/** The click of the timing picture, on every other whole second, as the picture flashes. */
+export function Clicks({ device }: { device?: string }) {
+  useEffect(() => {
+    const a = new AudioContext(); let done = 0;
+    void (a as any).setSinkId?.(device ?? '').catch(() => {});
+    const t = setInterval(() => {
+      // Set ahead of time on the sound card's own clock, so a busy window doesn't move it.
+      const next = Math.ceil(Date.now() / 2000) * 2000, wait = (next - Date.now()) / 1000;
+      if (next === done || wait > 0.5) return;
+      done = next;
+      const o = a.createOscillator(), g = a.createGain(), at = a.currentTime + wait; o.frequency.value = 1000; g.gain.value = 0.4; o.connect(g).connect(a.destination); o.start(at); o.stop(at + 0.05);
+    }, 100);
+    return () => { clearInterval(t); void a.close(); };
+  }, [device]);
+  return null;
+}
+
 /** Plays music, which has no picture on any screen. It fades out rather than stopping dead. */
 export function Music({ m, paused, level, device }: { m?: M.MediaRef; paused: boolean; level: number; device?: string }) {
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLAudioElement>(null), key = m && m.id + m.path;
