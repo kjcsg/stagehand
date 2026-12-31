@@ -117,7 +117,9 @@ export function swap<T>(v: T, to: Map<string, string>): T {
  */
 export function alike(mine: Library, theirs: Library): Map<string, string> {
   const to = new Map<string, string>(), text = (x: Any): string => JSON.stringify(x, (k, v) => (k === 'modified' ? undefined : typeof v === 'string' && UUID.test(v) ? '#' : plain(v) ? Object.fromEntries(Object.keys(v).sort().map(n => [UUID.test(n) ? '#' : n, v[n]])) : v));
-  const pair = (m: Any[] = [], t: Any[] = [], key: (x: Any) => string) => { const free = t.filter(y => !m.some(x => x.id === y.id)); for (const x of m) if (!t.some(y => y.id === x.id)) { const at = free.findIndex(y => key(y) === key(x)); if (at >= 0) to.set(x.id, free.splice(at, 1)[0].id); } };
+  // Their groups, slides and so on are the same ones too, or a song would end up with every verse twice.
+  const inside = (x: Any, y: Any): void => { if (Array.isArray(x)) { if (Array.isArray(y)) x.forEach((v, i) => inside(v, y[i])); } else if (plain(x) && plain(y)) { if (typeof x.id === 'string' && typeof y.id === 'string' && x.id !== y.id && !to.has(x.id)) to.set(x.id, y.id); for (const k of Object.keys(x)) inside(x[k], y[k]); } };
+  const pair = (m: Any[] = [], t: Any[] = [], key: (x: Any) => string) => { const free = t.filter(y => !m.some(x => x.id === y.id)); for (const x of m) if (!t.some(y => y.id === x.id)) { const at = free.findIndex(y => key(y) === key(x)); if (at >= 0) inside(x, free.splice(at, 1)[0]); } };
   pair(mine.show.screens, theirs.show.screens, x => x.name.trim().toLowerCase());
   pair(mine.presentations, theirs.presentations, text);
   for (const k of [...Object.keys(LIST), 'serviceTimes', 'media']) pair((mine.show as Any)[k], (theirs.show as Any)[k], text);

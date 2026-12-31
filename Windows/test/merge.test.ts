@@ -43,7 +43,9 @@ test('outputs and the look that is on stay with the computer, and looks keep the
 test('two starter libraries that meet become one', () => {
   const a = lib(), b = lib(); say(b.presentations[0], 0, 'edited there'); a.show.themes[0].name = 'Mine';
   const ids = alike(a, b), m = swap(a, ids), start = { show: starterShow(), presentations: [] }, r = merge(start, m, b, 'A', 'theirs');
-  assert.equal(r.presentations.length, a.presentations.length + 1); assert.equal(r.show.looks.length, 3); assert.equal(r.show.macros.length, a.show.macros.length); assert.equal(r.show.messages.length, 2); assert.equal(r.show.themes[0].name, 'Mine'); assert.deepEqual(r.notes, []);
+  assert.equal(r.presentations.length, a.presentations.length + 1); assert.equal(r.show.looks.length, 3); assert.equal(r.show.macros.length, a.show.macros.length); assert.equal(r.show.messages.length, 2); assert.equal(r.show.themes[0].name, 'Mine');
+  // The two services name different copies of the edited song, so both stay. Nothing else is doubled.
+  assert.deepEqual(r.notes.map(n => n.slice(0, 20)), ['The service “Sunday”']); assert.ok(r.presentations.every(p => new Set(p.groups.map(g => g.name + g.slides[0].elements[0]?.text)).size === p.groups.length));
 });
 test('nothing that is unknown is lost', () => {
   const base = lib(), a = copy(base) as any, b = copy(base) as any; a.show.future = { x: 1 }; b.presentations[0].later = [1]; b.show.themes[0].odd = true; a.show.themes[0].name = 'z';

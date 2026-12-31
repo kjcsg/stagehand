@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { hasOurs, MARK, putBack } from '../core/keep.ts';
 import * as M from '../core/model.ts';
 import { same } from '../core/merge.ts';
 import { repair, starterPlaylist, starterPresentations, starterShow } from '../core/defaults.ts';
@@ -89,7 +90,7 @@ export class Store {
         this.problem(`show.json couldn't be read (${(e as Error).message}). Nothing will be saved until it can be.`);
       }
     }
-    try { this.show = text === undefined ? starterShow() : M.show(JSON.parse(text.replace(/^\ufeff/, ''))); } catch {
+    try { this.show = text === undefined ? starterShow() : M.show(this.whole(JSON.parse(text.replace(/^\ufeff/, '')), 'show', () => { this.showDirty = true; })); } catch {
       this.unread++;
       const aside = `show.unreadable-${Math.floor(Date.now() / 1000)}.json`;
       this.show = starterShow();
@@ -102,7 +103,7 @@ export class Store {
     const list: M.Presentation[] = [];
     for (const f of names) {
       try {
-        const p = M.presentation(JSON.parse(fs.readFileSync(path.join(this.dir, f), 'utf8').replace(/^\ufeff/, '')));
+        const raw = JSON.parse(fs.readFileSync(path.join(this.dir, f), 'utf8').replace(/^\ufeff/, '')), p = M.presentation(this.whole(raw, raw.id, () => this.dirty.add(raw.id)));
         // Two files with one id (a copy made in a file manager): the second becomes its own presentation.
         if (this.files.has(p.id)) { p.id = M.uuid(); this.dirty.add(p.id); }
         this.files.set(p.id, f);
@@ -117,6 +118,20 @@ export class Store {
     }
     this.presentations = list.sort(byName);
     if (this.dirty.size || this.showDirty) this.saveNow();
+  }
+
+  /** What was read, with what the original Mac app left out when it saved put back. */
+  private whole(raw: any, id: string, put: () => void) {
+    if (raw?.[MARK]) { delete raw[MARK]; return raw; }
+    const f = this.keptFile(id); if (!f || !fs.existsSync(f)) return raw;
+    try { const full = putBack(raw, JSON.parse(fs.readFileSync(f, 'utf8'))); put(); return full; } catch { return raw; }
+  }
+  private keptFile(id: unknown) { return typeof id === 'string' && /^[\w-]+$/.test(id) ? path.join(this.root, 'Kept (Windows)', `${id}.json`) : undefined; }
+  /** The text to save. What the Mac app would leave out is kept first, so there is never a moment without it. */
+  private keep(v: object, id: string) {
+    const f = this.keptFile(id), text = M.stableJSON({ ...v, [MARK]: 1 });
+    if (f) { if (hasOurs(v)) { fs.mkdirSync(path.dirname(f), { recursive: true }); writeWhole(f, text); } else fs.rmSync(f, { force: true }); }
+    return text;
   }
 
   /** Holds the library, refreshed each minute as the Mac app does, until release. */
@@ -276,13 +291,13 @@ export class Store {
       // A file made on the Mac keeps its name until its presentation is renamed here.
       const had = this.files.get(id), name = had && (this.names.get(id) ?? this.nameOnDisk(had)) === p.name ? had : this.fileName(p);
       try {
-        writeWhole(path.join(this.dir, name), M.stableJSON(p));
+        writeWhole(path.join(this.dir, name), this.keep(p, id));
         if (had && had.toLowerCase() !== name.toLowerCase()) fs.rmSync(path.join(this.dir, had), { force: true });
         this.files.set(id, name); this.names.set(id, p.name); this.dirty.delete(id);
       } catch (e) { failed = `${p.name} couldn't be saved (${(e as Error).message}).`; }
     }
     if (this.showDirty) {
-      try { writeWhole(path.join(this.root, 'show.json'), M.stableJSON(this.show)); this.showDirty = false; }
+      try { writeWhole(path.join(this.root, 'show.json'), this.keep(this.show, 'show')); this.showDirty = false; }
       catch (e) { failed = `Settings and services couldn't be saved (${(e as Error).message}).`; }
     }
     if (failed) {

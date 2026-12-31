@@ -3,26 +3,23 @@
 ## Mac and Windows
 
 - [ ] Run this same app on the Mac, so both systems read and write everything. Needs a Mac to build and test on.
-- [ ] Nothing may be lost when a library is synced, opened remotely, or saved by another version. That covers layers, folders, outputs split into screens, media effects and markers. A program that finds settings it doesn't know keeps them, and says so when it can't.
-- [ ] Decide what happens when the original Churchfront Screens saves a library made here: keep this app's extra settings where that app won't touch them, or warn before it is shared.
-- [ ] Tests for the above: save with one version, open and save with the other, compare. This comes before syncing and remote access are switched on.
+- [x] Nothing is lost when the library is synced, or saved by the original Mac app (`src/core/merge.ts`, `src/core/keep.ts` and their tests). Any new key goes in the list in `keep.ts`.
 
 ## Next
 
-- [ ] Bibles: CSB, NIV, NLT, ESV, AMP, and downloads from the internet
-- [ ] Song and song details import from the internet and MultiTracks
-- [ ] Syncing, remote control, MIDI, OSC, Obsidian Onyx
-- [ ] Sound over NDI, sound delay, channel routing
-- [ ] Choosing hardware or software decoding for one video (the player picks by itself now)
-- [ ] Video inputs: cameras, capture cards, NDI
-- [ ] Corner pin and color for each output
-- [ ] Planning Center, SongSelect
 - [ ] Updates from GitHub: needs a public repository, then a Windows build and installer made there
+- [ ] Click-by-click builds
+- [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
+- [ ] DeckLink, streaming from the app, edge-blended canvases
+- [ ] Choosing hardware or software decoding for one video: the player gives no such choice
 
-- [ ] ProPresenter import: looks (made as copies for now), audio playlists, clear groups with other names, video inputs, chord charts on the stage, Planning Center items
-
-## To check on real equipment
+## To check on real equipment and accounts
 
 - [ ] Key and fill on the ATEM, frame for frame
-- [ ] LED wall: one 2304 x 960 NDI feed split into left and right
+- [ ] LED wall: one 2304 x 960 NDI feed split into left and right, and NDI sound
 - [ ] Center and stage displays over HDMI
+- [ ] Sound on looping videos with several outputs on
+- [ ] Planning Center, ESV and API.Bible with real keys
+- [ ] Syncing over the church's share with two computers
+- [ ] MIDI devices, Onyx, a camera or capture card
+- [ ] The phone remote (Windows Firewall asks the first time)

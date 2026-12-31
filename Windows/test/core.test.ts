@@ -149,7 +149,7 @@ test('clear all stops a macro that is still waiting', async () => {
 
 test('a cue this version cannot do is skipped and logged', () => {
   const { live } = setup();
-  live.perform({ sendOSC: { host: 'x', port: 1, address: '/a', args: [] } });
+  live.perform({ spanCanvas: { canvas: M.uuid(), on: true } });
   assert.match(live.state.activity.at(-1)!, /isn't in the Windows version yet/);
 });
 

@@ -24,6 +24,7 @@ test('two computers keep in step, with their media', () => {
   media(a.store, 'loop.mp4', 'aaa'); media(a.store, 'same.png', 'from a'); media(b.store, 'same.png', 'other b');
   done(a.go()); const o = done(b.go()); assert.equal(o.copied.down, 2); assert.equal(o.copied.up, 1);
   assert.equal(b.store.presentations.length, a.store.presentations.length, 'the starter songs are not doubled');
+  const shape = (s: Store) => s.presentations.map(p => [p.name, p.groups.length, ...p.groups.map(g => g.slides.length)]); assert.deepEqual(shape(b.store), shape(a.store)); assert.deepEqual(shape(b.store), shape(new Store(fs.mkdtempSync(path.join(dir, 'new-')))), 'nor their verses');
   done(a.go()); assert.equal(fs.readFileSync(path.join(a.store.mediaDir, 'same (B).png'), 'utf8'), 'other b'); assert.equal(fs.readFileSync(path.join(a.store.mediaDir, 'same.png'), 'utf8'), 'from a');
   assert.equal(a.store.show.media.length, 3); assert.equal(b.store.show.media.length, 3);
   const id = a.store.presentations[0].id; b.store.update({ ...b.store.presentations[0], name: 'Changed' }); done(b.go()); done(a.go()); assert.equal(a.store.presentations.find(p => p.id === id)?.name, 'Changed');

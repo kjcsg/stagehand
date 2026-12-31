@@ -6,7 +6,7 @@ It is a separate Windows program based on [Churchfront Screens](https://github.c
 
 It reads and writes the same library folder as the Mac app. Settings it doesn't use yet are left as they are in the files. Which display each screen goes to is kept on each computer, not in the library.
 
-A library that uses the parts only this version has (your own layers, screens on one slide, folders, media effects and markers) may lose them, or show differently, if the Mac app opens and saves it. Keep a backup before sharing one library between the two.
+The Mac app leaves out what it doesn't know when it saves. So whatever only this version has (your own layers, folders, media effects, markers and so on) is also kept in the library's `Kept (Windows)` folder, and put back the next time this version opens it. What was changed or deleted on the Mac stays that way. The Mac app itself doesn't show those parts.
 
 ## What works
 
@@ -19,17 +19,22 @@ A library that uses the parts only this version has (your own layers, screens on
 - A lower third and stage displays
 - Import of ProPresenter 7 songs, and of a whole ProPresenter folder or its `.proPlaylist`, `.proTheme` and `.probundle` exports: services, themes, stage layouts, timers, messages, props, macros, colors and media (`src/core/propresenter.ts`, `src/main/pro.ts`); and the other formats in `src/core/import.ts`
 - A settings window with test pictures, a copyright line, section colors and keys, slide labels, missing and unused media, and a copy of the whole library
-- King James scripture, undo, daily backups and restore
+- Bibles: King James inside, free ones to download, and ESV and API.Bible with your own key
+- Songs pasted or dropped in as a lyrics sheet, and services from Planning Center with your own token
+- A remote for phones and tablets, MIDI, OSC, and commands to Obsidian Onyx. All off until turned on in Settings
+- Cameras, capture cards and NDI as inputs, playlists of music, sound routing and delay, and corner pin and color for each output
+- Syncing between computers through a shared folder. When two change the same thing, both are kept
+- Undo and redo in every editor, daily backups and restore
 
 ## Outputs and timing
 
 Displays that sit side by side at the same scale in Windows, with no gap and away from the operator's display, are drawn as one window, so they are always the same frame. A fill and its key are the same pixels in that window. If displays can't share a window, the Screens window says so. Each output can also be delayed to line up with a slower one. Two connectors on an ordinary graphics card still refresh on their own clocks: only a keying card or a card with a sync input locks the cables themselves.
 
-NDI needs the free NDI Tools installed on the computer. It carries no sound yet.
+NDI needs the free NDI Tools installed on the computer. Sound can be sent with it.
 
 ## Not here yet
 
-DeckLink, streaming, cameras, MIDI, OSC and network control, click-by-click builds, edge-blended canvases, playlists of music, library syncing and the Claude connector. ProRes video and HEIC pictures don't play. HEVC depends on the computer's graphics.
+DeckLink cards, streaming from the app itself, click-by-click builds, edge-blended canvases and the Claude connector. ProRes video and HEIC pictures don't play. HEVC depends on the computer's graphics. SongSelect and MultiTracks have no open way in for other programs, so the app opens their site and takes what you copy or download.
 
 ## Building
 
