@@ -40,7 +40,7 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
 function App() {
   const [s, setS] = useState<AppState>(), [place, setPlace] = useState<Place>({ folder: 'Songs' }), [sel, setSel] = useState<Sel>(), [modal, setModal] = useState<Modal>(), [find, setFind] = useState('');
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[] }>(), [toast, setToast] = useState(''), [size, setSize] = useState(() => Number(localStorage.getItem('thumb')) || 230);
-  const [loose, setLoose] = useState<Loose[]>([]), [preview, setPreview] = useState(() => localStorage.getItem('preview') ?? undefined), [view, setView] = useState<(typeof VIEWS)[number]>('Slides'), [ask, setAsk] = useState<{ title: string; start?: string; ok: (v: string) => void }>(), [shut, setShut] = useState<string[]>([]);
+  const [loose, setLoose] = useState<Loose[]>([]), [preview, setPreview] = useState(() => localStorage.getItem('preview') ?? undefined), [view, setView] = useState<(typeof VIEWS)[number]>('Slides'), [ask, setAsk] = useState<{ title: string; start?: string; label?: string; ok: (v: string) => void }>(), [shut, setShut] = useState<string[]>([]);
   const show = (w: Loose) => setLoose(l => (l.includes(w) ? l : [...l, w])), hide = (w: Loose) => setLoose(l => l.filter(x => x !== w));
   const state = useRef(s), said = useRef<ReturnType<typeof setTimeout>>(undefined), findBox = useRef<HTMLInputElement>(null);
   state.current = s;
@@ -193,6 +193,10 @@ function App() {
   const slideMenu = (p: M.Presentation, x: M.PlaySlide): MenuItem[] => { const sl = x.slide; return [
     { title: 'Edit slide…', run: () => setModal({ slide: sl.id }) },
     { title: 'Theme', items: themeMenu(sl.themeID, themeID => oneSlide(p, x, { themeID }), 'Follow Presentation Theme') },
+    { title: 'Go to next slide', items: [{ title: 'When I click', on: !sl.afterMedia && sl.autoAdvance === undefined, run: () => oneSlide(p, x, { autoAdvance: undefined, afterMedia: undefined }) },
+      ...[...new Set([5, 8, 10, 15, 20, 30, 60, ...(sl.autoAdvance !== undefined ? [sl.autoAdvance] : [])])].sort((a, b) => a - b).map(n => ({ title: `After ${n} seconds`, on: !sl.afterMedia && sl.autoAdvance === n, run: () => oneSlide(p, x, { autoAdvance: n, afterMedia: undefined }) })),
+      { title: 'After another time…', run: () => setAsk({ title: 'Seconds before the next slide', start: String(sl.autoAdvance ?? 8), label: 'Seconds', ok: v => { const n = Number(v.replace(',', '.')); if (n > 0) oneSlide(p, x, { autoAdvance: Math.max(0.5, n), afterMedia: undefined }); else say('Type a number of seconds, like 12.'); } }) },
+      { title: sl.media?.kind === 'video' ? 'When its video ends' : sl.audio ? 'When its audio ends' : 'When its video or audio ends (none on it)', on: !!sl.afterMedia, off: !sl.afterMedia && sl.media?.kind !== 'video' && !sl.audio, run: () => oneSlide(p, x, { afterMedia: true, autoAdvance: undefined }) }] },
     { title: 'Add an action', items: actionMenu(lib, a => oneSlide(p, x, { actions: [...sl.actions, a] })) },
     ...(sl.actions.length ? [{ title: `Actions here (${sl.actions.length})`, items: [...sl.actions.map((a, i) => ({ title: describe(a, lib), items: [{ title: 'Remove', danger: true, run: () => oneSlide(p, x, { actions: sl.actions.filter((_, k) => k !== i) }) }] })), { title: 'Edit them…', run: () => setModal({ slide: sl.id }) }, { title: 'Remove all', danger: true, run: () => oneSlide(p, x, { actions: [] }) }] }] : []),
     { title: 'Label', items: [{ title: 'None', on: !sl.label, run: () => oneSlide(p, x, { label: '' }) }, ...(lib.labels ?? []).map(l => ({ title: l.name, color: l.color, on: sl.label === l.name, run: () => oneSlide(p, x, { label: l.name }) })), { title: 'Other…', run: () => setAsk({ title: 'Label this slide', start: sl.label, ok: label => oneSlide(p, x, { label }) }) }] },

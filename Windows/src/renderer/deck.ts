@@ -26,7 +26,7 @@ export class Deck {
   private wire(v: HTMLVideoElement) {
     let gone = false;
     const hear = (n: string, f: () => void) => { v.addEventListener(n, f); this.off.push(() => v.removeEventListener(n, f)); };
-    const frame = (_: number, meta: VideoFrameCallbackMetadata) => { if (gone) return; if (v === this.v) this.step(meta.mediaTime); this.draw(); v.requestVideoFrameCallback(frame); };
+    const frame = (_: number, meta: VideoFrameCallbackMetadata) => { if (gone) return; if (v === this.v) { this.step(meta.mediaTime); if (v === this.v) this.keepTime(meta.mediaTime, meta.expectedDisplayTime); } this.draw(); v.requestVideoFrameCallback(frame); };
     v.requestVideoFrameCallback(frame); this.off.push(() => { gone = true; });
     hear('loadedmetadata', () => { this.course(); if (v === this.v && this.at) this.place(); else if (v !== this.v) v.currentTime = this.c.from; this.onTime(); });
     hear('ended', () => { if (v === this.v && this.on) this.next(); });
@@ -52,7 +52,7 @@ export class Deck {
     if (!c.soft && this.spare) { this.drop(this.spare); this.spare = undefined; }
     // The player's own loop has no gap, but it only knows whole files.
     this.v.loop = c.rounds === Infinity && c.loops && !c.soft && !c.from && this.m.adjust?.outPoint === undefined;
-    for (const v of [this.v, this.spare]) if (v) v.playbackRate = c.speed;
+    for (const v of [this.v, this.spare]) if (v) v.playbackRate = c.speed; this.nudge = 0; this.recent = [];
   }
   /** Takes what was edited, without starting over. */
   set(m: M.MediaRef) {
@@ -62,7 +62,7 @@ export class Deck {
     if (changed && this.at?.startedAt) this.place(); else if (changed && this.on && this.time >= this.c.to) this.seek(this.c.from);
   }
   /** Follows the clock, so every screen shows the same moment. */
-  follow(startedAt?: number, pausedAt?: number) { this.at = { startedAt, pausedAt }; if (this.v.readyState >= 1) this.place(); }
+  follow(startedAt?: number, pausedAt?: number) { this.at = { startedAt, pausedAt }; this.led = !!startedAt; if (this.v.readyState >= 1) this.place(); }
   private place() {
     const { startedAt, pausedAt } = this.at!, gone = startedAt ? Math.max(0, (pausedAt ?? Date.now()) - startedAt) / 1000 : 0, w = where(this.m, gone, this.duration);
     this.round = w.round; this.began = startedAt ?? Date.now(); this.over = w.done;
@@ -72,14 +72,41 @@ export class Deck {
     if (pausedAt || w.done) { this.on = false; this.v.pause(); } else { this.on = true; void this.v.play().catch(() => {}); }
   }
 
+  // Every window plays a copy of its own, and each starts, seeks and goes round in its own time. So each keeps checking
+  // itself against the clock they share, and runs a touch fast or slow until it is right.
+  private led = false; private nudge = 0; private retry = 0; private patience = 2500; private recent: number[] = [];
+  private keepTime(t: number, shownAt: number) {
+    if (!this.led || !this.on || this.v.seeking || !this.at?.startedAt || this.at.pausedAt) return;
+    const c = this.c, now = Date.now() + (shownAt - performance.now()), w = where(this.m, Math.max(0, now - this.at.startedAt) / 1000, this.duration), period = c.long - c.soft;
+    if (w.done || !(period > 0.5)) return;
+    let late = w.at - t;
+    if (c.loops) late -= Math.round(late / period) * period;
+    // One odd frame says little; the middle of five says where it is.
+    this.recent.push(late / c.speed); if (this.recent.length < 5) return;
+    const by = this.recent.sort((a, b) => a - b)[2]; this.recent = [];
+    // Near the end of a round a jump would land in the next one, so it waits.
+    if (Math.abs(by) > 0.7 && Date.now() > this.retry) {
+      const to = w.at + 0.12 * c.speed;
+      if (to < c.to - 0.3 && !(this.spare && !this.spare.paused)) {
+        // A computer that can't keep up would only stutter more, so each try waits longer than the last.
+        this.retry = Date.now() + this.patience; this.patience = Math.min(60_000, this.patience * 2);
+        this.pace(0); this.jump(to); return;
+      }
+    }
+    if (Math.abs(by) < 0.1) this.patience = 2500;
+    if (Math.abs(by) < 0.006) this.pace(0);
+    else if (this.nudge || Math.abs(by) > 0.02) this.pace(Math.sign(by) * Math.min(this.sound && !this.m.muted ? 0.03 : 0.1, Math.max(0.005, Math.abs(by) * 0.8)));
+  }
+  private pace(nudge: number) { if (Math.abs(nudge - this.nudge) < 0.004 && (nudge || !this.nudge)) return; this.nudge = nudge; this.v.playbackRate = this.c.speed * (1 + nudge); }
+
   // Controls, for the inspector.
   play() {
     const t = this.time;
     if (this.over || t < this.c.from - 0.001 || t >= this.c.to - this.dt * 1.5) this.seek(this.c.from);
-    this.over = false; this.round = 0; this.began = Date.now(); this.on = true; void this.v.play().catch(() => {}); this.onTime();
+    this.led = false; this.over = false; this.round = 0; this.began = Date.now(); this.on = true; void this.v.play().catch(() => {}); this.onTime();
   }
   pause() { this.on = false; this.v.pause(); this.spare?.pause(); this.onTime(); }
-  seek(t: number) { this.over = false; this.rest(); this.jump(Math.max(0, Math.min(t, this.duration || t))); this.onTime(); }
+  seek(t: number) { this.led = false; this.over = false; this.rest(); this.jump(Math.max(0, Math.min(t, this.duration || t))); this.onTime(); }
   private jump(t: number) { this.last = t; if (this.v.seeking) this.wanted = t; else this.v.currentTime = t; }
   private rest() { if (this.spare) { this.spare.pause(); if (this.spare.readyState >= 1) this.spare.currentTime = this.c.from; } }
 
@@ -107,7 +134,7 @@ export class Deck {
     if (c.soft && this.spare) {
       const old = this.v; this.v = this.spare; this.spare = old; this.last = this.v.currentTime;
       if (this.v.paused) void this.v.play().catch(() => {});
-      this.v.loop = false; this.rest();
+      this.v.loop = false; this.rest(); this.v.playbackRate = this.spare.playbackRate = c.speed; this.nudge = 0; this.recent = [];
     } else { this.v.currentTime = c.from; this.last = c.from; void this.v.play().catch(() => {}); }
     this.level(1);
   }

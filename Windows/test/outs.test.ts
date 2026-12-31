@@ -70,3 +70,19 @@ test('the copyright line leaves out what a song does not have; times can be type
   assert.equal(copyrightWords('“{title}” by {author} · © {year} {publisher} · CCLI License #{license}', { name: 'Song', ccli }, '1'), '“Song” by A. Writer  ·  CCLI License #1');
   assert.deepEqual(['6:30 pm', '18:30', '12:15 am'].map(t => readClock(t)), [{ hour: 18, minute: 30 }, { hour: 18, minute: 30 }, { hour: 0, minute: 15 }]);
 });
+
+test('a slide goes on when its video ends, however it is held or moved, or when its audio ends', async () => {
+  const video = (x: Partial<M.MediaRef> = {}): M.MediaRef => ({ id: 'v', path: '/v.mp4', kind: 'video', loop: false, muted: false, ...x }), song: M.MediaRef = { id: 'a', path: '/a.mp3', kind: 'audio', loop: false, muted: false };
+  const presentations = starterPresentations(), p = presentations.find(x => x.name === 'Amazing Grace')!, lib = { show: starterShow(), presentations, setLook() {}, setArrangement() {} }, wait = (ms: number) => new Promise(r => setTimeout(r, ms));
+  const s = M.ordered(p).map(x => x.slide), live = new Live(lib), at = () => live.state.slide!.index, fire = (index: number) => live.perform({ triggerSlide: { presentation: p.id, index } });
+  s[0].afterMedia = true; s[0].media = video();
+  await fire(0); assert.equal(live.state.slideTurn, undefined); live.mediaLength('/v.mp4', 0.4);
+  assert.equal(live.state.slideTurn!.seconds, 0.4); await wait(150); live.playback({ paused: true }); assert.equal(live.state.slideTurn, undefined); await wait(400); assert.equal(at(), 0);
+  live.playback({ paused: false }); await wait(120); assert.equal(at(), 0); await wait(250); assert.equal(at(), 1);
+  // One that loops goes on after a time round; clearing the video leaves the slide up.
+  s[0].media = video({ id: 'w', loop: true }); await live.perform({ clearAll: {} }); await fire(0); await wait(500); assert.equal(at(), 1);
+  await live.perform({ clearAll: {} }); await fire(0); await live.perform({ clear: { _0: 'media' } }); await wait(500); assert.equal(at(), 0); assert.equal(live.state.slideTurn, undefined);
+  // Fading out at its end doesn't stop it going on.
+  s[0].media = video({ adjust: { end: 'clear' } }); await live.perform({ clearAll: {} }); await fire(0); await wait(370); live.mediaEnded('v'); await wait(80); assert.equal(at(), 1);
+  s[2].afterMedia = true; s[2].audio = song; await fire(2); live.audioEnded('x'); assert.equal(at(), 2); live.audioEnded('a'); assert.equal(at(), 3);
+});

@@ -1,7 +1,7 @@
 // What is on the screens right now, and every way of changing it. Buttons, keys, slides and macros all end in
 // `perform`. Nothing here touches a window or a file, so it runs the same in tests.
 import * as M from './model.ts';
-import { afterOf, where } from './playing.ts';
+import { afterOf, courseOf, where } from './playing.ts';
 
 export interface Cue { presentationID: string; index: number; playlistID?: string; itemIndex?: number }
 export interface TimerRun { running: boolean; startedAt?: number; banked: number; target?: number }
@@ -60,7 +60,8 @@ export class Live {
     };
   }
 
-  private set(patch: Partial<LiveState>) { this.state = { ...this.state, ...patch }; this.onChange(); }
+  /** `media` when what plays, or where it is, changed. */
+  private set(patch: Partial<LiveState>, media = false) { this.state = { ...this.state, ...patch }; if (media) this.awaitMedia(); this.onChange(); }
   private pres(id?: string) { return id ? this.lib.presentations.find(p => p.id === id) : undefined; }
   private list(id?: string) { return id ? this.lib.show.playlists.find(p => p.id === id) : undefined; }
 
@@ -202,6 +203,7 @@ export class Live {
     if (s.media) this.playMedia(s.media, mediaT);
     this.fillLayers(cue, s, now);
     if (s.audio && !M.showsSame(s.audio, this.state.audio)) this.playMedia(s.audio);
+    this.awaitMedia();
     this.onChange();
     if (s.actions.length) void this.run(s.actions);
   }
@@ -280,12 +282,43 @@ export class Live {
   /** Moves on after a slide's own time or the slideshow's. `from` is when the slide went up, for a change made while it's on. */
   private scheduleAdvance(p: M.Presentation, cue: Cue, s: M.Slide, announcements: boolean, from = this.now()) {
     clearTimeout(announcements ? this.announceAdvance : this.slideAdvance);
+    if (M.waitsFor(s)) { this.state = { ...this.state, [announcements ? 'announceTurn' : 'slideTurn']: undefined }; return this.awaitMedia(); }
     const show = s.autoAdvance == null && !!p.slideshow?.on, n = s.autoAdvance ?? (show ? p.slideshow!.seconds : undefined), seconds = n === undefined ? 0 : Math.max(0.5, n);
     // A slideshow stays in its own presentation: it ends on the last slide, or goes round.
     const next = () => step(this.lib, announcements ? this.state.announcement : this.state.slide, 1, !announcements && !show), on = n !== undefined && !!step(this.lib, cue, 1, !announcements && !show);
     const t = !on ? undefined : setTimeout(() => { const c = next(); if (c) this.trigger(c); }, Math.max(0, from + seconds * 1000 - this.now())), turn = on ? { from, seconds } : undefined;
     if (announcements) this.announceAdvance = t; else this.slideAdvance = t;
     this.state = { ...this.state, [announcements ? 'announceTurn' : 'slideTurn']: turn };
+  }
+
+  private lengths = new Map<string, number>();
+  /** A window found out how long a video is. */
+  mediaLength(path: string, seconds: number) { if (seconds > 0 && Number.isFinite(seconds) && this.lengths.get(path) !== seconds) { this.lengths.set(path, seconds); this.awaitMedia(); this.onChange(); } }
+
+  /** The slides up now that go on after their media: which side of the show each is on, and what it waits for. */
+  private waiting() {
+    return [false, true].flatMap(announcements => {
+      const cue = announcements ? this.state.announcement : this.state.slide, s = cue && M.ordered(this.pres(cue.presentationID) ?? M.presentation({}))[cue.index]?.slide, on = s && M.waitsFor(s);
+      return cue && s && on ? [{ announcements, cue, s, on }] : [];
+    });
+  }
+  private goOn(announcements: boolean) { const c = step(this.lib, announcements ? this.state.announcement : this.state.slide, 1, !announcements); if (c) this.trigger(c); }
+  /** Sets the moment a slide goes on after its video, again whenever the video is held, moved or changed. One that loops counts as played after a time round. */
+  private awaitMedia() {
+    for (const { announcements, cue, s, on } of this.waiting()) {
+      if (on !== 'video') continue;
+      clearTimeout(announcements ? this.announceAdvance : this.slideAdvance);
+      const m = this.state.media, long = m && (this.lengths.get(m.path) ?? m.duration), mine = m && M.showsSame(m, s.media) && !this.state.mediaPausedAt && !!step(this.lib, cue, 1, !announcements); let turn: Turn | undefined, t: ReturnType<typeof setTimeout> | undefined;
+      if (mine && long) {
+        const c = courseOf(m, long), plays = c.rounds === Infinity ? c.long - c.soft : (c.long - c.soft) * (c.rounds - 1) + c.long, seconds = c.time < Infinity ? c.time : plays / c.speed;
+        // A loop that was already going round when the slide went up plays to its next end.
+        const gone = Math.max(0, this.now() - this.state.mediaStartedAt) / 1000, rounds = c.rounds === Infinity && c.time === Infinity ? Math.floor(gone / seconds) : 0;
+        turn = { from: this.state.mediaStartedAt + rounds * seconds * 1000, seconds };
+        t = setTimeout(() => this.goOn(announcements), Math.max(0, turn.from + seconds * 1000 - this.now()));
+      }
+      if (announcements) this.announceAdvance = t; else this.slideAdvance = t;
+      this.state = { ...this.state, [announcements ? 'announceTurn' : 'slideTurn']: turn };
+    }
   }
 
   private clearSlide() { clearTimeout(this.slideAdvance); this.set({ slide: undefined, slideTurn: undefined }); }
@@ -302,7 +335,7 @@ export class Live {
       return this.onChange();
     }
     clearTimeout(this.mediaWait);
-    const up = () => this.set({ media: m, mediaStartedAt: this.now(), mediaPausedAt: undefined, mediaPlay: this.state.mediaPlay + 1 }), wait = m.adjust?.delay ?? 0, t = this.state.mediaTransition;
+    const up = () => this.set({ media: m, mediaStartedAt: this.now(), mediaPausedAt: undefined, mediaPlay: this.state.mediaPlay + 1 }, true), wait = m.adjust?.delay ?? 0, t = this.state.mediaTransition;
     // What was on stays on while the next one waits.
     if (wait > 0) { this.mediaWait = setTimeout(() => { this.state = { ...this.state, mediaTransition: t }; up(); }, wait * 1000); this.onChange(); } else up();
   }
@@ -322,25 +355,25 @@ export class Live {
   playback(x: { paused?: boolean; seek?: number }) {
     const { media: m, mediaPausedAt: held, mediaStartedAt: at } = this.state, now = this.now();
     if (!m) return;
-    if (x.paused === true && !held) this.set({ mediaPausedAt: now });
-    if (x.paused === false && held) this.set({ mediaPausedAt: undefined, mediaStartedAt: at + now - held });
-    if (x.seek !== undefined) { const a = m.adjust ?? {}, from = a.inPoint ?? 0; this.set({ mediaStartedAt: (this.state.mediaPausedAt ?? now) - (Math.max(0, x.seek - from) / Math.min(8, Math.max(0.1, a.speed ?? 1))) * 1000 }); }
+    if (x.paused === true && !held) this.set({ mediaPausedAt: now }, true);
+    if (x.paused === false && held) this.set({ mediaPausedAt: undefined, mediaStartedAt: at + now - held }, true);
+    if (x.seek !== undefined) { const a = m.adjust ?? {}, from = a.inPoint ?? 0; this.set({ mediaStartedAt: (this.state.mediaPausedAt ?? now) - (Math.max(0, x.seek - from) / Math.min(8, Math.max(0.1, a.speed ?? 1))) * 1000 }, true); }
   }
 
   /** The list's own copy of what is on was edited: the screens follow without starting over. */
   mediaEdited(l: M.MediaRef[]) {
     const m = l.find(x => x.id === this.state.media?.id && x.path === this.state.media.path);
-    if (m && m !== this.state.media) this.set({ media: m });
+    if (m && m !== this.state.media) this.set({ media: m }, true);
   }
 
   /** Clearing media always fades it, at least half a second, whatever brings media in. */
-  private stopMedia(fade = false) {
+  private stopMedia(fade = false, ended = false) {
     clearTimeout(this.mediaWait);
     const t = this.lib.show.mediaTransition;
     this.set({
       media: undefined, mediaPausedAt: undefined,
       ...(fade ? { mediaTransition: { kind: 'dissolve', duration: Math.max(0.5, t.kind === 'cut' ? 0.6 : seconds(t)), direction: 'left' } as M.Transition } : {}),
-    });
+    }, !ended);
   }
 
   /** A video reached its end on a screen. */
@@ -348,8 +381,8 @@ export class Live {
     const black = (m: M.MediaRef): M.MediaRef => ({ id: m.id + ':end', path: '#000000', kind: 'color', loop: false, muted: true, name: 'Black' }), on = this.state.media;
     if (on?.id === id && on.kind === 'video') {
       const after = afterOf(on), t = this.lib.show.mediaTransition, fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.5, seconds(t)), direction: 'left' };
-      if (after === 'fadeClear') this.stopMedia(true);
-      if (after === 'clear') { this.state = { ...this.state, mediaTransition: CUT }; this.stopMedia(); }
+      if (after === 'fadeClear') this.stopMedia(true, true);
+      if (after === 'clear') { this.state = { ...this.state, mediaTransition: CUT }; this.stopMedia(false, true); }
       if (after === 'black' || after === 'fadeBlack') this.set({ media: black(on), mediaPlay: this.state.mediaPlay + 1, mediaTransition: after === 'black' ? CUT : fade });
     }
     for (const [k, l] of Object.entries(this.state.layers)) if (l.media?.id === id && l.media.kind === 'video' && afterOf(l.media) !== 'hold') {
@@ -357,7 +390,12 @@ export class Live {
       this.set({ layers: media || l.cue ? { ...this.state.layers, [k]: { ...l, media } } : rest });
     }
   }
-  audioEnded(id: string) { if (this.state.audio?.id === id) this.set({ audio: undefined }); }
+  audioEnded(id: string) {
+    const was = this.state.audio;
+    if (was?.id !== id) return;
+    this.set({ audio: undefined });
+    for (const w of this.waiting()) if (w.on === 'audio' && M.showsSame(w.s.audio, was)) this.goOn(w.announcements);
+  }
 
   private toggleProp(id: string) {
     if (this.state.props.includes(id)) return this.set({ props: this.state.props.filter(x => x !== id) });

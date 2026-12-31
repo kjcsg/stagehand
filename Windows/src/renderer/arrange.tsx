@@ -42,9 +42,9 @@ export function ArrangeButton({ p, set }: { p: M.Presentation; set: Change }) {
 
 /** Slides that move on by themselves. */
 export function SlideshowButton({ p, set }: { p: M.Presentation; set: Change }) {
-  const s = p.slideshow ?? { on: false, seconds: 8 }, put = (x: Partial<typeof s>) => set({ slideshow: { ...s, ...x } }), own = p.groups.flatMap(g => g.slides).filter(x => x.autoAdvance !== undefined).length;
+  const s = p.slideshow ?? { on: false, seconds: 8 }, put = (x: Partial<typeof s>) => set({ slideshow: { ...s, ...x } }), own = p.groups.flatMap(g => g.slides).filter(x => x.autoAdvance !== undefined || x.afterMedia).length;
   return <Popover right className={s.on ? 'lit' : ''} title="Move through the slides by themselves" label={`${s.on ? `Slideshow: ${s.seconds}s` : 'Slideshow'} ▾`}>{() => <div className="slideshow">
     <Check label="Slideshow mode" on={s.on} set={on => put({ on })} /><Field label="Seconds each slide stays on"><Num label="Seconds each slide stays on" value={s.seconds} min={0.5} max={3600} step={0.5} set={seconds => put({ seconds })} /></Field>
     <Check label="Loop back to the start after the last slide" on={p.loops} set={loops => set({ loops })} />
-    {own > 0 && <p className="muted">{own} slide{own === 1 ? ' has its own time and keeps' : 's have their own times and keep'} it. <button className="link" onClick={() => set({ groups: p.groups.map(g => ({ ...g, slides: g.slides.map(x => { const { autoAdvance: _, ...rest } = x; return rest; }) })) })}>Use this time for all</button></p>}</div>}</Popover>;
+    {own > 0 && <p className="muted">{own} slide{own === 1 ? ' moves on in its own way and keeps' : 's move on in their own way and keep'} it. <button className="link" onClick={() => set({ groups: p.groups.map(g => ({ ...g, slides: g.slides.map(x => { const { autoAdvance: _, afterMedia: __, ...rest } = x; return rest; }) })) })}>Use this time for all</button></p>}</div>}</Popover>;
 }

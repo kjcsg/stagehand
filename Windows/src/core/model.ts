@@ -82,7 +82,11 @@ export interface Slide {
   mediaTransition?: Transition; background?: RGBA; cuesBy?: string;
   /** Media for layers other than the main one, by layer. */
   layerMedia?: Record<string, MediaRef>; themeID?: string;
+  /** Goes to the next slide when its video, or else its audio, has played. */
+  afterMedia?: boolean;
 }
+/** What a slide that moves on after its media waits for. */
+export const waitsFor = (s: Slide): 'video' | 'audio' | undefined => (!s.afterMedia ? undefined : s.media?.kind === 'video' ? 'video' : s.audio ? 'audio' : undefined);
 export interface SlideGroup { id: string; name: string; color: RGBA; slides: Slide[] }
 export interface Arrangement { id: string; name: string; groupIDs: string[] }
 export type PresentationKind = 'song' | 'message' | 'announcement' | 'scripture' | 'other';

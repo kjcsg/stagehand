@@ -53,6 +53,8 @@ export interface Commands {
   /** Holds, carries on or jumps in the video that is on. */
   playback(x: { paused?: boolean; seek?: number }): void;
   pauseAudio(paused: boolean): void;
+  /** Says how long a video turned out to be. */
+  mediaLength(path: string, seconds: number): void;
   /** Asks for a picture and makes it the logo. */
   chooseLogo(): Promise<void>;
   update(p: M.Presentation): void;

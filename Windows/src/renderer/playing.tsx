@@ -24,7 +24,10 @@ function useFacts(m?: M.MediaRef) {
     v.onloadedmetadata = () => { lengths.set(m.path, v.duration); v.removeAttribute('src'); v.load(); if (on) redraw(x => x + 1); };
     return () => { on = false; };
   }, [m?.path]);
-  return { fps: rates.get(m?.path ?? '') ?? 30, long: m?.duration ?? lengths.get(m?.path ?? '') ?? 0 };
+  const long = m?.duration ?? lengths.get(m?.path ?? '') ?? 0;
+  // A slide that goes on after its video needs to know when that is.
+  useEffect(() => { if (m && long) void call('mediaLength', m.path, long); }, [m?.path, long]);
+  return { fps: rates.get(m?.path ?? '') ?? 30, long };
 }
 
 function Bar({ name, at, from = 0, to, fps, paused, seek, pause, stop, kind }: { name: string; at: number; from?: number; to: number; fps: number; paused: boolean; seek: (t: number) => void; pause: () => void; stop: () => void; kind: string }) {

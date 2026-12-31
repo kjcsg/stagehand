@@ -331,7 +331,7 @@ function handleCommands() {
     editShow: patch => store.editShow(patch),
     undo: () => store.undo(), redo: () => store.redo(),
     playback: x => live.playback(x),
-    pauseAudio: audioPaused => live.pauseAudio(audioPaused),
+    mediaLength: (p, n) => live.mediaLength(p, n), pauseAudio: audioPaused => live.pauseAudio(audioPaused),
     setSurfaces: s => {
       const ids = (l: Surface[]) => l.flatMap(o => o.regions.map(r => r.screenID)), now = new Set(ids(s)), gone = ids(settings.surfaces).filter(id => !now.has(id));
       settings.surfaces = s; saveSettings();
