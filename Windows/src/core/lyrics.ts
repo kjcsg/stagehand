@@ -1,6 +1,6 @@
 // Pasted lyrics to groups and slides. A line in brackets, or a line that is only a known section name, starts a
 // group; a blank line starts a new slide.
-import { group, groupColor, textSlide, type SlideGroup, ordered, plainText, type Presentation, type Slide, element } from './model.ts';
+import { group, groupColor, textSlide, type SlideGroup, ordered, plainText, type Presentation, type Slide, element, isWords } from './model.ts';
 
 const WORDS = ['verse', 'chorus', 'pre-chorus', 'prechorus', 'pre chorus', 'bridge', 'tag', 'intro', 'outro', 'ending', 'interlude',
   'instrumental', 'vamp', 'refrain', 'turnaround', 'title', 'hook'];
@@ -90,13 +90,13 @@ export function applyLyrics(p: Presentation, text: string): Presentation {
 
 /** A slide with new words in its first text box. Chords belong to the old words, so they go. */
 export function reworded(s: Slide, text: string): Slide {
-  const i = s.elements.findIndex(e => e.kind === 'text');
+  const i = s.elements.findIndex(isWords);
   const { chords: _, ...rest } = s;
   if (i < 0) return { ...rest, elements: [...s.elements, element({ text })] };
-  const texts = s.elements.filter(e => e.kind === 'text');
+  const texts = s.elements.filter(isWords);
   const { spans: __, ...box } = s.elements[i];
   // Several text boxes read as one block in the editor; the edited block goes in the first and the rest go.
-  return { ...rest, elements: s.elements.map((e, k) => (k === i ? { ...box, text } : e)).filter((e, k) => k === i || !(texts.length > 1 && e.kind === 'text')) };
+  return { ...rest, elements: s.elements.map((e, k) => (k === i ? { ...box, text } : e)).filter((e, k) => k === i || !(texts.length > 1 && isWords(e))) };
 }
 
 export const slideCount = (p: Presentation) => ordered(p).length;

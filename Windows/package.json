@@ -1,7 +1,7 @@
 {
   "name": "church-screens-windows",
   "productName": "Church Screens",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Church Screens: lyrics, media and stage display for Windows. Based on Churchfront Screens.",
   "author": "Church Screens contributors",
   "license": "Apache-2.0",
@@ -38,7 +38,12 @@
     },
     "files": [
       "dist/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/koffi/{vendor,doc}/**",
+      "!node_modules/@koromix/koffi-{linux,darwin,freebsd,openbsd,android}-*/**"
+    ],
+    "asarUnpack": [
+      "**/*.node"
     ],
     "extraFiles": [
       {
@@ -67,5 +72,8 @@
       "allowToChangeInstallationDirectory": true,
       "artifactName": "Church-Screens-Setup-${version}.${ext}"
     }
+  },
+  "dependencies": {
+    "koffi": "3.6.0"
   }
 }

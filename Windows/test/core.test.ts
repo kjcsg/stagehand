@@ -8,7 +8,9 @@ import { Live, formatTime, messageFields, nextService, renderMessage, timerValue
 import { screenView } from '../src/core/view.ts';
 import { importFile } from '../src/core/import.ts';
 import { readRTF } from '../src/core/rtf.ts';
-import { attachChords, nashville, transpose, guessKey } from '../src/core/chords.ts';
+import { attachChords, moveChords, nashville, transpose, guessKey } from '../src/core/chords.ts';
+import { reworded } from '../src/core/lyrics.ts';
+import { walls } from '../src/core/wall.ts';
 import { Bible } from '../src/core/bible.ts';
 
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -23,7 +25,8 @@ function setup() {
     setArrangement(pid: string, aid: string) { lib.presentations = lib.presentations.map(p => (p.id === pid ? { ...p, arrangementID: aid } : p)); },
   };
   const live = new Live(lib, () => now), by = (n: string) => lib.presentations.find(p => p.name === n)!;
-  return { lib, live, by, advance: (s: number) => { now += s * 1000; }, now: () => now, view: (n: string) => screenView(lib, live.state, lib.show.screens.find(s => s.name === n)!.id)! };
+  const on = (n: string, layer: string) => screenView(lib, live.state, lib.show.screens.find(s => s.name === n)!.id)!.layers.find(l => l.id === layer)!;
+  return { lib, live, by, on, advance: (s: number) => { now += s * 1000; }, now: () => now, view: (n: string) => screenView(lib, live.state, lib.show.screens.find(s => s.name === n)!.id)! };
 }
 
 test('lyrics become groups and slides', () => {
@@ -110,23 +113,23 @@ test('the live item follows a reorder', () => {
 });
 
 test('screens show what their look says', () => {
-  const { live, by, view, lib } = setup();
+  const { live, by, view, on, lib } = setup();
   live.trigger({ presentationID: by('Amazing Grace').id, index: 0 });
-  assert.equal(view('Front Screens').slide!.theme.name, 'Worship Lyrics');
-  assert.equal(view('Stream').slide!.theme.name, 'Lower Third');
+  assert.equal(on('Front Screens', 'slide').slide!.theme.name, 'Worship Lyrics');
+  assert.equal(on('Stream', 'slide').slide!.theme.name, 'Lower Third');
   assert.match(M.plainText(view('Stage').stage!.current!.slide), /^Amazing grace/);
   assert.match(M.plainText(view('Stage').stage!.next!.slide), /^I once was lost/);
   live.playMedia({ id: 'm', path: '/x.mp4', kind: 'video', loop: true, muted: false });
-  assert.ok(view('Front Screens').media); assert.equal(view('Stream').media, undefined);
-  assert.equal(view('Front Screens').slide!.themeBackground, false);
+  assert.ok(on('Front Screens', 'media').media); assert.equal(on('Stream', 'media')?.media, undefined);
+  assert.equal(on('Front Screens', 'slide').slide!.themeBackground, false);
   live.perform({ setLook: { _0: lib.show.looks.find(l => l.name === 'Pre-service')!.id } });
-  assert.equal(view('Stream').slide, undefined);
+  assert.equal(on('Stream', 'slide')?.slide, undefined);
 });
 
 test('announcements sit on their own layer and leave when a song starts', () => {
-  const { live, by, view } = setup();
+  const { live, by, on } = setup();
   live.trigger({ presentationID: by('Welcome').id, index: 0 });
-  assert.ok(view('Front Screens').announcement); assert.equal(live.state.slide, undefined);
+  assert.ok(on('Front Screens', 'announcements').announcement); assert.equal(live.state.slide, undefined);
   live.trigger({ presentationID: by('Doxology').id, index: 0 });
   assert.equal(live.state.announcement, undefined);
   live.perform({ clearAll: {} });
@@ -233,4 +236,58 @@ test('Bible references', () => {
   assert.throws(() => b.passages('Hezekiah 1:1')); assert.throws(() => b.passages('John 99')); assert.throws(() => b.passages('John 3:18-16'));
   const p = b.presentation(b.passages('Psalm 119:1-16'));
   assert.ok(p.groups[0].slides.length > 3); assert.ok(p.groups[0].slides.every(s => M.plainText(s).length < 270));
+});
+
+test('one slide sends different things to different screens', () => {
+  const { live, by, on, lib } = setup(), front = lib.show.screens.find(s => s.name === 'Front Screens')!, media = (path: string): M.MediaRef => ({ id: path, path, kind: 'image', loop: false, muted: false });
+  lib.show.layers = [{ id: 'LED', name: 'LED wall' }, ...M.layersOf(lib.show), { id: 'BUG', name: 'Bug', keeps: true }];
+  lib.show.looks = lib.show.looks.map(l => M.withLookFor(l, front.id, { ...M.lookFor(l, front.id), layers: ['LED', 'media', 'slide', 'BUG'] }));
+  const p = M.presentation({ name: 'Split', kind: 'other', groups: [{ name: 'A', slides: [
+    { ...M.textSlide('Main words'), layerMedia: { LED: media('/led.png') }, elements: [M.element({ text: 'Main words' }), M.element({ text: 'Corner', layerID: 'BUG' }), M.element({ text: 'Stream only', screenIDs: ['other'] })] },
+    M.textSlide('Second')] }] });
+  lib.presentations.push(p);
+  live.trigger({ presentationID: p.id, index: 0 });
+  assert.equal(on('Front Screens', 'LED').media!.ref.path, '/led.png');
+  assert.equal(M.plainText(on('Front Screens', 'slide').slide!.slide), 'Main words');
+  assert.equal(on('Front Screens', 'BUG').extra!.slide.elements[0].text, 'Corner');
+  assert.equal(on('Stream', 'LED'), undefined);
+  live.perform({ next: {} });
+  // Media stays, and so do words on a layer that keeps them.
+  assert.ok(on('Front Screens', 'LED').media); assert.ok(on('Front Screens', 'BUG').extra);
+  live.perform({ clear: { _0: 'BUG' } });
+  assert.equal(on('Front Screens', 'BUG').extra, undefined); assert.ok(on('Front Screens', 'LED').media);
+  live.perform({ clearAll: {} });
+  assert.equal(on('Front Screens', 'LED').media, undefined);
+  assert.equal(M.presentation(JSON.parse(M.stableJSON(p))).groups[0].slides[0].layerMedia!.LED.path, '/led.png');
+});
+
+test('changing the live slide puts its new layers up, and other boxes keep their words', () => {
+  const { live, on, lib } = setup(), p = M.presentation({ name: 'E', kind: 'other', groups: [{ name: 'A', slides: [M.textSlide('One')] }] });
+  lib.presentations.push(p); live.trigger({ presentationID: p.id, index: 0 });
+  p.groups[0].slides[0].elements.push(M.element({ text: 'Note', layerID: 'messages' })); live.edited(p.id);
+  assert.equal(on('Front Screens', 'messages').extra!.slide.elements[0].text, 'Note');
+  assert.deepEqual(reworded(p.groups[0].slides[0], 'Two').elements.map(e => e.text), ['Two', 'Note']);
+});
+
+test('a video runs its markers once each time round', () => {
+  const { live, advance, lib } = setup(), prop = lib.show.props[0];
+  live.playMedia({ id: 'v', path: '/v.mp4', kind: 'video', loop: true, muted: true, duration: 10, markers: [{ id: 'k', at: 4, name: '', color: M.WHITE, actions: [{ toggleProp: { _0: prop.id } }] }] });
+  live.tick(); advance(3); live.tick(); assert.equal(live.state.props.length, 0);
+  advance(2); live.tick(); live.tick(); assert.equal(live.state.props.length, 1);
+  advance(6); live.tick(); advance(4); live.tick(); assert.equal(live.state.props.length, 0);
+});
+
+test('chords stay on their words when the words around them change', () => {
+  assert.equal(moveChords('[G]Morning light on [D]quiet water', 'Evening light on quiet water'), '[G]Evening light on [D]quiet water');
+  assert.equal(moveChords('One [C]two', 'One two three'), 'One [C]two three');
+  assert.equal(moveChords('One [C]two', ''), undefined);
+});
+
+test('displays share a window when it would cover nothing else', () => {
+  const d = (id: number, x: number, y = 0, width = 1920, height = 1080, scale = 1) => ({ id, x, y, width, height, scale }), ids = (l: { id: number }[][]) => l.map(s => s.map(x => x.id).sort().join('')).sort();
+  assert.deepEqual(ids(walls([d(1, 1920), d(2, 3840), d(3, 5760)])), ['123']);
+  // The operator's own display sits between 1 and 2.
+  assert.deepEqual(ids(walls([d(1, -1920), d(2, 1920), d(3, 3840)])), ['1', '23']);
+  assert.deepEqual(ids(walls([d(1, 0), d(2, 1920), d(3, 0, 1080)], [[1, 3]])), ['13', '2']);
+  assert.deepEqual(ids(walls([d(1, 0), d(2, 1920, 0, 1920, 1080, 1.5)])), ['1', '2']);
 });

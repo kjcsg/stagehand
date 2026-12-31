@@ -37,8 +37,13 @@ export interface MediaAdjust {
   scaling: 'fill' | 'fit' | 'stretch'; zoom: number; offsetX: number; offsetY: number; flipH: boolean; flipV: boolean;
   brightness: number; contrast: number; saturation: number; blur: number; inPoint: number; outPoint?: number;
   speed: number; volume: number; end?: 'loop' | 'hold' | 'clear';
+  /** Only this version writes these. */
+  alignX: number; alignY: number; rotation: 0 | 90 | 180 | 270; hue: number; grayscale: number; sepia: number; invert: number; opacity: number; tint?: RGBA; retrigger?: 'keep' | 'restart';
 }
-export interface MediaRef { id: string; path: string; kind: MediaKind; loop: boolean; muted: boolean; adjust?: Partial<MediaAdjust> }
+/** Runs its actions as a video passes a moment. */
+export interface Marker { id: string; at: number; name: string; color: RGBA; actions: Action[] }
+export interface MediaRef { id: string; path: string; kind: MediaKind; loop: boolean; muted: boolean; adjust?: Partial<MediaAdjust>;
+  name?: string; folder?: string; duration?: number; thumbAt?: number; markers?: Marker[] }
 
 export type FillSource = { media?: { _0: MediaRef }; screen?: { _0: string }; currentSlide?: object; nextSlide?: object };
 export type ElementBuild = { theme?: object; off?: object; own?: { _0: TextAnimation } };
@@ -54,6 +59,10 @@ export interface SlideElement {
   locked: boolean; name: string; flipX: boolean; flipY: boolean; feather: number; sourceFillsText: boolean; keepsShape: boolean;
   style?: TextStyle; imagePath?: string; fill?: RGBA; stroke?: RGBA; media?: MediaRef; source?: FillSource;
   spans?: TextSpan[]; dropShadow?: { color: RGBA; blur: number; x: number; y: number }; build?: ElementBuild;
+  /** The layer it shows on; none is the main one. */
+  layerID?: string;
+  /** Only on these screens; none is every screen that shows the layer. */
+  screenIDs?: string[];
 }
 
 export interface Transition { kind: 'cut' | 'dissolve' | 'dip' | 'push' | 'cover' | 'wipe' | 'zoom'; duration: number; direction: 'left' | 'right' | 'up' | 'down' }
@@ -62,6 +71,8 @@ export interface Slide {
   id: string; label: string; elements: SlideElement[]; notes: string; actions: Action[]; enabled: boolean;
   media?: MediaRef; audio?: MediaRef; autoAdvance?: number; chords?: string; transition?: Transition;
   mediaTransition?: Transition; background?: RGBA; cuesBy?: string;
+  /** Media for layers other than the main one, by layer. */
+  layerMedia?: Record<string, MediaRef>; themeID?: string;
 }
 export interface SlideGroup { id: string; name: string; color: RGBA; slides: Slide[] }
 export interface Arrangement { id: string; name: string; groupIDs: string[] }
@@ -77,14 +88,16 @@ export interface Presentation {
   ccli: CCLIInfo; loops: boolean; modified: string;
   arrangementID?: string; themeID?: string; build?: ElementBuild; key?: string; playKey?: string; streamThemeID?: string;
   slideTransition?: Transition; mediaTransition?: Transition;
+  /** The library folder it is filed in; none goes by its type. */
+  folder?: string;
 }
 export interface PlaySlide { index: number; groupIndex: number; slideIndex: number; group: SlideGroup; slide: Slide }
 
-export interface Theme { id: string; name: string; text: TextStyle; textBox: Box; background: RGBA; media?: MediaRef }
+export interface Theme { id: string; name: string; text: TextStyle; textBox: Box; background: RGBA; media?: MediaRef; folder?: string; layerMedia?: Record<string, MediaRef> }
 
 export type PlaylistItemKind = { presentation?: { _0: string }; header?: { _0: string }; media?: { _0: MediaRef }; placeholder?: { _0: string } };
 export interface PlaylistItem { id: string; kind: PlaylistItemKind; arrangementID?: string; color?: RGBA; label?: string }
-export interface Playlist { id: string; name: string; date?: string; items: PlaylistItem[] }
+export interface Playlist { id: string; name: string; date?: string; items: PlaylistItem[]; folder?: string }
 
 export type Layer = 'media' | 'slide' | 'announcements' | 'props' | 'messages';
 export const LAYERS: { id: Layer; title: string }[] = [
@@ -92,11 +105,21 @@ export const LAYERS: { id: Layer; title: string }[] = [
   { id: 'slide', title: 'Slide' }, { id: 'media', title: 'Media' },
 ];
 
+/** A layer a library can add, beside the five every library starts with. Kept bottom first in `show.layers`. */
+export interface LayerDef { id: string; name: string; keeps?: boolean }
+export const isBuiltIn = (id: string) => LAYERS.some(l => l.id === id);
+/** Every layer in use, bottom first. */
+export const layersOf = (s: ShowConfig): LayerDef[] => (s.layers?.length ? s.layers : [...LAYERS].reverse().map(l => ({ id: l.id, name: l.title })));
+/** Where a slide's words, and its background, go unless it says otherwise. */
+export const mainLayer = (s: ShowConfig) => (s.mainLayerID && layersOf(s).some(l => l.id === s.mainLayerID) ? s.mainLayerID : 'slide');
+export const mainMediaLayer = (s: ShowConfig) => (s.mainMediaLayerID && layersOf(s).some(l => l.id === s.mainMediaLayerID) ? s.mainMediaLayerID : 'media');
+export const mainScreen = (s: ShowConfig) => s.screens.find(x => x.id === s.mainScreenID) ?? s.screens.find(x => x.role === 'audience') ?? s.screens[0];
+
 export interface ScreenConfig {
   id: string; name: string; role: 'audience' | 'stage'; output: Record<string, unknown>; width: number; height: number; enabled: boolean;
   stageLayoutID?: string; slideTransition?: Transition; mediaTransition?: Transition;
 }
-export interface ScreenLook { layers: Layer[]; themeID?: string; stageLayoutID?: string; lowerThirdID?: string; songsWordsOnly: boolean }
+export interface ScreenLook { layers: string[]; themeID?: string; stageLayoutID?: string; lowerThirdID?: string; songsWordsOnly: boolean }
 export interface Look { id: string; name: string; screens: (string | ScreenLook)[] }
 
 export interface StageItem {
@@ -128,7 +151,8 @@ export interface ShowConfig {
   themes: Theme[]; playlists: Playlist[]; screens: ScreenConfig[]; looks: Look[]; lookID?: string; stageLayouts: StageLayout[];
   props: Prop[]; messages: MessageDef[]; timers: TimerDef[]; macros: Macro[]; media: MediaRef[]; logo?: MediaRef;
   slideTransition: Transition; mediaTransition: Transition; typeThemes?: Record<string, string>;
-  lowerThirds: LowerThird[]; serviceTimes: ServiceTime[]; [other: string]: unknown;
+  lowerThirds: LowerThird[]; serviceTimes: ServiceTime[];
+  layers?: LayerDef[]; mainLayerID?: string; mainMediaLayerID?: string; mainScreenID?: string; folders?: string[]; serviceFolders?: string[]; mediaFolders?: string[]; themeFolders?: string[]; [other: string]: unknown;
 }
 
 // MARK: Making values
@@ -206,12 +230,14 @@ export function element(v: Raw = {}): SlideElement {
   return e;
 }
 
+const maybeLayerMedia = (o: Raw) => maybe(o, 'layerMedia', v => Object.fromEntries(Object.entries(obj(v)).flatMap(([k, m]) => { const f = fillMedia(m); return f ? [[k, f]] : []; })));
+
 export function slide(v: Raw = {}): Slide {
   const s = under<Slide>({ id: uuid(), label: '', elements: [], notes: '', actions: [], enabled: true }, v);
   s.elements = list(s.elements).map(element);
   s.actions = list(s.actions);
   maybeMedia(s, 'media'); maybeMedia(s, 'audio');
-  maybe(s, 'transition', fillTransition); maybe(s, 'mediaTransition', fillTransition); maybe(s, 'background', fillColor);
+  maybe(s, 'transition', fillTransition); maybe(s, 'mediaTransition', fillTransition); maybe(s, 'background', fillColor); maybeLayerMedia(s);
   return s;
 }
 export const textSlide = (text: string, label = ''): Slide => slide({ label, elements: [element({ text })] });
@@ -248,7 +274,7 @@ export function presentation(v: Raw): Presentation {
 export function theme(v: Raw): Theme {
   const t = under<Theme>({ id: uuid(), name: 'Theme', text: {} as TextStyle, textBox: { ...SAFE }, background: BLACK }, v);
   t.text = textStyle(t.text); t.textBox = fillBox(t.textBox); t.background = fillColor(t.background);
-  maybeMedia(t, 'media');
+  maybeMedia(t, 'media'); maybeLayerMedia(t);
   return t;
 }
 
@@ -340,7 +366,17 @@ export function ordered(p: Presentation): PlaySlide[] {
 }
 
 /** The slide's words, as a stage display or a list shows them. */
-export const plainText = (s?: Slide) => (s ? s.elements.filter(e => e.kind === 'text').map(e => e.text).join('\n') : '');
+/** A slide's own words. Text put on another layer is a note or a title of that layer, not part of the song. */
+export const isWords = (e: SlideElement) => e.kind === 'text' && !e.layerID;
+export const plainText = (s?: Slide) => (s ? s.elements.filter(isWords).map(e => e.text).join('\n') : '');
+
+/** The part of a slide that one layer shows on one screen; the main layer has everything not sent elsewhere. */
+export function partFor(s: Slide, layerID: string, main: string, screenID?: string): Slide {
+  const isMain = layerID === main, elements = s.elements.filter(e => (e.layerID ?? main) === layerID && (!screenID || !e.screenIDs?.length || e.screenIDs.includes(screenID)));
+  if (isMain) return elements.length === s.elements.length ? s : { ...s, elements };
+  const { background: _, media: __, ...rest } = s;
+  return { ...rest, elements };
+}
 
 /** The slide as one block of words in the theme's own box, for lower thirds. */
 export function flattened(s: Slide): Slide {
@@ -370,7 +406,9 @@ export function styleOf(e: SlideElement, themeText: TextStyle): TextStyle {
 }
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-export const mediaName = (m: MediaRef) => (m.kind === 'color' ? m.path : fileName(m.path));
+export const mediaName = (m: MediaRef) => m.name || (m.kind === 'color' ? m.path : fileName(m.path));
+/** The library folder a presentation shows in. */
+export const folderOf = (p: Presentation) => p.folder || (KINDS.find(k => k.id === p.kind)?.plural ?? 'Other');
 const sorted = (v: any): any => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => [k, sorted(v[k])])) : v);
 /** JSON with its keys in order, as the Mac app writes it, so a library under version control or sync changes little. */
 export const stableJSON = (v: unknown) => JSON.stringify(sorted(v), null, 2);

@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Re
 import * as M from '../core/model.ts';
 import { formatTime, seconds, timerValue } from '../core/live.ts';
 import { stageChords } from '../core/chords.ts';
-import type { ScreenView, ShownSlide, StageView } from '../core/view.ts';
+import type { ScreenView, ShownSlide, StageView, ViewLayer, ViewMedia } from '../core/view.ts';
 import { Canvas, Element, Media, mediaURL, Slide } from './slide.tsx';
 import { family, Fit, H, textCSS, useNow, V, type Clock } from './words.tsx';
 
@@ -83,24 +83,34 @@ function LowerThird({ d, words, start }: { d: M.LowerThird; words: string; start
 }
 
 /** Media covers the whole screen whatever its shape; words and overlays stay on the fitted canvas. */
-export function Screen({ v, audible = false }: { v: ScreenView; audible?: boolean }) {
+export function Screen({ v, sound, transparent = false }: { v: ScreenView; sound?: { volume: number; device?: string }; transparent?: boolean }) {
   const clock = useMemo(() => ({ timers: v.timers, serviceTimes: v.serviceTimes }), [v.timers, v.serviceTimes]);
+  // A layer switched off by a look stays long enough to leave with its transition.
+  const [seen, setSeen] = useState<string[]>([]), here = v.layers.map(l => l.id);
+  const all = here.concat(seen.filter(x => !here.includes(x)));
+  if (all.length !== seen.length || all.some((x, i) => x !== seen[i])) setSeen(all);
   if (v.role === 'stage') return v.stage ? <Stage s={v.stage} clock={clock} /> : null;
+  return <div className="fill" style={{ background: transparent ? undefined : '#000', overflow: 'hidden' }}>
+    {all.map((id, i) => <div key={id} className="fill" style={{ zIndex: here.includes(id) ? here.indexOf(id) : i, isolation: 'isolate' }}><DrawLayer l={v.layers.find(l => l.id === id) ?? { id }} v={v} clock={clock} sound={sound} /></div>)}
+  </div>;
+}
+
+function DrawLayer({ l, v, clock, sound }: { l: ViewLayer; v: ScreenView; clock: Clock; sound?: { volume: number; device?: string } }) {
   const slide = (s: ShownSlide) => (s.lowerThird ? <LowerThird d={s.lowerThird} words={M.plainText(s.slide)} start={s.start} />
     : <Slide slide={s.slide} theme={s.theme} themeBackground={s.themeBackground} live start={s.start} clock={clock} />);
-  const fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.2, seconds(v.slideTransition)), direction: 'left' };
-  const m = v.media;
-  return <div className="fill" style={{ background: '#000', overflow: 'hidden' }}>
-    <LayerOf id={m && m.ref.id + m.ref.path} item={m} transition={v.mediaTransition} opaque>
-      {(x, leaving) => <Media m={x.ref} live startedAt={x.startedAt} pausedAt={x.pausedAt} audible={audible && !leaving} />}
+  const fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.2, seconds(v.slideTransition)), direction: 'left' }, m = l.media;
+  return <>
+    <LayerOf<ViewMedia> id={m && m.ref.id + m.ref.path} item={m} transition={v.mediaTransition} opaque>
+      {(x, leaving) => <Media m={x.ref} live startedAt={x.startedAt} pausedAt={x.pausedAt} sound={leaving ? undefined : sound} />}
     </LayerOf>
-    <Canvas>
-      <LayerOf id={v.slide?.key} item={v.slide} transition={v.slideTransition}>{slide}</LayerOf>
-      <LayerOf id={v.announcement?.key} item={v.announcement} transition={v.announceTransition}>{slide}</LayerOf>
-      <Overlays items={v.props} theme={v.defaultTheme} transition={fade} clock={clock} />
-      <LayerOf id={v.message && v.message.id + v.message.text} item={v.message} transition={fade}>{e => <Element e={e} theme={v.defaultTheme} themeBox={false} live clock={clock} />}</LayerOf>
+    <Canvas top>
+      <LayerOf id={l.slide?.key} item={l.slide} transition={v.slideTransition}>{slide}</LayerOf>
+      <LayerOf id={l.extra?.key} item={l.extra} transition={v.slideTransition}>{slide}</LayerOf>
+      <LayerOf id={l.announcement?.key} item={l.announcement} transition={v.announceTransition}>{slide}</LayerOf>
+      <Overlays items={l.props ?? []} theme={v.defaultTheme} transition={fade} clock={clock} />
+      <LayerOf id={l.message && l.message.id + l.message.text} item={l.message} transition={fade}>{e => <Element e={e} theme={v.defaultTheme} themeBox={false} live clock={clock} />}</LayerOf>
     </Canvas>
-  </div>;
+  </>;
 }
 
 function Overlays({ items, theme, transition, clock }: { items: M.Prop[]; theme: M.Theme; transition: M.Transition; clock: Clock }) {

@@ -72,3 +72,13 @@ test('media from a Mac library is found in this one', () => {
   const a = s.addMedia(f); assert.equal(a, path.join(s.mediaDir, 'loop.mp4')); assert.equal(s.addMedia(f), a); assert.equal(s.addMedia(a), a);
   fs.writeFileSync(f, 'z'); assert.equal(s.addMedia(f), path.join(s.mediaDir, 'loop 2.mp4'));
 });
+
+test('a backup made by hand comes back, and the library before it is kept', () => {
+  const s = new Store(temp()), n = s.presentations.length, b = s.backupNow();
+  s.update(M.presentation({ name: 'Later' })); s.editShow({ timers: [] });
+  s.restoreBackup(b.name);
+  assert.equal(s.presentations.length, n); assert.ok(s.show.timers.length);
+  assert.ok(s.backups().some(x => x.name.includes('before restore')));
+  s.undo(); assert.ok(s.presentations.some(p => p.name === 'Later'));
+  s.close();
+});

@@ -16,6 +16,29 @@ export function segments(line: string): Segment[] {
   return out;
 }
 
+/** Chords by their place in the words. */
+export function chordPlaces(marked: string): { text: string; places: { at: number; chord: string }[] } {
+  let text = '', from = 0;
+  const places: { at: number; chord: string }[] = [];
+  for (const m of marked.matchAll(/\[([^\]\n]*)\]/g)) { text += marked.slice(from, m.index); from = m.index! + m[0].length; places.push({ at: text.length, chord: m[1] }); }
+  return { text: text + marked.slice(from), places };
+}
+export function markChords(text: string, places: { at: number; chord: string }[]): string | undefined {
+  let out = '', from = 0;
+  const put = [...places].filter(p => p.chord.trim()).sort((a, b) => a.at - b.at);
+  for (const p of put) { const at = Math.min(Math.max(p.at, from), text.length); out += text.slice(from, at) + `[${p.chord.trim()}]`; from = at; }
+  return put.length ? out + text.slice(from) : undefined;
+}
+/** The same chords over changed words: what comes before and after the change keeps its place. */
+export function moveChords(marked: string, next: string): string | undefined {
+  const { text, places } = chordPlaces(marked);
+  if (!next.trim()) return undefined;
+  let a = 0, z = 0;
+  while (a < text.length && a < next.length && text[a] === next[a]) a++;
+  while (z < text.length - a && z < next.length - a && text[text.length - 1 - z] === next[next.length - 1 - z]) z++;
+  return markChords(next, places.map(p => ({ ...p, at: p.at <= a ? p.at : p.at >= text.length - z ? p.at + next.length - text.length : Math.min(p.at, next.length - z) })));
+}
+
 const PC: Record<string, number> = { C: 0, 'B#': 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, Fb: 4, 'E#': 5, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11, Cb: 11 };
 const SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const SHARP_KEYS = new Set([7, 2, 9, 4, 11, 6]);
@@ -93,7 +116,7 @@ export function attachChords(chart: string, p: Presentation): Presentation {
   let cursor = 0;
   const groups = p.groups.map(g => ({
     ...g, slides: g.slides.map(s => {
-      const box = s.elements.find(e => e.kind === 'text');
+      const box = s.elements.find(e => e.kind === 'text' && !e.layerID);
       if (!box) return s;
       let any = false;
       const marked = box.text.split('\n').map(line => {

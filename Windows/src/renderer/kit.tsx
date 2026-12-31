@@ -1,10 +1,13 @@
 // Small pieces the operator window is made of.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import type { AppState, Patch } from '../core/api.ts';
 import { call } from './bridge.ts';
+import { Canvas, Slide } from './slide.tsx';
 
 export const perform = (a: M.Action) => void call('perform', a);
+export const editShow = (p: Partial<M.ShowConfig>) => void call('editShow', p);
+export const message = (e: unknown) => String((e as Error).message ?? e).replace(/^Error invoking remote method '\w+': (Error: )?/, '');
 
 /** The library and live state with one change taken in. */
 export function apply(s: AppState, p: Patch): AppState {
@@ -15,11 +18,23 @@ export function apply(s: AppState, p: Patch): AppState {
   return { ...s, ...rest, presentations: list };
 }
 
-export function Dialog({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current!.showModal(); }, []);
-  return <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={e => { e.preventDefault(); onClose(); }} aria-label={title}>
-    <header><h2>{title}</h2><button className="quiet" onClick={onClose} aria-label="Close">✕</button></header>
+let front = 20;
+/** A window inside the app, moved by its title bar. The service can still be run while a `loose` one is open. */
+export function Dialog({ title, onClose, children, footer, size = '', loose = false }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: '' | 'wide' | 'full'; loose?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null), [at, setAt] = useState({ x: 0, y: 0 }), [z, setZ] = useState(() => ++front);
+  useEffect(() => { if (loose) ref.current!.show(); else ref.current!.showModal(); }, []);
+  const drag = (e: PointerEvent<HTMLElement>) => {
+    if (e.button || (e.target as HTMLElement).closest('button')) return;
+    const bar = e.currentTarget, r = ref.current!.getBoundingClientRect(), from = { x: e.clientX - at.x, y: e.clientY - at.y }, home = { x: r.left - at.x, y: r.top - at.y };
+    bar.setPointerCapture(e.pointerId);
+    // The title bar always stays where it can be taken hold of again.
+    const move = (m: globalThis.PointerEvent) => setAt({ x: Math.min(innerWidth - 90 - home.x, Math.max(90 - r.width - home.x, m.clientX - from.x)), y: Math.min(innerHeight - 44 - home.y, Math.max(-home.y, m.clientY - from.y)) });
+    const up = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); };
+    bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up);
+  };
+  return <dialog ref={ref} className={`${size} ${loose ? 'loose' : ''}`} style={{ left: at.x, right: -at.x, top: at.y, bottom: -at.y, zIndex: loose ? z : undefined }} aria-label={title}
+    onPointerDown={() => { if (loose && z !== front) setZ(++front); }} onCancel={e => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }} onKeyDown={e => { if (loose && e.key === 'Escape') { e.stopPropagation(); onClose(); } }}>
+    <header onPointerDown={drag}><h2>{title}</h2><button className="quiet" onClick={onClose} aria-label="Close">✕</button></header>
     <div className="dialog-body">{children}</div>
     {footer && <footer>{footer}</footer>}
   </dialog>;
@@ -38,6 +53,15 @@ export function Num({ value, set, min = 0, max = 9999, step = 1, label }: { valu
   const done = () => { const n = parseFloat(t); if (Number.isFinite(n)) { const c = Math.min(max, Math.max(min, n)); setT(String(c)); if (c !== value) set(c); } else setT(String(value)); };
   return <input type="number" aria-label={label} value={t} min={min} max={max} step={step} onChange={e => setT(e.target.value)} onBlur={done} onKeyDown={e => { if (e.key === 'Enter') done(); }} />;
 }
+/** A text box that saves when it is left or Enter is pressed. An empty name goes back to what it was. */
+export function Name({ value, set, label, className }: { value: string; set: (v: string) => void; label: string; className?: string }) {
+  return <input key={value} className={className} aria-label={label} defaultValue={value} onBlur={e => { const v = e.target.value.trim(); if (v && v !== value) set(v); else e.target.value = value; }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = value; e.currentTarget.blur(); e.stopPropagation(); } }} />;
+}
+export function Slider({ label, value, set, min, max, step = 0.01, show, reset }: { label: string; value: number; set: (v: number) => void; min: number; max: number; step?: number; show?: (v: number) => string; reset?: number }) {
+  return <div className="slider"><span>{label}</span><input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={e => set(Number(e.target.value))} />
+    <button className="quiet" title={reset === undefined ? undefined : 'Put back'} disabled={reset === undefined || reset === value} onClick={() => set(reset!)}>{show ? show(value) : Math.round(value * 100) / 100}</button></div>;
+}
+export const percent = (v: number) => `${Math.round(v * 100)}%`;
 export function ColorBox({ value, set, label, alpha = true }: { value: M.RGBA; set: (c: M.RGBA) => void; label: string; alpha?: boolean }) {
   return <span className="color"><input type="color" aria-label={label} value={M.toHex(value).toLowerCase()} onChange={e => set({ ...M.hex(e.target.value)!, a: value.a === 0 ? 1 : value.a })} />
     {alpha && <input type="range" aria-label={`${label} strength`} min={0} max={1} step={0.05} value={value.a} onChange={e => set({ ...value, a: Number(e.target.value) })} />}</span>;
@@ -45,23 +69,102 @@ export function ColorBox({ value, set, label, alpha = true }: { value: M.RGBA; s
 export function Pick<T extends string>({ value, set, options, label }: { value: T; set: (v: T) => void; options: { id: T; title: string }[]; label: string }) {
   return <select aria-label={label} value={value} onChange={e => set(e.target.value as T)}>{options.map(o => <option key={o.id} value={o.id}>{o.title}</option>)}</select>;
 }
+export function Tabs<T extends string>({ value, set, options }: { value: T; set: (v: T) => void; options: readonly T[] }) {
+  return <div className="tabs" role="tablist">{options.map(t => <button key={t} role="tab" aria-selected={t === value} onClick={() => set(t)}>{t}</button>)}</div>;
+}
 
-export interface MenuItem { title: string; run: () => void; danger?: boolean; off?: boolean }
-export function Menu({ at, items, close }: { at: { x: number; y: number }; items: MenuItem[]; close: () => void }) {
-  const ref = useRef<HTMLDivElement>(null), [pos, setPos] = useState(at);
+export interface MenuItem { title: string; run?: () => void; danger?: boolean; off?: boolean; on?: boolean; color?: M.RGBA; items?: MenuItem[] }
+/** A right-click menu; an entry with `items` opens more beside it. */
+export function Menu({ at, items, close, inside }: { at: { x: number; y: number; w?: number }; items: MenuItem[]; close: () => void; inside?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null), [pos, setPos] = useState({ x: at.x, y: at.y }), [open, setOpen] = useState<{ i: number; x: number; y: number; w: number }>();
+  useLayoutEffect(() => {
+    const r = ref.current!.getBoundingClientRect(), right = at.x + (at.w ?? 0);
+    setPos({ x: Math.max(4, right + r.width > innerWidth - 6 ? (at.w ? at.x - r.width : innerWidth - r.width - 6) : right), y: Math.max(4, Math.min(at.y, innerHeight - r.height - 6)) });
+    if (!inside) ref.current!.querySelector('button')?.focus();
+  }, [at.x, at.y]);
   useEffect(() => {
-    const r = ref.current!.getBoundingClientRect();
-    setPos({ x: Math.min(at.x, innerWidth - r.width - 6), y: Math.min(at.y, innerHeight - r.height - 6) });
-    ref.current!.querySelector('button')?.focus();
-    const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    if (inside) return;
+    const away = (e: Event) => { if (!(e.target as HTMLElement).closest?.('.menu')) close(); };
     addEventListener('mousedown', away, true); addEventListener('blur', close);
     return () => { removeEventListener('mousedown', away, true); removeEventListener('blur', close); };
   }, []);
-  return <div ref={ref} className="menu" role="menu" style={{ left: pos.x, top: pos.y }} onKeyDown={e => {
-    e.stopPropagation();
-    if (e.key === 'Escape') close();
-    const all = [...ref.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')], i = all.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'ArrowDown') all[(i + 1) % all.length]?.focus();
-    if (e.key === 'ArrowUp') all[(i - 1 + all.length) % all.length]?.focus();
-  }}>{items.map(i => <button key={i.title} role="menuitem" disabled={i.off} className={i.danger ? 'danger' : ''} onClick={() => { close(); i.run(); }}>{i.title}</button>)}</div>;
+  const more = (i: number, el: HTMLElement) => { const r = el.getBoundingClientRect(); setOpen(items[i].items ? { i, x: r.left, y: r.top - 5, w: r.width } : undefined); };
+  return <>
+    <div ref={ref} className="menu" role="menu" style={{ left: pos.x, top: pos.y }} onKeyDown={e => {
+      e.stopPropagation();
+      const all = [...ref.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')], i = all.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'ArrowDown') all[(i + 1) % all.length]?.focus();
+      if (e.key === 'ArrowUp') all[(i - 1 + all.length) % all.length]?.focus();
+    }}>{items.map((m, i) => <button key={i + m.title} role="menuitem" disabled={m.off || (m.items && !m.items.length)} className={`${m.danger ? 'danger' : ''} ${open?.i === i ? 'open' : ''}`} onMouseEnter={e => more(i, e.currentTarget)}
+      onClick={e => { if (m.items) return more(i, e.currentTarget); close(); m.run?.(); }}>
+      {m.color && <i className="swatch" style={{ background: M.css(m.color) }} />}<span className="grow">{m.title}</span>{m.on ? '✓' : ''}{m.items ? '›' : ''}</button>)}</div>
+    {open && items[open.i]?.items && <Menu key={open.i} at={open} items={items[open.i].items!} close={close} inside />}
+  </>;
+}
+/** A button that opens a menu under itself. */
+export function MenuButton({ label, items, className, title }: { label: ReactNode; items: () => MenuItem[]; className?: string; title?: string }) {
+  const [at, set] = useState<{ x: number; y: number }>();
+  return <><button className={className} title={title} onClick={e => { const r = e.currentTarget.getBoundingClientRect(); set({ x: r.left, y: r.bottom + 3 }); }}>{label}</button>{at && <Menu at={at} items={items()} close={() => set(undefined)} />}</>;
+}
+
+/** Something that opens under a button and closes when anything outside it is clicked. */
+export function Popover({ label, children, className, title, right }: { label: ReactNode; children: (close: () => void) => ReactNode; className?: string; title?: string; right?: boolean }) {
+  const [at, set] = useState<DOMRect>(), ref = useRef<HTMLDivElement>(null), close = () => set(undefined), [pos, setPos] = useState({ left: 0, top: 0 });
+  useLayoutEffect(() => {
+    if (!at) return;
+    const r = ref.current!.getBoundingClientRect();
+    setPos({ left: Math.max(6, Math.min(right ? at.right - r.width : at.left, innerWidth - r.width - 6)), top: Math.max(6, Math.min(at.bottom + 4, innerHeight - r.height - 6)) });
+  }, [at]);
+  useEffect(() => {
+    if (!at) return;
+    const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) close(); }, key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    addEventListener('mousedown', away, true); addEventListener('keydown', key, true);
+    return () => { removeEventListener('mousedown', away, true); removeEventListener('keydown', key, true); };
+  }, [at]);
+  return <><button type="button" className={className} title={title} aria-expanded={!!at} onClick={e => set(at ? undefined : e.currentTarget.getBoundingClientRect())}>{label}</button>
+    {at && <div ref={ref} className="popover" style={pos}>{children(close)}</div>}</>;
+}
+
+const SAMPLE = M.slide({ id: 'sample', elements: [M.element({ text: 'Amazing grace how\nsweet the sound' })] });
+export const CHECKER = 'repeating-conic-gradient(#1a1a1a 0 25%, #272727 0 50%) 0 0 / 16px 16px';
+export const ThemeThumb = ({ t, slide = SAMPLE }: { t: M.Theme; slide?: M.Slide }) => <span className="thumb"><Canvas background={CHECKER}><Slide slide={slide} theme={t} /></Canvas></span>;
+export const themeFolders = (s: M.ShowConfig) => [...new Set([...(s.themeFolders ?? []), ...s.themes.map(t => t.folder ?? '')])];
+
+/** Themes by folder, each shown as it looks. `none` is offered first when given. */
+export function ThemePicker({ show, value, set, none, slide }: { show: M.ShowConfig; value?: string; set: (id: string | undefined) => void; none?: string; slide?: M.Slide }) {
+  const now = show.themes.find(t => t.id === value);
+  return <Popover className="picker" label={<><span className="grow">{now ? (now.folder ? `${now.folder} / ` : '') + now.name : none ?? 'Choose a theme'}</span>▾</>}>{close => <ThemeGrid show={show} value={value} none={none} slide={slide} set={id => { set(id); close(); }} />}</Popover>;
+}
+function ThemeGrid({ show, value, set, none, slide }: { show: M.ShowConfig; value?: string; set: (id: string | undefined) => void; none?: string; slide?: M.Slide }) {
+  const folders = themeFolders(show).filter(f => show.themes.some(t => (t.folder ?? '') === f)), one = folders.length < 2, [folder, setFolder] = useState<string | undefined>(one ? folders[0] : undefined);
+  const inside = show.themes.filter(t => (t.folder ?? '') === folder);
+  return <div className="theme-grid">
+    {none && folder === (one ? folders[0] : undefined) && <button className="row-button" aria-pressed={!value} onClick={() => set(undefined)}>{none}</button>}
+    {folder === undefined ? <div className="cards">{folders.map(f => { const all = show.themes.filter(t => (t.folder ?? '') === f); return <button key={f} className="card" onClick={() => setFolder(f)}><span className="stack">{all.slice(0, 4).map(t => <ThemeThumb key={t.id} t={t} />)}</span><b>{f || 'No folder'}</b><small>{all.length} theme{all.length === 1 ? '' : 's'}</small></button>; })}</div>
+      : <>{!one && <button className="quiet" onClick={() => setFolder(undefined)}>‹ All folders</button>}<div className="cards">{inside.map(t => <button key={t.id} className="card" aria-pressed={t.id === value} onClick={() => set(t.id)}><ThemeThumb t={t} slide={slide} /><b>{t.name}</b></button>)}</div></>}
+  </div>;
+}
+
+const KINDS: { id: M.Transition['kind']; title: string }[] = [{ id: 'cut', title: 'Cut' }, { id: 'dissolve', title: 'Dissolve' }, { id: 'dip', title: 'Dip to black' }, { id: 'push', title: 'Push' }, { id: 'cover', title: 'Cover' }, { id: 'wipe', title: 'Wipe' }, { id: 'zoom', title: 'Zoom' }];
+export function TransitionBox({ label, value, set, usual }: { label: string; value?: M.Transition; set: (t: M.Transition | undefined) => void; /** What none is called, when that is a choice. */ usual?: string }) {
+  const moves = value && ['push', 'cover', 'wipe'].includes(value.kind);
+  return <Field label={label}><span className="row"><Pick label={label} value={value?.kind ?? ''} set={v => set(v ? { duration: 0.5, direction: 'left', ...value, kind: v as M.Transition['kind'] } : undefined)} options={[...(usual ? [{ id: '' as string, title: usual }] : []), ...KINDS]} />
+    {value && value.kind !== 'cut' && <><Num label={`${label} seconds`} value={value.duration} min={0} max={10} step={0.1} set={duration => set({ ...value, duration })} /><span className="muted">s</span></>}
+    {moves && <Pick label={`${label} direction`} value={value.direction} set={direction => set({ ...value, direction })} options={[{ id: 'left', title: 'Left' }, { id: 'right', title: 'Right' }, { id: 'up', title: 'Up' }, { id: 'down', title: 'Down' }]} />}</span></Field>;
+}
+
+/** Media from the library's list, by folder. */
+export function MediaPicker({ show, value, set, none = 'None', kinds = ['image', 'video'] }: { show: M.ShowConfig; value?: M.MediaRef; set: (m: M.MediaRef | undefined) => void; none?: string; kinds?: M.MediaKind[] }) {
+  const all = show.media.filter(m => kinds.includes(m.kind)), hit = all.find(m => M.showsSame(m, value)), folders = [...new Set(all.map(m => m.folder ?? ''))].sort();
+  return <select aria-label="Media" value={hit?.id ?? (value ? 'own' : '')} onChange={e => { if (e.target.value === 'own') return; const m = all.find(x => x.id === e.target.value); set(m && { ...m, id: M.uuid() }); }}>
+    <option value="">{none}</option>{value && !hit && <option value="own">{M.mediaName(value)}</option>}
+    {folders.map(f => { const o = all.filter(m => (m.folder ?? '') === f).map(m => <option key={m.id} value={m.id}>{M.mediaName(m)}</option>); return f ? <optgroup key={f} label={f}>{o}</optgroup> : o; })}</select>;
+}
+
+/** Asks for a line of text: window.prompt isn't there in this kind of app. */
+export function Ask({ title, start = '', ok, onClose, label = 'Name' }: { title: string; start?: string; ok: (v: string) => void; onClose: () => void; label?: string }) {
+  const [v, set] = useState(start), go = () => { if (v.trim()) { onClose(); ok(v.trim()); } };
+  return <Dialog title={title} onClose={onClose} footer={<><span className="grow" /><button onClick={onClose}>Cancel</button><button className="primary" disabled={!v.trim()} onClick={go}>OK</button></>}>
+    <Field label={label}><input autoFocus value={v} onFocus={e => e.target.select()} onChange={e => set(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go(); }} /></Field></Dialog>;
 }

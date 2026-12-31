@@ -34,6 +34,9 @@ export function otherHolder(root: string): string | undefined {
   } catch { return undefined; }
 }
 
+const two = (n: number) => String(n).padStart(2, '0');
+const dayName = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+
 export class Store {
   root: string;
   show!: M.ShowConfig;
@@ -256,21 +259,52 @@ export class Store {
   }
 
   /** The library's words and settings (not its media) as they were before today's first change, for two weeks. */
+  private get backupDir() { return path.join(this.root, 'Backups (Windows)'); }
+  private copyTo(dir: string) {
+    const tmp = dir + '.partial';
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { recursive: true });
+    fs.copyFileSync(path.join(this.root, 'show.json'), path.join(tmp, 'show.json'));
+    fs.cpSync(this.dir, path.join(tmp, 'Presentations'), { recursive: true });
+    fs.renameSync(tmp, dir);
+  }
   private backup() {
     if (this.backedUp) return;
     this.backedUp = true;
-    const base = path.join(this.root, 'Backups (Windows)'), d = new Date(), pad = (n: number) => String(n).padStart(2, '0');
-    const today = path.join(base, `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+    const base = this.backupDir, today = path.join(base, dayName(new Date()));
     try {
       if (fs.existsSync(today) || !fs.existsSync(path.join(this.root, 'show.json'))) return;
-      const tmp = today + '.partial';
-      fs.rmSync(tmp, { recursive: true, force: true });
-      fs.mkdirSync(tmp, { recursive: true });
-      fs.copyFileSync(path.join(this.root, 'show.json'), path.join(tmp, 'show.json'));
-      fs.cpSync(this.dir, path.join(tmp, 'Presentations'), { recursive: true });
-      fs.renameSync(tmp, today);
+      this.copyTo(today);
       for (const old of fs.readdirSync(base).filter(f => /^\d{4}-\d\d-\d\d$/.test(f)).sort().slice(0, -14)) fs.rmSync(path.join(base, old), { recursive: true, force: true });
     } catch (e) { this.problem(`Today's backup couldn't be made (${(e as Error).message}).`); }
+  }
+
+  backups(): { name: string; at: number }[] {
+    try {
+      return fs.readdirSync(this.backupDir).filter(f => !f.endsWith('.partial') && fs.existsSync(path.join(this.backupDir, f, 'show.json')))
+        .map(name => ({ name, at: fs.statSync(path.join(this.backupDir, name)).birthtimeMs || fs.statSync(path.join(this.backupDir, name)).mtimeMs })).sort((a, b) => b.at - a.at);
+    } catch { return []; }
+  }
+  /** A backup made by hand is kept until someone deletes it. */
+  backupNow(why = 'by hand') {
+    if (this.readOnly) throw new Error('This library was opened without saving, so it can\'t be backed up here.');
+    this.saveNow();
+    if (this.unsaved) throw new Error("The latest changes couldn't be saved, so there is nothing safe to back up yet.");
+    const d = new Date(), base = `${dayName(d)} ${two(d.getHours())}.${two(d.getMinutes())} ${why}`;
+    let name = base;
+    for (let n = 2; fs.existsSync(path.join(this.backupDir, name)); n++) name = `${base} ${n}`;
+    this.copyTo(path.join(this.backupDir, name));
+    return { name, at: Date.now() };
+  }
+  restoreBackup(name: string) {
+    const from = path.join(this.backupDir, path.basename(name)), dir = path.join(from, 'Presentations');
+    // Everything is read before anything changes, so a damaged backup leaves the library as it is.
+    const show = M.show(JSON.parse(fs.readFileSync(path.join(from, 'show.json'), 'utf8'))), presentations = fs.readdirSync(dir).filter(f => /\.json$/i.test(f)).map(f => M.presentation(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))));
+    repair(show);
+    this.backupNow('before restore');
+    this.remember('restore');
+    this.restore({ show, presentations });
+    this.saveNow();
   }
 
   // MARK: Media

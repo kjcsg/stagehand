@@ -6,21 +6,35 @@ import './operator.css';
 import * as M from '../core/model.ts';
 import { themeFor } from '../core/view.ts';
 import type { AppState } from '../core/api.ts';
+import { actionMenu, describe } from './actions.tsx';
 import { bridge, call } from './bridge.ts';
+import { ChordsTab } from './chords.tsx';
+import { Details, NewSong, Scripture, Themes } from './dialogs.tsx';
+import { Editor } from './editor.tsx';
+import { WordsTab } from './flow.tsx';
+import { apply, Ask, CHECKER, editShow, Menu, message, Name, perform, Tabs, themeFolders, type MenuItem } from './kit.tsx';
+import { Clears, Looks, Monitor, Music, ScreensMenu, Tools } from './panels.tsx';
 import { Canvas, Slide } from './slide.tsx';
-import { apply, Menu, perform, type MenuItem } from './kit.tsx';
-import { Details, EditSlide, EditWords, NewSong, Screens, Scripture, Themes } from './dialogs.tsx';
-import { Clears, Looks, Monitor, Music, Tools } from './panels.tsx';
+import { Looks as LooksWindow, Screens, Settings } from './windows.tsx';
 
-type Modal = 'new' | 'bible' | 'words' | 'details' | 'themes' | 'screens' | { slide: string };
+type Modal = 'new' | 'bible' | 'details' | 'themes' | { slide: string };
+type Loose = 'screens' | 'looks' | 'settings';
+/** What the lower left lists: a folder of the library or a service. */
+type Place = { folder: string } | { service: string };
+const VIEWS = ['Slides', 'Words', 'Chords'] as const;
+const COLORS = ['#7D93AB', '#5B8DB8', '#4FA3A5', '#6FA96B', '#A9A24C', '#C98B4A', '#B9605B', '#A8628F', '#7F6BB0', '#8B939C'];
+const colors = (set: (c?: M.RGBA) => void, now?: M.RGBA): MenuItem[] => [{ title: 'None', on: !now, run: () => set(undefined) }, ...['Slate', 'Blue', 'Teal', 'Green', 'Olive', 'Orange', 'Red', 'Plum', 'Purple', 'Gray'].map((title, i) => ({ title, color: M.hex(COLORS[i])!, on: !!now && M.toHex(now) === COLORS[i], run: () => set(M.hex(COLORS[i])!) }))];
+
 /** What is open in the middle, and its place in a service when it was opened from one. */
 interface Sel { pid: string; playlist?: string; item?: string }
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLInputElement && !['checkbox', 'range', 'button', 'color'].includes(t.type)));
 
 function App() {
-  const [s, setS] = useState<AppState>(), [playlistID, setPlaylist] = useState<string>(), [sel, setSel] = useState<Sel>(), [modal, setModal] = useState<Modal>(), [find, setFind] = useState('');
+  const [s, setS] = useState<AppState>(), [place, setPlace] = useState<Place>({ folder: 'Songs' }), [sel, setSel] = useState<Sel>(), [modal, setModal] = useState<Modal>(), [find, setFind] = useState('');
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[] }>(), [toast, setToast] = useState(''), [size, setSize] = useState(() => Number(localStorage.getItem('thumb')) || 230);
+  const [loose, setLoose] = useState<Loose[]>([]), [preview, setPreview] = useState(() => localStorage.getItem('preview') ?? undefined), [view, setView] = useState<(typeof VIEWS)[number]>('Slides'), [ask, setAsk] = useState<{ title: string; start?: string; ok: (v: string) => void }>(), [shut, setShut] = useState<string[]>([]);
+  const show = (w: Loose) => setLoose(l => (l.includes(w) ? l : [...l, w])), hide = (w: Loose) => setLoose(l => l.filter(x => x !== w));
   const state = useRef(s), said = useRef<ReturnType<typeof setTimeout>>(undefined), findBox = useRef<HTMLInputElement>(null);
   state.current = s;
   const say = useCallback((t: string) => { setToast(t); clearTimeout(said.current); said.current = setTimeout(() => setToast(''), 9000); }, []);
@@ -33,13 +47,15 @@ function App() {
       // Opens on the next service coming up, else the latest.
       const day = new Date(); day.setHours(0, 0, 0, 0);
       const dated = x.show.playlists.filter(p => p.date).sort((a, b) => a.date!.localeCompare(b.date!));
-      setPlaylist((dated.find(p => new Date(p.date!) >= day) ?? dated.at(-1) ?? x.show.playlists.at(-1))?.id);
+      const next = dated.find(p => new Date(p.date!) >= day) ?? dated.at(-1) ?? x.show.playlists.at(-1);
+      if (next) setPlace({ service: next.id });
     });
     return off;
   }, []);
   useEffect(() => localStorage.setItem('thumb', String(size)), [size]);
+  useEffect(() => { if (preview) localStorage.setItem('preview', preview); }, [preview]);
 
-  const pl = s?.show.playlists.find(p => p.id === playlistID), p = s?.presentations.find(x => x.id === sel?.pid), live = s?.live.slide, ann = s?.live.announcement;
+  const pl = 'service' in place ? s?.show.playlists.find(p => p.id === place.service) : undefined, p = s?.presentations.find(x => x.id === sel?.pid), live = s?.live.slide, ann = s?.live.announcement;
 
   /** Opens a presentation in the middle; Next starts it when nothing is live. */
   const open = useCallback((next?: Sel) => {
@@ -60,7 +76,7 @@ function App() {
   }, [live?.presentationID]);
 
   const importSongs = async () => {
-    const r = await call('importSongs').catch(e => { say(String(e)); return undefined; });
+    const r = await call('importSongs').catch(e => { say(message(e)); return undefined; });
     if (r) report(r);
   };
   const report = (r: { added: string[]; failed: string[] }) => {
@@ -71,6 +87,7 @@ function App() {
   doMenu.current = what => {
     if (what === 'import') void importSongs();
     else if (what === 'undo' || what === 'redo') { if (typing(document.activeElement)) document.execCommand(what); else void call(what); }
+    else if (what === 'screens' || what === 'looks' || what === 'settings') show(what);
     else setModal(what as Modal);
   };
 
@@ -81,7 +98,7 @@ function App() {
         e.preventDefault();
         return perform(e.key === 'F1' ? { clearAll: {} } : { clear: { _0: M.LAYERS[6 - Number(e.key[1])].id } });
       }
-      if (document.querySelector('dialog[open], .menu')) return;
+      if (document.querySelector('dialog:modal, .menu, .popover') || (e.target as HTMLElement).closest?.('dialog')) return;
       if (e.ctrlKey && !e.altKey) {
         const k = e.key.toLowerCase();
         if (k === 'f') { e.preventDefault(); findBox.current?.select(); }
@@ -108,10 +125,10 @@ function App() {
   }, [s?.presentations, find]);
 
   if (!s) return null;
-  const popup = (e: MouseEvent, items: MenuItem[]) => { e.preventDefault(); e.stopPropagation(); setMenu({ at: { x: e.clientX, y: e.clientY }, items }); };
-  const setPlaylists = (playlists: M.Playlist[]) => call('editShow', { playlists });
-  const editItems = (f: (i: M.PlaylistItem[]) => M.PlaylistItem[]) => pl && void setPlaylists(s.show.playlists.map(x => (x.id === pl.id ? { ...x, items: f(x.items) } : x)));
-  const addTo = (pid: string, at?: number) => editItems(i => { const n = [...i]; n.splice(at ?? n.length, 0, M.itemFor(pid)); return n; });
+  const lib = s.show, popup = (e: MouseEvent, items: MenuItem[]) => { e.preventDefault(); e.stopPropagation(); setMenu({ at: { x: e.clientX, y: e.clientY }, items }); };
+  const setPlaylists = (playlists: M.Playlist[]) => editShow({ playlists }), onService = (id: string, x: Partial<M.Playlist>) => setPlaylists(lib.playlists.map(q => (q.id === id ? { ...q, ...x } : q)));
+  const editItems = (f: (i: M.PlaylistItem[]) => M.PlaylistItem[], id = pl?.id) => { const q = lib.playlists.find(x => x.id === id); if (q) onService(q.id, { items: f(q.items) }); };
+  const addTo = (pid: string, at?: number, id?: string) => editItems(i => { const n = [...i]; n.splice(at ?? n.length, 0, M.itemFor(pid)); return n; }, id);
   const drop = (e: DragEvent, at: number) => {
     const from = e.dataTransfer.getData('text/item'), pid = e.dataTransfer.getData('text/pid');
     if (!from && !pid) return;
@@ -120,81 +137,122 @@ function App() {
     editItems(items => { const i = items.findIndex(x => x.id === from); if (i < 0) return items; const n = [...items], [m] = n.splice(i, 1); n.splice(at > i ? at - 1 : at, 0, m); return n; });
   };
   const fire = (index: number) => {
-    const item = pl && sel?.playlist === pl.id ? pl.items.findIndex(x => x.id === sel.item) : -1;
-    perform(item >= 0 ? { triggerPlaylistItem: { playlist: pl!.id, item, slide: index } } : { triggerSlide: { presentation: sel!.pid, index } });
+    const q = lib.playlists.find(x => x.id === sel?.playlist), item = q ? q.items.findIndex(x => x.id === sel!.item) : -1;
+    perform(item >= 0 ? { triggerPlaylistItem: { playlist: q!.id, item, slide: index } } : { triggerSlide: { presentation: sel!.pid, index } });
   };
-  const newPlaylist = () => {
+  const newService = (folder?: string) => {
     const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7)); d.setHours(10, 0, 0, 0);
-    const n: M.Playlist = { id: M.uuid(), name: d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }), date: M.isoDate(d), items: ['Pre-service', 'Worship', 'Message', 'Response'].map(M.header) };
-    void setPlaylists([...s.show.playlists, n]); setPlaylist(n.id);
+    const n: M.Playlist = { id: M.uuid(), name: d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }), date: M.isoDate(d), folder, items: ['Pre-service', 'Worship', 'Message', 'Response'].map((h, i) => ({ ...M.header(h), color: M.hex(COLORS[[0, 7, 4, 3][i]]) })) };
+    setPlaylists([...lib.playlists, n]); setPlace({ service: n.id });
   };
   const editSlides = (f: (slides: M.Slide[]) => M.Slide[], groupID: string) => p && void call('update', { ...p, groups: p.groups.map(g => (g.id === groupID ? { ...g, slides: f(g.slides) } : g)) });
+  const oneSlide = (x: M.PlaySlide, y: Partial<M.Slide>) => editSlides(l => l.map(z => (z.id === x.slide.id ? { ...z, ...y } : z)), x.group.id), editGroup = (id: string, y: Partial<M.SlideGroup>) => p && void call('update', { ...p, groups: p.groups.map(g => (g.id === id ? { ...g, ...y } : g)) });
   const remove = (x: M.Presentation) => { if (confirm(`Delete "${x.name}" from the library? It also comes out of every service.`)) { void call('remove', x.id); if (sel?.pid === x.id) setSel(undefined); } };
-  const slides = p ? M.ordered(p) : [], theme = p && themeFor(s.show, p), problem = s.library.problems.at(-1);
+  const slides = p ? M.ordered(p) : [], problem = s.library.problems.at(-1), skipped = slides.filter(x => !x.slide.enabled).length;
   const isLive = (i: number) => (live?.presentationID === p?.id && live?.index === i) || (ann?.presentationID === p?.id && ann?.index === i);
+
+  const folders = [...new Set([...(lib.folders ?? []), 'Songs', ...s.presentations.map(M.folderOf)])], makeFolder = (then?: (f: string) => void) => setAsk({ title: 'New library folder', ok: f => { editShow({ folders: [...new Set([...(lib.folders ?? []), f])] }); then?.(f); } });
+  const file = (x: M.Presentation, folder: string) => void call('update', { ...x, folder });
+  const renameFolder = (f: string) => setAsk({ title: 'Rename folder', start: f, ok: async v => { editShow({ folders: [...new Set([...(lib.folders ?? []).map(x => (x === f ? v : x)), v])] }); for (const x of s.presentations.filter(y => M.folderOf(y) === f)) await call('update', { ...x, folder: v }); if ('folder' in place && place.folder === f) setPlace({ folder: v }); } });
+  const groups = [...new Set([...(lib.serviceFolders ?? []), ...lib.playlists.map(q => q.folder ?? '')])].sort((a, b) => Number(!a) - Number(!b)), makeGroup = (then?: (f: string) => void) => setAsk({ title: 'New folder for services', ok: f => { editShow({ serviceFolders: [...new Set([...(lib.serviceFolders ?? []), f])] }); then?.(f); } });
+  const serviceMenu = (q: M.Playlist): MenuItem[] => [
+    { title: 'Rename…', run: () => setAsk({ title: 'Rename service', start: q.name, ok: name => onService(q.id, { name }) }) },
+    { title: 'Move to', items: [{ title: 'No folder', on: !q.folder, run: () => onService(q.id, { folder: undefined }) }, ...groups.filter(Boolean).map(f => ({ title: f, on: q.folder === f, run: () => onService(q.id, { folder: f }) })), { title: 'New folder…', run: () => makeGroup(f => editShow({ serviceFolders: [...new Set([...(lib.serviceFolders ?? []), f])], playlists: lib.playlists.map(x => (x.id === q.id ? { ...x, folder: f } : x)) })) }] },
+    { title: 'Duplicate', run: () => { const n = { ...structuredClone(q), id: M.uuid(), name: q.name + ' copy' }; n.items.forEach(i => { i.id = M.uuid(); }); setPlaylists([...lib.playlists, n]); setPlace({ service: n.id }); } },
+    { title: 'Delete', danger: true, run: () => { if (confirm(`Delete the service "${q.name}"? Its songs stay in the library.`)) { setPlaylists(lib.playlists.filter(x => x.id !== q.id)); if (pl?.id === q.id) setPlace({ folder: 'Songs' }); } } }];
+  const songMenu = (x: M.Presentation): MenuItem[] => [
+    { title: 'Add to', items: lib.playlists.map(q => ({ title: q.name, run: () => addTo(x.id, undefined, q.id) })) },
+    { title: 'Move to', items: [...folders.map(f => ({ title: f, on: M.folderOf(x) === f, run: () => file(x, f) })), { title: 'New folder…', run: () => makeFolder(f => file(x, f)) }] },
+    { title: 'Theme', items: themeMenu(x.themeID, themeID => void call('update', { ...x, themeID })) },
+    { title: 'Rename…', run: () => setAsk({ title: 'Rename', start: x.name, ok: name => void call('update', { ...x, name }) }) },
+    { title: 'Duplicate', run: () => { const c = M.presentation({ ...structuredClone(x), id: M.uuid(), name: x.name + ' copy' }); void call('update', c).then(() => open({ pid: c.id })); } }, { title: 'Delete', danger: true, run: () => remove(x) }];
+  const themeMenu = (now: string | undefined, set: (id?: string) => void): MenuItem[] => { const f = themeFolders(lib).filter(y => lib.themes.some(t => (t.folder ?? '') === y)), of = (y: string) => lib.themes.filter(t => (t.folder ?? '') === y).map(t => ({ title: t.name, on: t.id === now, run: () => set(t.id) })); return [{ title: 'The usual', on: !now, run: () => set(undefined) }, ...(f.length < 2 ? of(f[0] ?? '') : f.map(y => (y ? { title: y, items: of(y) } : { title: 'No folder', items: of('') })))]; };
+  const slideMenu = (x: M.PlaySlide): MenuItem[] => { const sl = x.slide; return [
+    { title: 'Edit slide…', run: () => setModal({ slide: sl.id }) },
+    { title: 'Theme', items: themeMenu(sl.themeID, themeID => oneSlide(x, { themeID })) },
+    { title: 'Add an action', items: actionMenu(lib, a => oneSlide(x, { actions: [...sl.actions, a] })) },
+    ...(sl.actions.length ? [{ title: `Actions here (${sl.actions.length})`, items: [...sl.actions.map((a, i) => ({ title: describe(a, lib), items: [{ title: 'Remove', danger: true, run: () => oneSlide(x, { actions: sl.actions.filter((_, k) => k !== i) }) }] })), { title: 'Edit them…', run: () => setModal({ slide: sl.id }) }, { title: 'Remove all', danger: true, run: () => oneSlide(x, { actions: [] }) }] }] : []),
+    { title: 'Section', items: [{ title: 'Rename…', run: () => setAsk({ title: 'Rename section', start: x.group.name, ok: name => editGroup(x.group.id, { name }) }) }, { title: 'Color', items: colors(c => editGroup(x.group.id, { color: c ?? M.groupColor(x.group.name) }), x.group.color).slice(1) }] },
+    ...(sl.media || sl.layerMedia ? [{ title: 'Take its media off', run: () => oneSlide(x, { media: undefined, layerMedia: undefined }) }] : []),
+    { title: sl.enabled ? 'Skip this slide' : "Don't skip this slide", run: () => oneSlide(x, { enabled: !sl.enabled }) },
+    { title: 'Add a blank slide after', run: () => editSlides(l => l.flatMap(y => (y.id === sl.id ? [y, M.slide({ label: 'Blank' })] : [y])), x.group.id) },
+    { title: 'Duplicate', run: () => editSlides(l => l.flatMap(y => (y.id === sl.id ? [y, { ...structuredClone(y), id: M.uuid() }] : [y])), x.group.id) },
+    { title: 'Delete slide', danger: true, run: () => editSlides(l => l.filter(y => y.id !== sl.id), x.group.id) }]; };
+  const slideDrop = (e: DragEvent, x: M.PlaySlide) => {
+    const m = lib.media.find(y => y.id === e.dataTransfer.getData('text/media')), from = e.dataTransfer.getData('text/slide');
+    if (m) { e.preventDefault(); oneSlide(x, m.kind === 'audio' ? { audio: { ...m, id: M.uuid() } } : { media: { ...m, id: M.uuid() } }); }
+    if (!from || from === x.slide.id || !p) return;
+    e.preventDefault();
+    const s0 = p.groups.flatMap(g => g.slides).find(y => y.id === from);
+    if (s0) void call('update', { ...p, groups: p.groups.map(g => { const l = g.slides.filter(y => y.id !== from); if (g.id === x.group.id) { const was = g.slides.findIndex(y => y.id === from), to = g.slides.findIndex(y => y.id === x.slide.id); l.splice(was >= 0 && was < to ? to : l.findIndex(y => y.id === x.slide.id), 0, s0); } return { ...g, slides: l }; }) });
+  };
+  const inFolder = 'folder' in place ? s.presentations.filter(x => M.folderOf(x) === place.folder) : [];
+  const song = (x: M.Presentation) => <button key={x.id} draggable onDragStart={e => e.dataTransfer.setData('text/pid', x.id)} className={`${sel?.pid === x.id && !sel.item ? 'picked' : ''} ${live?.presentationID === x.id || ann?.presentationID === x.id ? 'live' : ''}`} onClick={() => open({ pid: x.id })} onContextMenu={e => popup(e, songMenu(x))}>{x.name}{find && <small>{M.folderOf(x)}</small>}</button>;
+  const over = (e: DragEvent) => { if (['text/pid', 'text/item'].some(t => e.dataTransfer.types.includes(t))) e.preventDefault(); };
+  const toggle = (k: string) => setShut(l => (l.includes(k) ? l.filter(x => x !== k) : [...l, k]));
 
   return <div className="app" onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => {
     if (!e.dataTransfer.files.length) return;
     e.preventDefault();
-    void call('addFiles', [...e.dataTransfer.files].map(f => bridge.pathFor(f))).then(report, x => say(String(x)));
+    void call('addFiles', [...e.dataTransfer.files].map(f => bridge.pathFor(f))).then(report, x => say(message(x)));
   }}>
     <header className="top"><strong>Church Screens</strong>
-      <button onClick={() => setModal('new')}>New song</button><button onClick={importSongs}>Import</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button>
+      <button onClick={() => setModal('new')}>New</button><button onClick={importSongs}>Import</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button>
       <span className="grow" />
-      <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button>
-      <button className={s.outputs.some(o => o.open) ? 'on-air' : ''} onClick={() => setModal('screens')}>{s.outputs.some(o => o.open) ? `Screens: ${s.outputs.filter(o => o.open).length} on` : 'Screens'}</button></header>
+      <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button onClick={() => show('settings')}>Settings</button>
+      <ScreensMenu s={s} preview={preview} setPreview={setPreview} screens={() => show('screens')} looks={() => show('looks')} /></header>
     {(s.library.readOnly || problem) && <div className={s.library.readOnly ? 'banner bad' : 'banner'} role="status">{s.library.readOnly && 'Changes are not being saved: this library was opened without saving. '}{problem}</div>}
 
-    <aside className="left"><section className="service"><div className="row bar"><select aria-label="Service" value={pl?.id ?? ''} onChange={e => setPlaylist(e.target.value)}>{!pl && <option value="">No service</option>}{[...s.show.playlists].reverse().map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-      <button onClick={newPlaylist} title="New service">+</button>
-      <button disabled={!pl} aria-label="Service options" onClick={e => popup(e, [
-        { title: 'Add a heading', run: () => editItems(i => [...i, M.header('New heading')]) },
-        { title: 'Copy to a new service', run: () => { const n = { ...structuredClone(pl!), id: M.uuid(), name: pl!.name + ' copy' }; n.items.forEach(i => { i.id = M.uuid(); }); void setPlaylists([...s.show.playlists, n]); setPlaylist(n.id); } },
-        { title: 'Delete this service', danger: true, run: () => { if (confirm(`Delete the service "${pl!.name}"? Its songs stay in the library.`)) { const left = s.show.playlists.filter(x => x.id !== pl!.id); void setPlaylists(left); setPlaylist(left.at(-1)?.id); } } }])}>⋯</button></div>
-      {pl && <input className="plain service-name" aria-label="Service name" key={pl.id + pl.name} defaultValue={pl.name} onBlur={e => { const name = e.target.value.trim(); if (name && name !== pl.name) void setPlaylists(s.show.playlists.map(x => (x.id === pl.id ? { ...x, name } : x))); }} />}
-      <ol className="list" data-testid="service" onDragOver={e => e.preventDefault()} onDrop={e => drop(e, pl?.items.length ?? 0)}>{pl?.items.map((i, n) => {
-        const pid = i.kind.presentation?._0, x = s.presentations.find(y => y.id === pid), title = i.kind.header?._0 ?? i.kind.placeholder?._0;
-        const onAir = (live?.playlistID === pl.id && live.itemIndex === n) || (ann?.playlistID === pl.id && ann.itemIndex === n), out = { title: 'Take out of the service', danger: true, run: () => editItems(l => l.filter(y => y.id !== i.id)) };
-        const drag = { draggable: true, onDragStart: (e: DragEvent) => e.dataTransfer.setData('text/item', i.id), onDragOver: (e: DragEvent) => e.preventDefault(), onDrop: (e: DragEvent) => drop(e, n) };
-        if (title !== undefined) return <li key={i.id} {...drag} className="heading" onContextMenu={e => popup(e, [out])}><input className="plain" aria-label="Heading" defaultValue={title} key={title} onBlur={e => { const v = e.target.value.trim(); if (v && v !== title) editItems(l => l.map(y => (y.id === i.id ? { ...y, kind: i.kind.header ? { header: { _0: v } } : { placeholder: { _0: v } } } : y))); }} /></li>;
-        if (i.kind.media) return <li key={i.id} {...drag} onContextMenu={e => popup(e, [out])}><button onClick={() => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } })}>▶ {M.mediaName(i.kind.media._0)}</button></li>;
-        return <li key={i.id} {...drag} onContextMenu={e => popup(e, [out])}><button className={`${sel?.item === i.id ? 'picked' : ''} ${onAir ? 'live' : ''}`} disabled={!x} onClick={() => open({ pid: pid!, playlist: pl.id, item: i.id })}>{i.label ?? x?.name ?? 'Missing presentation'}</button></li>;
-      })}</ol></section>
-      <section className="library"><input ref={findBox} type="search" placeholder="Find a song or its words (Ctrl+F)" aria-label="Find" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && shown[0]) { open({ pid: shown[0].id }); e.currentTarget.blur(); } if (e.key === 'Escape') { setFind(''); e.currentTarget.blur(); } }} />
-        <div className="list" data-testid="library">{(find ? [{ id: 'all', plural: `${shown.length} found` }] : M.KINDS).map(k => { const of = find ? shown : shown.filter(x => x.kind === k.id); return of.length > 0 && <div key={k.id}><h3>{k.plural}</h3>{of.map(x => <button key={x.id} draggable onDragStart={e => e.dataTransfer.setData('text/pid', x.id)}
-          className={`${sel?.pid === x.id && !sel.item ? 'picked' : ''} ${live?.presentationID === x.id || ann?.presentationID === x.id ? 'live' : ''}`} onClick={() => open({ pid: x.id })} onDoubleClick={() => addTo(x.id)} title="Double-click to add to the service"
-          onContextMenu={e => popup(e, [{ title: 'Add to the service', run: () => addTo(x.id), off: !pl }, { title: 'Duplicate', run: () => { const c = M.presentation({ ...structuredClone(x), id: M.uuid(), name: x.name + ' copy' }); void call('update', c).then(() => open({ pid: c.id })); } }, { title: 'Delete', danger: true, run: () => remove(x) }])}>{x.name}</button>)}</div>; })}</div></section></aside>
+    <aside className="left"><section className="tree list" data-testid="tree">
+      <div className="tree-head"><button className="quiet" onClick={() => toggle('lib')}>{shut.includes('lib') ? '▸' : '▾'} Library</button><button className="quiet" title="New library folder" onClick={() => makeFolder()}>+</button></div>
+      {!shut.includes('lib') && folders.map(f => <button key={f} className={'folder' in place && place.folder === f ? 'picked' : ''} onClick={() => setPlace({ folder: f })} onDragOver={over} onDrop={e => { const x = s.presentations.find(y => y.id === e.dataTransfer.getData('text/pid')); if (x) { e.preventDefault(); file(x, f); } }}
+        onContextMenu={e => popup(e, [{ title: 'Rename…', run: () => renameFolder(f) }, { title: 'Delete folder', danger: true, off: s.presentations.some(x => M.folderOf(x) === f), run: () => editShow({ folders: (lib.folders ?? []).filter(x => x !== f) }) }])}>{f}<small>{s.presentations.filter(x => M.folderOf(x) === f).length}</small></button>)}
+      <div className="tree-head"><button className="quiet" onClick={() => toggle('svc')}>{shut.includes('svc') ? '▸' : '▾'} Services</button><button className="quiet" title="New service or folder" onClick={e => popup(e, [{ title: 'New service', run: () => newService() }, { title: 'New folder for services…', run: () => makeGroup() }])}>+</button></div>
+      {!shut.includes('svc') && groups.map(g => <div key={g || '-'}>{g && <button className="group" onClick={() => toggle('g:' + g)} onContextMenu={e => popup(e, [{ title: 'New service here', run: () => newService(g) }, { title: 'Rename…', run: () => setAsk({ title: 'Rename folder', start: g, ok: v => editShow({ serviceFolders: (lib.serviceFolders ?? []).map(x => (x === g ? v : x)), playlists: lib.playlists.map(q => (q.folder === g ? { ...q, folder: v } : q)) }) }) }, { title: 'Remove the folder, keep its services', danger: true, run: () => editShow({ serviceFolders: (lib.serviceFolders ?? []).filter(x => x !== g), playlists: lib.playlists.map(q => (q.folder === g ? { ...q, folder: undefined } : q)) }) }])}>{shut.includes('g:' + g) ? '▸' : '▾'} {g}</button>}
+        {!shut.includes('g:' + g) && lib.playlists.filter(q => (q.folder ?? '') === g).map(q => <button key={q.id} className={`${g ? 'in' : ''} ${pl?.id === q.id ? 'picked' : ''} ${live?.playlistID === q.id ? 'live' : ''}`} onClick={() => setPlace({ service: q.id })} onContextMenu={e => popup(e, serviceMenu(q))} onDragOver={over} onDrop={e => { const pid = e.dataTransfer.getData('text/pid'); if (pid) { e.preventDefault(); addTo(pid, undefined, q.id); } }}>{q.name}</button>)}</div>)}</section>
+      <section className="items"><input ref={findBox} type="search" placeholder="Find a song or its words (Ctrl+F)" aria-label="Find" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && shown[0]) { open({ pid: shown[0].id }); e.currentTarget.blur(); } if (e.key === 'Escape') { setFind(''); e.currentTarget.blur(); } }} />
+        {find ? <div className="list" data-testid="library"><h3>{shown.length} found</h3>{shown.map(song)}</div>
+          : !pl ? <><div className="row items-head"><b className="grow">{'folder' in place ? place.folder : ''}</b><button className="quiet" title="New here" onClick={() => setModal('new')}>+</button></div><div className="list" data-testid="library">{inFolder.map(song)}{!inFolder.length && <p className="muted pad">Nothing here yet. Drag things in, or import them.</p>}</div></>
+          : <><div className="row items-head"><Name className="plain grow" label="Service name" value={pl.name} set={name => onService(pl.id, { name })} /><button className="quiet" title="Add to this service" onClick={e => popup(e, [{ title: 'Heading', run: () => editItems(i => [...i, M.header('New heading')]) }, ...folders.map(f => ({ title: f, items: s.presentations.filter(x => M.folderOf(x) === f).map(x => ({ title: x.name, run: () => addTo(x.id) })) }))])}>+</button></div>
+            <ol className="list" data-testid="service" onDragOver={over} onDrop={e => drop(e, pl.items.length)}>{pl.items.map((i, n) => {
+              const pid = i.kind.presentation?._0, x = s.presentations.find(y => y.id === pid), title = i.kind.header?._0 ?? i.kind.placeholder?._0, on = (y: Partial<M.PlaylistItem>) => editItems(l => l.map(z => (z.id === i.id ? { ...z, ...y } : z)));
+              const onAir = (live?.playlistID === pl.id && live.itemIndex === n) || (ann?.playlistID === pl.id && ann.itemIndex === n), out: MenuItem = { title: 'Take out of the service', danger: true, run: () => editItems(l => l.filter(y => y.id !== i.id)) };
+              const drag = { draggable: true, onDragStart: (e: DragEvent) => e.dataTransfer.setData('text/item', i.id), onDragOver: over, onDrop: (e: DragEvent) => drop(e, n) }, color: MenuItem = { title: 'Color', items: colors(c => on({ color: c }), i.color) };
+              if (title !== undefined) return <li key={i.id} {...drag} className="heading" style={i.color && { background: M.css({ ...i.color, a: 0.42 }), borderLeftColor: M.css(i.color) }} onContextMenu={e => popup(e, [color, { title: 'Add a heading after', run: () => editItems(l => l.flatMap(y => (y.id === i.id ? [y, M.header('New heading')] : [y]))) }, out])}><Name className="plain" label="Heading" value={title} set={v => on({ kind: i.kind.header ? { header: { _0: v } } : { placeholder: { _0: v } } })} /></li>;
+              if (i.kind.media) return <li key={i.id} {...drag} onContextMenu={e => popup(e, [out])}><button onClick={() => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } })}>▶ {M.mediaName(i.kind.media._0)}</button></li>;
+              return <li key={i.id} {...drag} onContextMenu={e => popup(e, [...(x ? [{ title: 'Go live from the top', run: () => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } }) }, { title: 'This item is called…', run: () => setAsk({ title: 'Name in this service', start: i.label ?? x.name, ok: v => on({ label: v === x.name ? undefined : v }) }) }] : []), color, out])}><button style={i.color && { background: M.css({ ...i.color, a: 0.22 }) }} className={`${sel?.item === i.id ? 'picked' : ''} ${onAir ? 'live' : ''}`} disabled={!x} onClick={() => open({ pid: pid!, playlist: pl.id, item: i.id })}>{i.label ?? x?.name ?? 'Missing presentation'}</button></li>;
+            })}</ol></>}</section></aside>
 
-    <main>{p && theme ? <><div className="row bar"><h1>{p.name}</h1><button onClick={() => setModal('words')}>Edit words</button><button onClick={() => setModal('details')}>Details</button>
+    <main>{p ? <><div className="row bar"><h1>{p.name}</h1><Tabs value={view} set={setView} options={VIEWS} /><button onClick={() => setModal('details')}>Details</button><button disabled={!slides.length} onClick={() => setModal({ slide: (live?.presentationID === p.id && slides[live.index]?.slide.id) || slides[0].slide.id })}>Edit slides</button>
       {p.arrangements.length > 0 && <select aria-label="Arrangement" value={p.arrangementID ?? ''} onChange={e => void call('update', { ...p, arrangementID: e.target.value || undefined })}><option value="">Sections as written</option>{p.arrangements.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
-      <span className="grow" /><input type="range" aria-label="Slide size" min={150} max={420} value={size} onChange={e => setSize(Number(e.target.value))} /></div>
-      <div className="grid" data-testid="slides" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>{slides.map(x => <Thumb key={`${x.index}-${x.slide.id}`} x={x} theme={theme} live={isLive(x.index)} fire={fire} edit={() => setModal({ slide: x.slide.id })} menu={e => popup(e, [
-        { title: 'Edit slide…', run: () => setModal({ slide: x.slide.id }) }, { title: x.slide.enabled ? 'Skip this slide' : 'Use this slide', run: () => editSlides(l => l.map(y => (y.id === x.slide.id ? { ...y, enabled: !y.enabled } : y)), x.group.id) },
-        { title: 'Add a blank slide after', run: () => editSlides(l => l.flatMap(y => (y.id === x.slide.id ? [y, M.slide({ label: 'Blank' })] : [y])), x.group.id) },
-        { title: 'Duplicate', run: () => editSlides(l => l.flatMap(y => (y.id === x.slide.id ? [y, { ...structuredClone(y), id: M.uuid() }] : [y])), x.group.id) },
-        { title: 'Delete slide', danger: true, run: () => editSlides(l => l.filter(y => y.id !== x.slide.id), x.group.id) }])} />)}</div></>
-      : <div className="empty"><h1>Pick a song or service item</h1><p>Click a slide to put it live. Space or the right arrow goes to the next slide, F3 clears the slide, F1 clears everything.</p></div>}</main>
+      <span className="grow" />{view === 'Slides' && <input type="range" aria-label="Slide size" min={150} max={520} value={size} onChange={e => setSize(Number(e.target.value))} />}</div>
+      {view === 'Words' ? <WordsTab key={p.id} p={p} show={lib} edit={slide => setModal({ slide })} /> : view === 'Chords' ? <ChordsTab key={p.id} p={p} /> : <>
+        {skipped > 0 && <div className="row bar notice"><span>{skipped} of {slides.length} slides are marked to be skipped, so Next passes over them. Clicking them still works.</span><button onClick={() => void call('update', { ...p, groups: p.groups.map(g => ({ ...g, slides: g.slides.map(x => ({ ...x, enabled: true })) })) })}>Use them all</button></div>}
+        <div className="grid" data-testid="slides" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>{slides.map(x => <Thumb key={`${x.index}-${x.slide.id}`} x={x} theme={themeFor(lib, p, x.slide)} live={isLive(x.index)} fire={fire} edit={() => setModal({ slide: x.slide.id })} menu={e => popup(e, slideMenu(x))} drop={e => slideDrop(e, x)} actions={x.slide.actions.map(a => describe(a, lib))} />)}</div></>}</>
+      : <div className="empty"><h1>Pick a song or service item</h1><p>Click a slide to put it live. Space or the right arrow goes to the next slide, F3 clears the slide, F1 clears everything. Right-click almost anything for more.</p></div>}</main>
 
-    <aside className="right"><Monitor s={s} /><Clears s={s} /><Looks s={s} /><Tools s={s} menu={popup} toast={say} /></aside>
-    <Music m={s.live.audio} paused={s.live.audioPaused} />
-    {modal === 'new' && <NewSong onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
+    <aside className="right"><Monitor s={s} screenID={preview} /><Clears s={s} /><Looks s={s} /><Tools s={s} menu={popup} toast={say} /></aside>
+    <Music m={s.live.audio} paused={s.live.audioPaused} level={s.prefs.musicVolume} device={s.prefs.soundDevice} />
+    {loose.includes('screens') && <Screens s={s} onClose={() => hide('screens')} looks={() => show('looks')} />}
+    {loose.includes('looks') && <LooksWindow s={s} onClose={() => hide('looks')} />}
+    {loose.includes('settings') && <Settings s={s} say={say} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}
+    {modal === 'new' && <NewSong folder={'folder' in place ? place.folder : undefined} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
     {modal === 'bible' && <Scripture s={s} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
     {modal === 'themes' && <Themes s={s} onClose={() => setModal(undefined)} />}
-    {modal === 'screens' && <Screens s={s} onClose={() => setModal(undefined)} />}
-    {modal === 'words' && p && <EditWords p={p} onClose={() => setModal(undefined)} />}
-    {modal === 'details' && p && <Details s={s} p={p} onClose={() => setModal(undefined)} />}
-    {typeof modal === 'object' && p && <EditSlide s={s} p={p} slideID={modal.slide} onClose={() => setModal(undefined)} />}
-    {menu && <Menu {...menu} close={() => setMenu(undefined)} />}
+    {modal === 'details' && p && <Details s={s} p={p} folders={folders} onClose={() => setModal(undefined)} />}
+    {typeof modal === 'object' && p && <Editor s={s} p={p} slideID={modal.slide} onClose={() => setModal(undefined)} />}
+    {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}
+    {menu && <Menu key={`${menu.at.x},${menu.at.y}`} {...menu} close={() => setMenu(undefined)} />}
     {toast && <div className="toast" role="status">{toast}<button className="quiet" aria-label="Dismiss" onClick={() => setToast('')}>✕</button></div>}
   </div>;
 }
 
-function Thumb({ x, theme, live, fire, edit, menu }: { x: M.PlaySlide; theme: M.Theme; live: boolean; fire: (i: number) => void; edit: () => void; menu: (e: MouseEvent) => void }) {
+function Thumb({ x, theme, live, fire, edit, menu, drop, actions }: { x: M.PlaySlide; theme: M.Theme; live: boolean; fire: (i: number) => void; edit: () => void; menu: (e: MouseEvent) => void; drop: (e: DragEvent) => void; actions: string[] }) {
   const ref = useRef<HTMLButtonElement>(null), s = x.slide;
   useEffect(() => { if (live) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [live]);
-  return <button ref={ref} className={`slide ${live ? 'live' : ''} ${s.enabled ? '' : 'off'}`} aria-label={`${x.group.name}, slide ${x.index + 1}`} onClick={e => { if (e.ctrlKey) edit(); else fire(x.index); }} onContextMenu={menu}>
-    <span className="thumb"><Canvas><Slide slide={s} theme={theme} slideMedia /></Canvas></span>
-    <span className="slide-foot" style={{ background: M.css(x.group.color) }}><b>{x.index + 1}</b> {x.slideIndex === 0 ? x.group.name : ''}<span className="grow" />{s.label}{s.media ? ' ▣' : ''}{s.actions.length ? ' ⚡' : ''}{s.autoAdvance !== undefined ? ` ${s.autoAdvance}s` : ''}</span></button>;
+  return <button ref={ref} draggable onDragStart={e => e.dataTransfer.setData('text/slide', s.id)} onDragOver={e => { if (['text/slide', 'text/media'].some(t => e.dataTransfer.types.includes(t))) e.preventDefault(); }} onDrop={drop} className={`slide ${live ? 'live' : ''}`} aria-label={`${x.group.name}, slide ${x.index + 1}`} onClick={e => { if (e.ctrlKey) edit(); else fire(x.index); }} onContextMenu={menu}>
+    <span className="thumb"><Canvas background={CHECKER}><Slide slide={s} theme={theme} slideMedia /></Canvas>{!s.enabled && <span className="skip">Skipped</span>}{actions.length > 0 && <span className="acts" title={actions.join('\n')}>{actions.length === 1 ? actions[0] : `${actions.length} actions`}</span>}</span>
+    <span className="slide-foot" style={{ background: M.css(x.group.color), color: x.group.color.r * 0.3 + x.group.color.g * 0.59 + x.group.color.b * 0.11 > 0.42 ? '#14171a' : '#fff' }}><b>{x.index + 1}</b>{x.slideIndex === 0 && <span>{x.group.name}</span>}<span className="grow" /><span className="slide-label">{s.label}</span>{s.chords ? <span title="Has chords">♯</span> : null}{s.autoAdvance !== undefined && <span>{s.autoAdvance}s</span>}</span></button>;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

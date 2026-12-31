@@ -6,12 +6,13 @@ import { Live } from '../core/live.ts';
 import { screenView } from '../core/view.ts';
 import { importFile, IMPORT_EXTENSIONS } from '../core/import.ts';
 import { Bible } from '../core/bible.ts';
-import type { AppState, CommandName, Commands, Output, Patch } from '../core/api.ts';
+import type { AppState, CommandName, Commands, Patch, Prefs, Surface } from '../core/api.ts';
 import { otherHolder, Store, writeWhole } from './store.ts';
 import { Outputs } from './outputs.ts';
 import { registerScheme, serveMedia } from './media.ts';
+import { ndiProblem } from './ndi.ts';
 
-interface Settings { library?: string; outputs: Record<string, Output>; window?: Electron.Rectangle; maximized?: boolean }
+interface Settings { library?: string; surfaces: Surface[]; screensOff: string[]; prefs: Prefs; outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean }
 
 const TEST = process.env.SCREENS_TEST === '1';
 if (process.env.SCREENS_USERDATA) app.setPath('userData', process.env.SCREENS_USERDATA);
@@ -20,7 +21,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else void app.whenReady().then(start);
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-let settings: Settings = { outputs: {} };
+const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
+let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
 let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bible: Bible | undefined, quitting = false;
 
 function saveSettings() {
@@ -52,7 +54,7 @@ async function pickFolder() {
 }
 
 async function start() {
-  try { settings = { outputs: {}, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch { /* first launch */ }
+  try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; settings.prefs = { ...PREFS, ...settings.prefs }; } catch { /* first launch */ }
   const root = await chooseAtLaunch();
   if (!root) return app.quit();
   let readOnly = false;
@@ -71,8 +73,18 @@ async function start() {
     return app.quit();
   }
   store.lock();
+  if (settings.outputs) {
+    // The first version kept one display for each screen.
+    for (const [screenID, o] of Object.entries(settings.outputs)) {
+      const s = store.show.screens.find(x => x.id === screenID);
+      if (!s || o.kind === 'none') continue;
+      const width = o.width ?? s.width, height = o.height ?? s.height;
+      settings.surfaces.push({ id: M.uuid(), name: s.name, kind: o.kind, on: true, width, height, fps: 60, keying: 'none', regions: [{ screenID, x: 0, y: 0, w: width, h: height }], ...(o.kind === 'display' ? { display: { id: o.id, name: o.name, width, height } } : {}) });
+    }
+    delete settings.outputs; saveSettings();
+  }
   // Nothing in a window may ask for the camera, notifications and the like. The theme editor lists fonts.
-  session.defaultSession.setPermissionRequestHandler((_, what, allow) => allow((what as string) === 'local-fonts'));
+  session.defaultSession.setPermissionRequestHandler((_, what, allow) => allow(['local-fonts', 'speaker-selection'].includes(what as string)));
   serveMedia(p => store.resolveMedia(p));
 
   live = new Live({
@@ -82,7 +94,7 @@ async function start() {
   });
   outputs = new Outputs({
     preload: path.join(__dirname, 'preload.cjs'), page: path.join(__dirname, 'output.html'), operator: () => (win?.isDestroyed() ? undefined : win),
-    chosen: () => settings.outputs, screens: () => store.show.screens, view: id => screenView(store, live.state, id), changed: () => push({}),
+    surfaces: () => settings.surfaces, screenOff: id => settings.screensOff.includes(id), view: (id, clear) => screenView(store, live.state, id, clear), sound, changed: () => push({}),
   });
 
   // Many changes in one action are sent once.
@@ -106,12 +118,14 @@ async function start() {
   openOperator();
 }
 
+const sound = () => ({ video: settings.prefs.videoVolume, music: settings.prefs.musicVolume, device: settings.prefs.soundDevice });
+
 function push(p: Patch) {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('patch', { ...p, ...around() } satisfies Patch);
 }
 const around = () => ({
-  displays: outputs.displays(), outputs: outputs.states(), outputsOn: outputs.on, audibleScreen: outputs.audible, canUndo: store.canUndo, canRedo: store.canRedo,
+  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: settings.prefs, canUndo: store.canUndo, canRedo: store.canRedo,
   library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
 
@@ -156,13 +170,13 @@ function menu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: '&File', submenu: [
       { label: 'New Song…', accelerator: 'Ctrl+N', click: send('new') }, { label: 'Import Songs…', accelerator: 'Ctrl+I', click: send('import') }, { label: 'Add Scripture…', accelerator: 'Ctrl+B', click: send('bible') },
-      { type: 'separator' }, { label: 'Change Library Folder…', click: () => void chooseLibrary() }, { label: 'Show Library Folder', click: () => void shell.openPath(store.root) },
+      { type: 'separator' }, { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') }, { label: 'Change Library Folder…', click: () => void chooseLibrary() }, { label: 'Show Library Folder', click: () => void shell.openPath(store.root) },
       { type: 'separator' }, { role: 'quit', label: 'Exit' }] },
     { label: '&Edit', submenu: [
       // In a text box these undo typing; elsewhere they undo changes to the library. The window decides.
       { label: 'Undo', accelerator: 'Ctrl+Z', registerAccelerator: false, click: send('undo') }, { label: 'Redo', accelerator: 'Ctrl+Y', registerAccelerator: false, click: send('redo') },
       { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: '&Screens', submenu: [{ label: 'Set Up Screens…', click: send('screens') }, { label: 'Turn Outputs On or Off', accelerator: 'Ctrl+Shift+O', click: () => { outputs.on = !outputs.on; outputs.sync(); push({}); } }] },
+    { label: '&Screens', submenu: [{ label: 'Set Up Screens…', click: send('screens') }, { label: 'Looks and Layers…', click: send('looks') }, { label: 'Turn Outputs On or Off', accelerator: 'Ctrl+Shift+O', click: () => { outputs.on = !outputs.on; outputs.sync(); push({}); } }] },
     { label: '&View', submenu: [{ role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'toggleDevTools' }] },
   ]));
 }
@@ -211,6 +225,8 @@ function addPaths(paths: string[]) {
       if (M.kindOfFile(f)) { const m = M.mediaFromFile(store.addMedia(f))!; media.push(m); continue; }
       if (fs.statSync(f).size > 50_000_000) throw new Error('is too large to be a song');
       const p = importFile(path.basename(f), fs.readFileSync(f), path.basename(path.dirname(f)), findMedia(f));
+      // A file from a ProPresenter library folder keeps that folder.
+      if (path.basename(path.dirname(path.dirname(f))) === 'Libraries') p.folder = path.basename(path.dirname(f));
       if (!p.groups.some(g => g.slides.length)) throw new Error('has no slides in it');
       // The same file again makes a second copy rather than writing over edits.
       if (store.presentations.some(x => x.id === p.id)) p.id = M.uuid();
@@ -218,6 +234,8 @@ function addPaths(paths: string[]) {
       added.push(p.id);
     } catch (e) { failed.push(`${path.basename(f)}: ${(e as Error).message}`); }
   }
+  const folders = [...new Set(added.map(id => store.presentations.find(x => x.id === id)?.folder).filter((f): f is string => !!f && !(store.show.folders ?? []).includes(f)))];
+  if (folders.length) store.editShow({ folders: [...(store.show.folders ?? []), ...folders] });
   const fresh = media.filter(m => !store.show.media.some(x => x.path === m.path));
   if (fresh.length) store.editShow({ media: [...store.show.media, ...fresh] });
   return { added, failed, media };
@@ -229,11 +247,17 @@ function handleCommands() {
     state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ...around() }) as AppState,
     perform: a => live.perform(a),
     focus: f => live.setFocus(f),
-    update: p => store.update(p),
+    update: p => { store.update(p); live.edited(p.id); },
     remove: id => store.delete(id, f => shell.trashItem(f)),
     editShow: patch => store.editShow(patch),
     undo: () => store.undo(), redo: () => store.redo(),
-    setOutput: (id, o) => { settings.outputs = { ...settings.outputs, [id]: o }; saveSettings(); outputs.sync(); push({}); },
+    setSurfaces: s => { settings.surfaces = s; saveSettings(); outputs.sync(); push({}); },
+    setScreenOn: (id, on) => { settings.screensOff = [...settings.screensOff.filter(x => x !== id), ...(on ? [] : [id])]; saveSettings(); outputs.sync(); push({}); },
+    displaySettings: () => void shell.openExternal('ms-settings:display-advanced'),
+    setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); push({}); },
+    backups: () => store.backups(), backupNow: () => store.backupNow(),
+    restore: name => { store.restoreBackup(name); outputs.sync(); },
+    showFile: p => { const f = store.resolveMedia(p); if (f) shell.showItemInFolder(f); },
     setOutputsOn: on => { outputs.on = on; outputs.sync(); push({}); },
     importSongs: async () => {
       const r = await dialog.showOpenDialog(win!, { title: 'Import songs and presentations', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Songs and presentations', extensions: IMPORT_EXTENSIONS }] });

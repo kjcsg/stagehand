@@ -6,7 +6,7 @@ const dev = process.argv.includes('--dev'), out = 'dist';
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out);
 const base = { bundle: true, minify: !dev, sourcemap: dev, logLevel: 'warning', legalComments: 'linked', outdir: out };
-await build({ ...base, platform: 'node', format: 'cjs', target: 'node22', external: ['electron'], outExtension: { '.js': '.cjs' }, entryPoints: { main: 'src/main/main.ts', preload: 'src/preload.ts' } });
+await build({ ...base, platform: 'node', format: 'cjs', target: 'node22', external: ['electron', 'koffi'], outExtension: { '.js': '.cjs' }, entryPoints: { main: 'src/main/main.ts', preload: 'src/preload.ts' } });
 await build({ ...base, platform: 'browser', target: 'chrome140', jsx: 'automatic', loader: { '.woff2': 'file' }, define: { 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') }, entryPoints: { operator: 'src/renderer/operator.tsx', output: 'src/renderer/output.tsx' } });
 const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' media: data:; media-src media:";
 for (const name of ['operator', 'output']) {

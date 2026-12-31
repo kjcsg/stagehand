@@ -2,14 +2,29 @@
 import type * as M from './model.ts';
 import type { Cue, LiveState } from './live.ts';
 
-export interface DisplayInfo { id: number; name: string; width: number; height: number; primary: boolean; operator: boolean }
-/** Where a screen goes on this computer. Kept on this computer, not in the library, so a Mac's own outputs stay as they are. */
-export type Output = { kind: 'none' } | { kind: 'window' } | { kind: 'display'; id: number; name: string; width: number; height: number };
-export interface OutputState { screenID: string; output: Output; open: boolean; note?: string }
+export interface DisplayInfo { id: number; name: string; width: number; height: number; hz: number; primary: boolean; operator: boolean }
+export interface DisplayRef { id: number; name: string; width: number; height: number }
+/** A screen's place on an output, in the output's own pixels. */
+export interface Region { screenID: string; x: number; y: number; w: number; h: number }
+/**
+ * Something this computer sends out: a display, an NDI feed or a test window. It shows one screen, or several cut
+ * out of the one picture. Kept on this computer, not in the library.
+ */
+export interface Surface {
+  id: string; name: string; kind: 'display' | 'ndi' | 'window'; on: boolean; display?: DisplayRef;
+  width: number; height: number; fps: number; regions: Region[];
+  /** none; keyfill sends the picture and its matte to two displays; alpha is one NDI feed with transparency. */
+  keying: 'none' | 'keyfill' | 'alpha'; keyDisplay?: DisplayRef;
+  /** Milliseconds it waits, to line up with a slower output. */
+  delay?: number;
+}
+export interface SurfaceState { id: string; open: boolean; notes: string[] }
+export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?: string }
+export interface Backup { name: string; at: number }
 
 export interface AppState {
   show: M.ShowConfig; presentations: M.Presentation[]; live: LiveState;
-  displays: DisplayInfo[]; outputs: OutputState[]; outputsOn: boolean; audibleScreen?: string;
+  displays: DisplayInfo[]; surfaces: Surface[]; surfaceStates: SurfaceState[]; screensOff: string[]; outputsOn: boolean; audible: boolean; ndi: string; prefs: Prefs;
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
 }
 /** A change to part of the state; presentations come one at a time. */
@@ -24,7 +39,15 @@ export interface Commands {
   editShow(patch: Partial<M.ShowConfig>): void;
   undo(): void;
   redo(): void;
-  setOutput(screenID: string, o: Output): void;
+  setSurfaces(s: Surface[]): void;
+  setScreenOn(screenID: string, on: boolean): void;
+  displaySettings(): void;
+  setPrefs(p: Partial<Prefs>): void;
+  backups(): Backup[];
+  backupNow(): Backup;
+  /** Puts a backup's songs, services and settings in place of the library's, after backing those up. */
+  restore(name: string): void;
+  showFile(path: string): void;
   setOutputsOn(on: boolean): void;
   importSongs(): { added: string[]; failed: string[] } | undefined;
   addMedia(): M.MediaRef[];

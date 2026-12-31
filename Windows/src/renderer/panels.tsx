@@ -5,24 +5,35 @@ import { formatTime, messageFields, renderMessage, timerValue } from '../core/li
 import { screenView } from '../core/view.ts';
 import type { AppState } from '../core/api.ts';
 import { bridge, call } from './bridge.ts';
+import { describe, MacroEditor } from './actions.tsx';
+import { MediaInspector } from './inspector.tsx';
 import { Media } from './slide.tsx';
 import { Screen } from './screen.tsx';
 import { useNow } from './words.tsx';
-import { Field, Num, perform, Pick } from './kit.tsx';
+import { Ask, Check, editShow, Field, type MenuItem, message, Num, perform, Pick, Popover, Tabs } from './kit.tsx';
 
-export function Monitor({ s }: { s: AppState }) {
-  const [id, setID] = useState(s.show.screens[0].id), c = s.show.screens.find(x => x.id === id) ?? s.show.screens[0];
-  const v = useMemo(() => screenView(s, s.live, c.id), [s.show, s.presentations, s.live, c.id]), on = s.outputs.find(o => o.screenID === c.id);
-  return <section className="monitor"><div className="monitor-tabs" role="tablist">{s.show.screens.map(x => <button key={x.id} role="tab" aria-selected={x.id === c.id} onClick={() => setID(x.id)}>
-    <i className={s.outputs.find(o => o.screenID === x.id)?.open ? 'dot on' : 'dot'} />{x.name}</button>)}</div>
-    <div className="monitor-picture" data-testid="monitor">{v && <Screen key={c.id} v={v} audible={!s.audibleScreen} />}</div>
-    {on?.note && <p className="error">{on.note}</p>}</section>;
+export function Monitor({ s, screenID }: { s: AppState; screenID?: string }) {
+  const c = s.show.screens.find(x => x.id === screenID) ?? M.mainScreen(s.show), v = useMemo(() => screenView(s, s.live, c.id), [s.show, s.presentations, s.live, c.id]);
+  return <section className="monitor"><div className="monitor-picture" data-testid="monitor" title={c.name} style={{ aspectRatio: `${c.width} / ${c.height}` }}>{v && <Screen key={c.id} v={v} sound={s.audible ? undefined : { volume: s.prefs.videoVolume, device: s.prefs.soundDevice }} />}</div></section>;
 }
 
+/** Each screen on or off, which one the preview shows, and the way to set them up. */
+export function ScreensMenu({ s, preview, setPreview, screens, looks }: { s: AppState; preview?: string; setPreview: (id: string) => void; screens: () => void; looks: () => void }) {
+  const sent = (id: string) => s.surfaceStates.some(x => x.open && s.surfaces.find(o => o.id === x.id)?.regions.some(r => r.screenID === id)) && !s.screensOff.includes(id), live = s.show.screens.filter(c => sent(c.id)).length, now = s.show.screens.some(c => c.id === preview) ? preview : M.mainScreen(s.show).id;
+  const trouble = s.surfaceStates.flatMap(x => x.notes);
+  return <Popover right className={live ? 'on-air' : ''} label={live ? `Screens: ${live} on ▾` : 'Screens ▾'}>{close => <div className="screens-menu">
+    {s.show.screens.map(c => { const has = s.surfaces.some(o => o.regions.some(r => r.screenID === c.id)); return <div key={c.id} className="row"><label className="switch"><input type="checkbox" checked={has && !s.screensOff.includes(c.id)} disabled={!has} onChange={e => void call('setScreenOn', c.id, e.target.checked)} /><i /><span>{c.name}</span></label><span className="grow" />{!has && <small className="muted">no output</small>}{sent(c.id) && <i className="dot on" />}<button className="quiet" aria-pressed={now === c.id} onClick={() => setPreview(c.id)}>{now === c.id ? 'In preview' : 'Preview'}</button></div>; })}
+    {trouble.map(t => <p key={t} className="error">{t}</p>)}
+    <hr /><Check label="All outputs on" on={s.outputsOn} set={v => void call('setOutputsOn', v)} />
+    <button className="row-button" onClick={() => { close(); screens(); }}>Edit screens…</button><button className="row-button" onClick={() => { close(); looks(); }}>Edit looks and layers…</button></div>}</Popover>;
+}
+
+const KEYS: Record<string, string> = Object.fromEntries(M.LAYERS.map((x, i) => [x.id, `F${6 - i}`]));
 export function Clears({ s }: { s: AppState }) {
-  const l = s.live, on: Record<M.Layer, boolean> = { media: !!l.media, slide: !!l.slide, announcements: !!l.announcement, props: l.props.length > 0, messages: !!l.message };
+  const l = s.live, main = M.mainLayer(s.show), mainMedia = M.mainMediaLayer(s.show);
+  const lit = (id: string) => !!l.layers[id] || (id === main && !!l.slide) || (id === mainMedia && !!l.media) || (id === 'announcements' && !!l.announcement) || (id === 'props' && l.props.length > 0) || (id === 'messages' && !!l.message);
   return <section className="clears"><button className="clear-all" onClick={() => perform({ clearAll: {} })}>Clear all <kbd>F1</kbd></button>
-    {M.LAYERS.map((x, i) => <button key={x.id} className={on[x.id] ? 'lit' : ''} disabled={!on[x.id]} onClick={() => perform({ clear: { _0: x.id } })}>{x.title} <kbd>F{6 - i}</kbd></button>)}
+    {[...M.layersOf(s.show)].reverse().map(x => <button key={x.id} className={lit(x.id) ? 'lit' : ''} disabled={!lit(x.id)} onClick={() => perform({ clear: { _0: x.id } })}>{x.name} {KEYS[x.id] && <kbd>{KEYS[x.id]}</kbd>}</button>)}
     <button disabled={!s.show.logo} className={l.logo ? 'lit' : ''} title={s.show.logo ? undefined : 'Right-click a picture in Media to make it the logo'} onClick={() => perform({ clearToLogo: {} })}>Logo</button></section>;
 }
 export function Looks({ s }: { s: AppState }) {
@@ -30,32 +41,44 @@ export function Looks({ s }: { s: AppState }) {
 }
 
 const TABS = ['Media', 'Macros', 'Timers', 'Messages', 'Overlays'] as const;
-export function Tools({ s, menu, toast }: { s: AppState; menu: (e: React.MouseEvent, items: { title: string; run: () => void; danger?: boolean }[]) => void; toast: (t: string) => void }) {
+type PopMenu = (e: React.MouseEvent, items: MenuItem[]) => void;
+export function Tools({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: string) => void }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Media');
-  return <section className="tools"><div className="tabs" role="tablist">{TABS.map(t => <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t}</button>)}</div>
-    <div className="tab-body">{tab === 'Media' ? <MediaBin s={s} menu={menu} toast={toast} /> : tab === 'Macros' ? <Macros s={s} /> : tab === 'Timers' ? <Timers s={s} menu={menu} /> : tab === 'Messages' ? <Messages s={s} /> : <Overlays s={s} />}</div></section>;
+  return <section className="tools"><Tabs value={tab} set={setTab} options={TABS} />
+    <div className="tab-body">{tab === 'Media' ? <MediaBin s={s} menu={menu} toast={toast} /> : tab === 'Macros' ? <Macros s={s} menu={menu} /> : tab === 'Timers' ? <Timers s={s} menu={menu} /> : tab === 'Messages' ? <Messages s={s} /> : <Overlays s={s} />}</div></section>;
 }
 
-function MediaBin({ s, menu, toast }: { s: AppState; menu: Parameters<typeof Tools>[0]['menu']; toast: (t: string) => void }) {
-  const items = s.show.media, paused = !!s.live.mediaPausedAt || s.live.audioPaused, set = (media: M.MediaRef[]) => void call('editShow', { media });
-  const change = (m: M.MediaRef, x: Partial<M.MediaRef>) => set(items.map(y => (y.id === m.id ? { ...y, ...x } : y)));
-  return <><div className="row bar"><button onClick={() => void call('addMedia').catch(e => toast(String(e)))}>Add…</button><span className="grow" />
-    {(s.live.media?.kind === 'video' || s.live.audio) && <button onClick={() => perform(paused ? { resumeMedia: {} } : { pauseMedia: {} })}>{paused ? 'Resume' : 'Pause'}</button>}
-    {s.live.audio && <button onClick={() => perform({ stopAudio: {} })}>Stop music</button>}</div>
+function MediaBin({ s, menu, toast }: { s: AppState; menu: PopMenu; toast: (t: string) => void }) {
+  const items = s.show.media, paused = !!s.live.mediaPausedAt || s.live.audioPaused, set = (media: M.MediaRef[]) => editShow({ media }), change = (m: M.MediaRef, x: Partial<M.MediaRef>) => set(items.map(y => (y.id === m.id ? { ...y, ...x } : y)));
+  const [folder, setFolder] = useState<string>(), [find, setFind] = useState(''), [ask, setAsk] = useState<{ title: string; start?: string; ok: (v: string) => void }>(), [open, setOpen] = useState<string>();
+  const folders = [...new Set([...(s.show.mediaFolders ?? []), ...items.map(m => m.folder).filter((f): f is string => !!f)])].sort((a, b) => a.localeCompare(b)), here = folder !== undefined && folders.includes(folder) ? folder : undefined;
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean), shown = items.filter(m => (words.length ? words.every(w => `${M.mediaName(m)} ${m.path.split(/[\\/]/).pop()} ${m.folder ?? ''}`.toLowerCase().includes(w)) : (m.folder ?? undefined) === here));
+  const make = (then?: (f: string) => void) => setAsk({ title: 'New folder', ok: f => { editShow({ mediaFolders: [...new Set([...folders, f])] }); then?.(f); } });
+  const rename = (f: string) => setAsk({ title: 'Rename folder', start: f, ok: v => { editShow({ mediaFolders: folders.map(x => (x === f ? v : x)), media: items.map(m => (m.folder === f ? { ...m, folder: v } : m)) }); if (here === f) setFolder(v); } });
+  const dropOn = (f?: string) => (e: React.DragEvent) => { const id = e.dataTransfer.getData('text/media'), m = items.find(x => x.id === id); if (m) { e.preventDefault(); e.stopPropagation(); change(m, { folder: f }); } };
+  const over = (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/media')) e.preventDefault(); }, inspected = items.find(m => m.id === open);
+  return <><div className="row bar"><button onClick={() => void call('addMedia').then(l => { if (here && l.length) editShow({ media: [...items, ...l.filter(m => !items.some(x => x.path === m.path))].map(m => (l.some(x => x.path === m.path) ? { ...m, folder: here } : m)) }); }, e => toast(message(e)))}>Add…</button><button onClick={() => make()}>New folder</button><input className="grow" type="search" placeholder="Find" aria-label="Find media" value={find} onChange={e => setFind(e.target.value)} /></div>
+    <div className="row bar">{(s.live.media?.kind === 'video' || s.live.audio) && <button onClick={() => perform(paused ? { resumeMedia: {} } : { pauseMedia: {} })}>{paused ? 'Resume' : 'Pause'}</button>}{s.live.audio && <button onClick={() => perform({ stopAudio: {} })}>Stop music</button>}</div>
+    {here !== undefined && !words.length && <button className="quiet" onDragOver={over} onDrop={dropOn(undefined)} onClick={() => setFolder(undefined)}>‹ All media</button>}{here !== undefined && !words.length && <b> {here}</b>}
     {!items.length && <p className="muted">Drop pictures, video or music here. They're copied into the library, so they're there on every computer that opens it.</p>}
-    <div className="media-grid">{items.map(m => { const on = M.showsSame(m, m.kind === 'audio' ? s.live.audio : s.live.media); return <button key={m.id} className={`media-item ${on ? 'live' : ''}`} onClick={() => perform({ playMedia: { _0: m } })} title={m.path} onContextMenu={e => menu(e, [
-      ...(m.kind === 'video' || m.kind === 'audio' ? [{ title: m.loop ? 'Play once' : 'Loop', run: () => change(m, { loop: !m.loop }) }] : []),
-      ...(m.kind === 'video' ? [{ title: m.muted ? 'Play its sound' : 'Mute its sound', run: () => change(m, { muted: !m.muted }) }] : []),
-      ...(m.kind === 'image' ? [{ title: 'Use as the logo', run: () => void call('editShow', { logo: m }) }] : []),
-      { title: 'Take out of the list', danger: true, run: () => set(items.filter(x => x.id !== m.id)) }])}>
-      <span className="media-thumb">{m.kind === 'audio' ? <span className="note">♪</span> : <Media m={m} live={false} />}</span><span className="media-name">{M.mediaName(m)}</span></button>; })}</div></>;
+    <div className="media-grid">{here === undefined && !words.length && folders.map(f => { const l = items.filter(m => m.folder === f); return <button key={f} className="media-item folder" onClick={() => setFolder(f)} onDragOver={over} onDrop={dropOn(f)} onContextMenu={e => menu(e, [{ title: 'Rename…', run: () => rename(f) }, { title: 'Remove the folder, keep its media', danger: true, run: () => editShow({ mediaFolders: folders.filter(x => x !== f), media: items.map(m => (m.folder === f ? { ...m, folder: undefined } : m)) }) }])}><span className="media-thumb stack">{l.filter(m => m.kind !== 'audio').slice(0, 4).map(m => <span key={m.id}><Media m={m} live={false} /></span>)}</span><span className="media-name">▸ {f} ({l.length})</span></button>; })}
+      {shown.map(m => { const on = M.showsSame(m, m.kind === 'audio' ? s.live.audio : s.live.media); return <button key={m.id} draggable onDragStart={e => e.dataTransfer.setData('text/media', m.id)} className={`media-item ${on ? 'live' : ''}`} onClick={() => perform({ playMedia: { _0: m } })} title={m.path} onContextMenu={e => menu(e, [
+        { title: 'Media settings…', run: () => setOpen(m.id) }, { title: 'Rename…', run: () => setAsk({ title: 'Rename', start: M.mediaName(m), ok: name => change(m, { name }) }) },
+        { title: 'Move to', items: [{ title: 'No folder', on: !m.folder, run: () => change(m, { folder: undefined }) }, ...folders.map(f => ({ title: f, on: m.folder === f, run: () => change(m, { folder: f }) })), { title: 'New folder…', run: () => setAsk({ title: 'New folder', ok: f => editShow({ mediaFolders: [...new Set([...folders, f])], media: items.map(y => (y.id === m.id ? { ...y, folder: f } : y)) }) }) }] },
+        ...(m.kind === 'image' ? [{ title: 'Use as the logo', run: () => editShow({ logo: m }) }] : []), { title: 'Take out of the list', danger: true, run: () => set(items.filter(x => x.id !== m.id)) }])}>
+        <span className="media-thumb">{m.kind === 'audio' ? <span className="note">♪</span> : <Media m={m} live={false} />}</span><span className="media-name">{M.mediaName(m)}</span></button>; })}</div>
+    {words.length > 0 && !shown.length && <p className="muted">Nothing found.</p>}
+    {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}{inspected && <MediaInspector m={inspected} show={s.show} where="Everywhere it's played from the media list" set={m => set(items.map(y => (y.id === m.id ? m : y)))} onClose={() => setOpen(undefined)} />}</>;
 }
 
-function Macros({ s }: { s: AppState }) {
-  return <>{!s.show.macros.length && <p className="muted">No macros in this library.</p>}<div className="macro-grid">{s.show.macros.map(m => <button key={m.id} aria-pressed={s.live.momentID === m.id} style={{ borderLeftColor: M.css(m.color) }} onClick={() => perform({ macro: { _0: m.id } })}>{m.name}</button>)}</div></>;
+function Macros({ s, menu }: { s: AppState; menu: PopMenu }) {
+  const [open, setOpen] = useState<string>(), l = s.show.macros;
+  return <>{!l.length && <p className="muted">No macros yet. A macro does several things with one click.</p>}<div className="macro-grid">{l.map(m => <button key={m.id} aria-pressed={s.live.momentID === m.id} title={m.actions.map(a => describe(a, s.show)).join('\n')} style={{ borderLeftColor: M.css(m.color) }} onClick={() => perform({ macro: { _0: m.id } })}
+    onContextMenu={e => menu(e, [{ title: 'Edit…', run: () => setOpen(m.id) }, { title: 'Duplicate', run: () => editShow({ macros: [...l, { ...structuredClone(m), id: M.uuid(), name: m.name + ' copy' }] }) }, { title: 'Delete', danger: true, run: () => editShow({ macros: l.filter(x => x.id !== m.id) }) }])}>{m.name}</button>)}</div>
+    <button style={{ marginTop: 8 }} onClick={() => { const m: M.Macro = { id: M.uuid(), name: 'New macro', color: M.hex('#8FD0C0')!, actions: [], moment: false }; editShow({ macros: [...l, m] }); setOpen(m.id); }}>New macro</button>{open && <MacroEditor show={s.show} id={open} onClose={() => setOpen(undefined)} />}</>;
 }
 
-function Timers({ s, menu }: { s: AppState; menu: Parameters<typeof Tools>[0]['menu'] }) {
+function Timers({ s, menu }: { s: AppState; menu: PopMenu }) {
   const now = useNow(true), set = (timers: M.TimerDef[]) => void call('editShow', { timers });
   const change = (t: M.TimerDef, x: Partial<M.TimerDef>) => set(s.show.timers.map(y => (y.id === t.id ? { ...y, ...x } : y)));
   return <>{s.show.timers.map(t => { const run = s.live.timers[t.id], v = timerValue(t, run, now, s.show.serviceTimes), at = new Date(t.target); return <div key={t.id} className="timer" onContextMenu={e => menu(e, [{ title: 'Delete timer', danger: true, run: () => set(s.show.timers.filter(x => x.id !== t.id)) }])}>
@@ -83,11 +106,11 @@ function Overlays({ s }: { s: AppState }) {
 }
 
 /** Plays music, which has no picture on any screen. It fades out rather than stopping dead. */
-export function Music({ m, paused }: { m?: M.MediaRef; paused: boolean }) {
+export function Music({ m, paused, level, device }: { m?: M.MediaRef; paused: boolean; level: number; device?: string }) {
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLAudioElement>(null), key = m && m.id + m.path;
   useEffect(() => {
     if (!m) return;
-    const a = new Audio(`media://file/${encodeURIComponent(m.path)}`), full = Math.min(1, m.adjust?.volume ?? 1);
+    const a = new Audio(`media://file/${encodeURIComponent(m.path)}`), full = Math.min(1, (m.adjust?.volume ?? 1) * level);
     a.loop = m.loop; a.volume = full; now.current = a; box.current!.append(a);
     a.onended = () => bridge.ended('audio', m.id);
     a.onerror = () => bridge.ended('audio', m.id);
@@ -98,5 +121,6 @@ export function Music({ m, paused }: { m?: M.MediaRef; paused: boolean }) {
     };
   }, [key]);
   useEffect(() => { const a = now.current; if (a) { if (paused) a.pause(); else void a.play().catch(() => {}); } }, [paused]);
+  useEffect(() => { const a = now.current as any; if (!a) return; a.volume = Math.min(1, (m?.adjust?.volume ?? 1) * level); void a.setSinkId?.(device ?? '').catch(() => a.setSinkId('').catch(() => {})); }, [key, level, device]);
   return <div ref={box} hidden />;
 }

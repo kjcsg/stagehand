@@ -13,7 +13,10 @@ export interface LiveState {
   lastMacroID?: string; momentID?: string; stageLayouts: Record<string, string>; timers: Record<string, TimerRun>;
   slideTransition: M.Transition; mediaTransition: M.Transition; announceTransition: M.Transition;
   focus?: Cue; activity: string[];
+  /** What a slide has put on layers other than the main ones. */
+  layers: Record<string, LayerLive>;
 }
+export interface LayerLive { cue?: Cue; at: number; media?: M.MediaRef; mediaAt: number }
 
 /** What the engine needs from the library. */
 export interface Library {
@@ -46,7 +49,7 @@ export class Live {
   constructor(lib: Library, now: () => number = Date.now) {
     this.lib = lib; this.now = now;
     this.state = {
-      slideShownAt: 0, announceShownAt: 0, mediaStartedAt: 0, audioPaused: false, props: [], logo: false, stageLayouts: {}, timers: {}, activity: [],
+      slideShownAt: 0, announceShownAt: 0, mediaStartedAt: 0, audioPaused: false, props: [], logo: false, stageLayouts: {}, timers: {}, activity: [], layers: {},
       slideTransition: lib.show.slideTransition, mediaTransition: lib.show.mediaTransition, announceTransition: lib.show.slideTransition,
     };
   }
@@ -90,8 +93,11 @@ export class Live {
       case 'clearAll':
         this.generation++;
         this.clearSlide(); this.clearAnnouncement(); this.stopMedia(true);
-        return this.set({ props: [], message: undefined, logo: false, audio: undefined });
+        return this.set({ props: [], message: undefined, logo: false, audio: undefined, layers: {} });
       case 'clear':
+        if (this.state.layers[v._0]) { const { [v._0 as string]: _, ...layers } = this.state.layers; this.set({ layers }); }
+        if (v._0 === M.mainLayer(show)) return this.clearSlide();
+        if (v._0 === M.mainMediaLayer(show)) return this.stopMedia(true);
         switch (v._0 as M.Layer) {
           case 'slide': return this.clearSlide();
           case 'announcements': return this.clearAnnouncement();
@@ -103,7 +109,7 @@ export class Live {
       case 'clearToLogo':
         this.generation++;
         this.clearSlide(); this.clearAnnouncement(); this.stopMedia(true);
-        return this.set({ props: [], message: undefined, logo: !!show.logo, mediaStartedAt: this.now() });
+        return this.set({ props: [], message: undefined, layers: {}, logo: !!show.logo, mediaStartedAt: this.now() });
       case 'setLook':
         // A look sets the stage layouts again: a slide's stage layout lasts until the next look.
         if (show.looks.some(l => l.id === v._0)) { this.lib.setLook(v._0); this.set({ stageLayouts: {} }); }
@@ -187,9 +193,27 @@ export class Live {
       this.scheduleAdvance(s, false);
     }
     if (s.media) this.playMedia(s.media, mediaT);
+    this.fillLayers(cue, s, now);
     if (s.audio && !M.showsSame(s.audio, this.state.audio)) this.playMedia(s.audio);
     this.onChange();
     if (s.actions.length) void this.run(s.actions);
+  }
+
+  /** The presentation that is live was changed: what its slide now has for other layers goes up without starting over. */
+  edited(id: string) {
+    const cue = this.state.slide, s = cue?.presentationID === id ? M.ordered(this.pres(id)!)[cue.index]?.slide : undefined;
+    if (cue && s) { this.fillLayers(cue, s, this.now(), true); this.onChange(); }
+  }
+
+  /** Sends what a slide has for other layers there. Words leave with their slide unless the layer keeps them; media stays until something replaces it. */
+  private fillLayers(cue: Cue, s: M.Slide, now: number, edit = false) {
+    const show = this.lib.show, main = this.pres(cue.presentationID)?.kind === 'announcement' ? 'announcements' : M.mainLayer(show), layers: Record<string, LayerLive> = {};
+    for (const l of M.layersOf(show)) {
+      const was = this.state.layers[l.id], own = l.id !== main && s.elements.some(e => e.layerID === l.id), m = l.id !== M.mainMediaLayer(show) ? s.layerMedia?.[l.id] : undefined;
+      const next: LayerLive = { at: own && !(edit && was?.cue) ? now : was?.at ?? 0, mediaAt: m && !same(m, was?.media) ? now : was?.mediaAt ?? 0, cue: own ? cue : l.keeps ? was?.cue : undefined, media: m ?? was?.media };
+      if (next.cue || next.media) layers[l.id] = next;
+    }
+    this.state = { ...this.state, layers };
   }
 
   /** What Next starts when nothing is live. */
@@ -257,7 +281,7 @@ export class Live {
   playMedia(m: M.MediaRef, transition?: M.Transition) {
     if (m.kind === 'audio') return this.set({ audio: m, audioPaused: false });
     if (transition) this.state = { ...this.state, mediaTransition: transition };
-    if (M.showsSame(m, this.state.media)) return this.onChange();
+    if (same(m, this.state.media)) return this.onChange();
     if (m.kind === 'camera' || m.kind === 'ndi' || m.kind === 'window') {
       this.log(`${m.kind} sources aren't in the Windows version yet, so "${M.mediaName(m)}" was skipped`);
       return this.onChange();
@@ -308,6 +332,7 @@ export class Live {
   /** Runs what a timer does as it passes a time. Called a few times a second. */
   tick() {
     const now = this.now();
+    this.markers(now);
     for (const def of this.lib.show.timers) {
       const run = this.state.timers[def.id];
       if (!def.cues.length || !run?.running) { this.lastTimer.delete(def.id); continue; }
@@ -316,6 +341,18 @@ export class Live {
       if (was === undefined) continue;
       for (const c of def.cues) if (def.kind === 'elapsed' ? was < c.at && v >= c.at : was > c.at && v <= c.at) void this.run(c.actions);
     }
+  }
+
+  private lastMark?: { id: string; startedAt: number; pos: number };
+  /** Runs what a video does as it passes its markers. */
+  private markers(now: number) {
+    const m = this.state.media, a = m?.adjust ?? {};
+    if (!m?.markers?.length || this.state.mediaPausedAt) { if (!m) this.lastMark = undefined; return; }
+    const from = a.inPoint ?? 0, long = (a.outPoint ?? m.duration ?? Infinity) - from, gone = ((now - this.state.mediaStartedAt) / 1000) * (a.speed ?? 1);
+    const pos = from + (endOf(m) === 'loop' && Number.isFinite(long) && long > 0 ? gone % long : Math.min(gone, long)), last = this.lastMark;
+    const was = last?.id === m.id && last.startedAt === this.state.mediaStartedAt ? last.pos : from - 0.001;
+    this.lastMark = { id: m.id, startedAt: this.state.mediaStartedAt, pos };
+    for (const k of m.markers) if (pos >= was ? k.at > was && k.at <= pos : k.at > was || k.at <= pos) void this.run(k.actions);
   }
 
   // MARK: Following edits
@@ -336,7 +373,8 @@ export class Live {
       }
       return o.length ? { ...c, index: Math.min(Math.max(0, c.index), o.length - 1) } : c;
     };
-    this.state = { ...this.state, slide: remap(this.state.slide), announcement: remap(this.state.announcement), focus: remap(this.state.focus) };
+    this.state = { ...this.state, slide: remap(this.state.slide), announcement: remap(this.state.announcement), focus: remap(this.state.focus),
+      layers: Object.fromEntries(Object.entries(this.state.layers).map(([k, l]) => [k, { ...l, cue: remap(l.cue) }])) };
     this.onChange();
   }
 
@@ -389,6 +427,7 @@ function neighbourItem(lib: Lib, plid: string, from: number, dir: number, atEnd:
   return undefined;
 }
 
+const same = (m: M.MediaRef, was?: M.MediaRef) => M.showsSame(m, was) && m.adjust?.retrigger !== 'restart';
 export const endOf = (m: M.MediaRef) => m.adjust?.end ?? (m.loop ? 'loop' : 'hold');
 
 /** The start of the next service. One that began in the last 20 minutes still counts, so a late countdown runs past zero. */
