@@ -1,0 +1,261 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as M from '../core/model.ts';
+import { Live } from '../core/live.ts';
+import { screenView } from '../core/view.ts';
+import { importFile, IMPORT_EXTENSIONS } from '../core/import.ts';
+import { Bible } from '../core/bible.ts';
+import type { AppState, CommandName, Commands, Output, Patch } from '../core/api.ts';
+import { otherHolder, Store, writeWhole } from './store.ts';
+import { Outputs } from './outputs.ts';
+import { registerScheme, serveMedia } from './media.ts';
+
+interface Settings { library?: string; outputs: Record<string, Output>; window?: Electron.Rectangle; maximized?: boolean }
+
+const TEST = process.env.SCREENS_TEST === '1';
+if (process.env.SCREENS_USERDATA) app.setPath('userData', process.env.SCREENS_USERDATA);
+registerScheme();
+if (!app.requestSingleInstanceLock()) app.quit();
+else void app.whenReady().then(start);
+
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+let settings: Settings = { outputs: {} };
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bible: Bible | undefined, quitting = false;
+
+function saveSettings() {
+  try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
+}
+function defaultLibrary() {
+  const docs = app.getPath('documents'), earlier = path.join(docs, 'CueScreens'), mac = path.join(docs, 'Churchfront Screens');
+  return [earlier, mac].find(d => fs.existsSync(path.join(d, 'show.json'))) ?? path.join(docs, 'Church Screens');
+}
+
+/** The library folder for this launch. One that isn't there (a share offline, a drive unplugged) is asked about, never replaced by an empty one. */
+async function chooseAtLaunch(): Promise<string | undefined> {
+  if (process.env.CUESCREENS_LIBRARY) return process.env.CUESCREENS_LIBRARY;
+  while (settings.library && !fs.existsSync(settings.library)) {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning', message: "Your library isn't where it was", buttons: ['Try Again', 'Choose Another Folder…', `Use ${defaultLibrary()}`, 'Quit'], cancelId: 3, noLink: true,
+      detail: `It's set to ${settings.library}, and that folder can't be reached. It may be on a network share that's offline or a drive that's unplugged.`,
+    });
+    if (response === 1) { const f = await pickFolder(); if (f) { settings.library = f; saveSettings(); } }
+    if (response === 2) { delete settings.library; saveSettings(); }
+    if (response === 3) return undefined;
+  }
+  return settings.library ?? defaultLibrary();
+}
+async function pickFolder() {
+  const o: Electron.OpenDialogOptions = { title: 'Choose the library folder', properties: ['openDirectory', 'createDirectory'] };
+  const r = await (win ? dialog.showOpenDialog(win, o) : dialog.showOpenDialog(o));
+  return r.canceled ? undefined : r.filePaths[0];
+}
+
+async function start() {
+  try { settings = { outputs: {}, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch { /* first launch */ }
+  const root = await chooseAtLaunch();
+  if (!root) return app.quit();
+  let readOnly = false;
+  const holder = otherHolder(root);
+  if (holder && !TEST) {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning', message: `This library is open on ${holder}`, buttons: ['Open Without Saving', 'Open Anyway', 'Quit'], cancelId: 2, noLink: true,
+      detail: "If both save, one will write over the other's changes.",
+    });
+    if (response === 2) return app.quit();
+    readOnly = response === 0;
+  }
+  try { store = new Store(root, readOnly); } catch (e) {
+    dialog.showErrorBox("The library couldn't be opened", `${root}\n\n${(e as Error).message}`);
+    delete settings.library; saveSettings();
+    return app.quit();
+  }
+  store.lock();
+  // Nothing in a window may ask for the camera, notifications and the like. The theme editor lists fonts.
+  session.defaultSession.setPermissionRequestHandler((_, what, allow) => allow((what as string) === 'local-fonts'));
+  serveMedia(p => store.resolveMedia(p));
+
+  live = new Live({
+    get show() { return store.show; }, get presentations() { return store.presentations; },
+    setLook: id => store.editShow({ lookID: id }, false),
+    setArrangement: (pid, aid) => { const p = store.presentations.find(x => x.id === pid); if (p) store.update({ ...p, arrangementID: aid }, false); },
+  });
+  outputs = new Outputs({
+    preload: path.join(__dirname, 'preload.cjs'), page: path.join(__dirname, 'output.html'), operator: () => (win?.isDestroyed() ? undefined : win),
+    chosen: () => settings.outputs, screens: () => store.show.screens, view: id => screenView(store, live.state, id), changed: () => push({}),
+  });
+
+  // Many changes in one action are sent once.
+  let waiting = false;
+  live.onChange = () => { if (waiting) return; waiting = true; setImmediate(() => { waiting = false; outputs.send(); push({ live: live.state }); }); };
+  store.onChange = c => {
+    if ('presentation' in c) { if (c.old) live.presentationChanged(c.old, c.presentation); push({ presentation: c.presentation }); }
+    else if ('deleted' in c) { if (live.state.focus?.presentationID === c.deleted) live.setFocus(undefined); push({ deleted: c.deleted }); }
+    else {
+      if (c.old.playlists !== c.show.playlists) live.playlistsChanged(c.old.playlists, c.show.playlists);
+      if (c.old.screens !== c.show.screens) outputs.sync();
+      push({ show: c.show });
+    }
+    outputs.send();
+  };
+  store.onProblem = () => push({});
+  setInterval(() => live.tick(), 200);
+  for (const e of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.on(e as 'display-added', () => setTimeout(() => { outputs.sync(); push({}); }, 300));
+
+  handleCommands();
+  openOperator();
+}
+
+function push(p: Patch) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('patch', { ...p, ...around() } satisfies Patch);
+}
+const around = () => ({
+  displays: outputs.displays(), outputs: outputs.states(), outputsOn: outputs.on, audibleScreen: outputs.audible, canUndo: store.canUndo, canRedo: store.canRedo,
+  library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
+});
+
+function openOperator() {
+  const area = screen.getPrimaryDisplay().workAreaSize, b = settings.window;
+  const seen = b && screen.getAllDisplays().some(d => b.x + 80 < d.bounds.x + d.bounds.width && b.x + b.width > d.bounds.x + 80 && b.y + 40 < d.bounds.y + d.bounds.height && b.y >= d.bounds.y - 10);
+  win = new BrowserWindow({
+    ...(seen ? b : { width: Math.min(1500, area.width), height: Math.min(920, area.height) }), minWidth: 1000, minHeight: 620, title: 'Church Screens', backgroundColor: '#14171b', show: false,
+    icon: path.join(__dirname, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required' },
+  });
+  menu();
+  const w = win;
+  w.once('ready-to-show', () => { if (settings.maximized) w.maximize(); w.show(); outputs.sync(); push({}); });
+  w.on('moved', () => { outputs.sync(); push({}); });
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', e => e.preventDefault());
+  w.webContents.on('render-process-gone', () => { if (!quitting) setTimeout(() => { if (!w.isDestroyed()) w.reload(); }, 200); });
+  w.on('close', e => {
+    // Closing this window takes the screens down, so it is asked when they are up.
+    if (!quitting && !TEST && outputs.states().some(o => o.open)) {
+      const r = dialog.showMessageBoxSync(w, { type: 'question', message: 'Close Church Screens?', detail: 'The screens will go dark.', buttons: ['Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
+      if (r === 1) return e.preventDefault();
+    }
+    settings.window = w.getNormalBounds(); settings.maximized = w.isMaximized(); saveSettings();
+    store.saveNow();
+    if (store.unsaved && !store.readOnly && !TEST) {
+      const r = dialog.showMessageBoxSync(w, { type: 'warning', message: "Some changes couldn't be saved", detail: `${store.problems.at(-1) ?? ''}\n\nClosing now loses them.`, buttons: ['Keep Open', 'Close Anyway'], defaultId: 0, cancelId: 0, noLink: true });
+      if (r === 0) return e.preventDefault();
+    }
+    quitting = true;
+  });
+  w.on('closed', () => { win = undefined; outputs.closeAll(); app.quit(); });
+  void w.loadFile(path.join(__dirname, 'operator.html'));
+}
+app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
+app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => { store?.close(); });
+
+function menu() {
+  const send = (what: string) => () => win?.webContents.send('patch', { menu: what });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: '&File', submenu: [
+      { label: 'New Song…', accelerator: 'Ctrl+N', click: send('new') }, { label: 'Import Songs…', accelerator: 'Ctrl+I', click: send('import') }, { label: 'Add Scripture…', accelerator: 'Ctrl+B', click: send('bible') },
+      { type: 'separator' }, { label: 'Change Library Folder…', click: () => void chooseLibrary() }, { label: 'Show Library Folder', click: () => void shell.openPath(store.root) },
+      { type: 'separator' }, { role: 'quit', label: 'Exit' }] },
+    { label: '&Edit', submenu: [
+      // In a text box these undo typing; elsewhere they undo changes to the library. The window decides.
+      { label: 'Undo', accelerator: 'Ctrl+Z', registerAccelerator: false, click: send('undo') }, { label: 'Redo', accelerator: 'Ctrl+Y', registerAccelerator: false, click: send('redo') },
+      { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: '&Screens', submenu: [{ label: 'Set Up Screens…', click: send('screens') }, { label: 'Turn Outputs On or Off', accelerator: 'Ctrl+Shift+O', click: () => { outputs.on = !outputs.on; outputs.sync(); push({}); } }] },
+    { label: '&View', submenu: [{ role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'toggleDevTools' }] },
+  ]));
+}
+
+async function chooseLibrary() {
+  const f = await pickFolder();
+  if (!f || path.resolve(f) === path.resolve(store.root)) return;
+  const has = fs.existsSync(path.join(f, 'show.json')) || fs.existsSync(path.join(f, 'Presentations')), empty = !fs.readdirSync(f).some(x => !x.startsWith('.'));
+  const target = has || empty ? f : path.join(f, 'Church Screens');
+  const { response } = await dialog.showMessageBox(win!, {
+    type: 'question', message: has ? 'Open this library?' : 'Start a new library here?', detail: `${target}\n\nChurch Screens will restart. Your current library stays where it is.`, buttons: ['Restart', 'Cancel'], cancelId: 1, noLink: true,
+  });
+  if (response) return;
+  if (!fs.existsSync(target)) fs.mkdirSync(target, { recursive: true });
+  settings.library = target; saveSettings();
+  app.relaunch(); win?.close();
+}
+
+/** Where a presentation's media may be on this computer: as written, beside its ProPresenter library, or in this user's folders. */
+function findMedia(from: string) {
+  return ({ absolute, relative }: { absolute?: string; relative?: string }) => {
+    const tries: string[] = [];
+    if (absolute) {
+      let p = absolute;
+      try { p = decodeURIComponent(absolute.replace(/^file:\/{2,3}(?=[A-Za-z]:|\/)/i, '')); } catch { /* as written */ }
+      tries.push(p);
+    }
+    if (relative) {
+      for (let d = path.dirname(from); d !== path.dirname(d); d = path.dirname(d)) if (path.basename(d) === 'Libraries') { tries.push(path.join(path.dirname(d), relative)); break; }
+      for (const base of ['documents', 'home', 'videos', 'pictures', 'desktop', 'downloads'] as const) tries.push(path.join(app.getPath(base), relative));
+      tries.push(path.join(app.getPath('documents'), 'ProPresenter', relative));
+    }
+    return tries.find(t => { try { return fs.statSync(t).isFile(); } catch { return false; } });
+  };
+}
+
+function addPaths(paths: string[]) {
+  const added: string[] = [], failed: string[] = [], media: M.MediaRef[] = [], files: string[] = [];
+  for (const p of paths) {
+    try {
+      if (fs.statSync(p).isDirectory()) files.push(...(fs.readdirSync(p, { recursive: true }) as string[]).filter(f => /\.(pro|pro6)$/i.test(f)).map(f => path.join(p, f))); else files.push(p);
+    } catch (e) { failed.push(`${path.basename(p)}: ${(e as Error).message}`); }
+  }
+  for (const f of files) {
+    try {
+      if (M.kindOfFile(f)) { const m = M.mediaFromFile(store.addMedia(f))!; media.push(m); continue; }
+      if (fs.statSync(f).size > 50_000_000) throw new Error('is too large to be a song');
+      const p = importFile(path.basename(f), fs.readFileSync(f), path.basename(path.dirname(f)), findMedia(f));
+      if (!p.groups.some(g => g.slides.length)) throw new Error('has no slides in it');
+      // The same file again makes a second copy rather than writing over edits.
+      if (store.presentations.some(x => x.id === p.id)) p.id = M.uuid();
+      store.update(p);
+      added.push(p.id);
+    } catch (e) { failed.push(`${path.basename(f)}: ${(e as Error).message}`); }
+  }
+  const fresh = media.filter(m => !store.show.media.some(x => x.path === m.path));
+  if (fresh.length) store.editShow({ media: [...store.show.media, ...fresh] });
+  return { added, failed, media };
+}
+
+function handleCommands() {
+  const mine = (wc: Electron.WebContents) => wc === win?.webContents;
+  const c: { [K in CommandName]: (...a: Parameters<Commands[K]>) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
+    state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ...around() }) as AppState,
+    perform: a => live.perform(a),
+    focus: f => live.setFocus(f),
+    update: p => store.update(p),
+    remove: id => store.delete(id, f => shell.trashItem(f)),
+    editShow: patch => store.editShow(patch),
+    undo: () => store.undo(), redo: () => store.redo(),
+    setOutput: (id, o) => { settings.outputs = { ...settings.outputs, [id]: o }; saveSettings(); outputs.sync(); push({}); },
+    setOutputsOn: on => { outputs.on = on; outputs.sync(); push({}); },
+    importSongs: async () => {
+      const r = await dialog.showOpenDialog(win!, { title: 'Import songs and presentations', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Songs and presentations', extensions: IMPORT_EXTENSIONS }] });
+      return r.canceled ? undefined : addPaths(r.filePaths);
+    },
+    addMedia: async () => {
+      const r = await dialog.showOpenDialog(win!, { title: 'Add pictures, video or music', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Media', extensions: M.MEDIA_EXTENSIONS }] });
+      return r.canceled ? [] : addPaths(r.filePaths).media;
+    },
+    addFiles: paths => addPaths(paths),
+    scripture: (ref, numbers) => {
+      bible ??= new Bible(JSON.parse(fs.readFileSync(path.join(__dirname, 'KJV.json'), 'utf8')));
+      return bible.presentation(bible.passages(ref), 220, numbers);
+    },
+    chooseLibrary: () => void chooseLibrary(),
+    openLibraryFolder: () => void shell.openPath(store.root),
+  };
+  ipcMain.handle('command', async (e, name: CommandName, args: unknown[]) => {
+    if (!mine(e.sender) || !Object.hasOwn(c, name)) throw new Error('Not allowed');
+    return (c[name] as (...a: unknown[]) => unknown)(...args);
+  });
+  ipcMain.on('ready', e => outputs.ready(e.sender));
+  ipcMain.on('ended', (e, kind: string, id: string) => { if (mine(e.sender) || outputs.has(e.sender)) { if (kind === 'audio') live.audioEnded(id); else live.mediaEnded(id); } });
+  ipcMain.on('key', (e, k: string) => { if (outputs.has(e.sender) && (k === 'next' || k === 'previous')) live.perform({ [k]: {} }); });
+}

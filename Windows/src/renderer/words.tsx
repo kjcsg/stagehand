@@ -1,0 +1,154 @@
+// Words on a slide: styled, formatted, shrunk to fit, filled in when live, and built on as the slide goes live.
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import * as M from '../core/model.ts';
+import { fillWords, formatTime, hasLiveWords, timerValue } from '../core/live.ts';
+import type { TimerInfo } from '../core/view.ts';
+
+/** What live words need to fill themselves in. */
+export interface Clock { timers: TimerInfo[]; serviceTimes: M.ServiceTime[] }
+const NO_CLOCK: Clock = { timers: [], serviceTimes: [] };
+
+export function useNow(on: boolean, every = 250): number {
+  const [now, set] = useState(Date.now);
+  useEffect(() => { if (!on) return; set(Date.now()); const t = setInterval(() => set(Date.now()), every); return () => clearInterval(t); }, [on, every]);
+  return now;
+}
+const timerNamed = (c: Clock, now: number) => (name: string) => {
+  const t = c.timers.find(x => x.def.name.toLowerCase() === name.toLowerCase());
+  return t ? formatTime(timerValue(t.def, t.run, now, c.serviceTimes)) : '--:--';
+};
+
+/** Goes up when a font finishes loading, so words are measured again. */
+let fontLoads = 0;
+const fontWaiters = new Set<() => void>();
+document.fonts.addEventListener('loadingdone', () => { fontLoads++; fontWaiters.forEach(f => f()); });
+export function useFonts(): number {
+  const [n, set] = useState(fontLoads);
+  useEffect(() => { const f = () => set(fontLoads); f(); fontWaiters.add(f); return () => { fontWaiters.delete(f); }; }, []);
+  return n;
+}
+
+/** Shrinks its words (to a quarter at most) until they fit the box. Sizes inside use --k. */
+export function Fit({ on, min = 0.25, align, style, children, deps }: { on: boolean; min?: number; align: string; style?: CSSProperties; children: ReactNode; deps: unknown[] }) {
+  const outer = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), fonts = useFonts();
+  useLayoutEffect(() => {
+    const o = outer.current!, i = inner.current!;
+    const fits = (k: number) => { i.style.setProperty('--k', String(k)); return i.offsetHeight <= o.clientHeight + 1 && i.scrollWidth <= o.clientWidth + 1; };
+    if (fits(1) || !on) return;
+    let lo = min, hi = 1;
+    for (let n = 0; n < 7; n++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+    fits(lo);
+  }, [on, min, fonts, ...deps]);
+  return <div ref={outer} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: align, ...style }}><div ref={inner} style={{ width: '100%' }}>{children}</div></div>;
+}
+export const V = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }, H = { leading: 'left', center: 'center', trailing: 'right' } as const;
+
+const EFFECTS: Record<string, Keyframe> = {
+  fade: { opacity: 0 }, rise: { opacity: 0, transform: 'translateY(0.6em)' }, drop: { opacity: 0, transform: 'translateY(-0.6em)' },
+  slideLeft: { opacity: 0, transform: 'translateX(0.9em)' }, slideRight: { opacity: 0, transform: 'translateX(-0.9em)' }, zoom: { opacity: 0, transform: 'scale(0.6)' },
+  pop: { opacity: 0, transform: 'scale(0.3)' }, blur: { opacity: 0, filter: 'blur(0.25em)' }, typewriter: { opacity: 0 },
+  maskReveal: { clipPath: 'inset(-20% 100% -20% 0)' }, zoomBlur: { opacity: 0, transform: 'scale(1.4)', filter: 'blur(0.25em)' },
+};
+
+/** One piece of a build, placed by the clock, so a screen opened late shows it where it should be by now. */
+function Built({ a, order, start, children, block }: { a: M.TextAnimation; order: number; start: number; children: ReactNode; block?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const from = EFFECTS[a.effect] ?? EFFECTS.fade;
+    const to: Keyframe = Object.fromEntries(Object.keys(from).map(k => [k, k === 'opacity' ? 1 : k === 'clipPath' ? 'inset(-20% -5% -20% -5%)' : 'none']));
+    const an = ref.current!.animate([from, to], {
+      duration: a.effect === 'typewriter' ? 1 : Math.max(1, a.duration * 1000), delay: (a.delay + order * a.stagger) * 1000 - (Date.now() - start),
+      fill: 'backwards', easing: a.effect === 'pop' ? 'cubic-bezier(.3,1.6,.5,1)' : 'cubic-bezier(.2,.7,.2,1)',
+    });
+    return () => an.cancel();
+  }, [start]);
+  return <span ref={ref} style={{ display: block ? 'block' : 'inline-block', whiteSpace: 'pre-wrap' }}>{children}</span>;
+}
+function place(i: number, total: number, order: string): number {
+  if (order === 'reverse') return total - 1 - i;
+  if (order === 'center') return Math.abs(i - (total - 1) / 2);
+  if (order === 'random') return (((i * 7919 + 13) % 101) / 101) * total;
+  return i;
+}
+
+export const family = (f: string) => `"${f.replace(/["\\]/g, '')}", "Figtree", "Segoe UI", sans-serif`;
+const spanCSS = (s: M.TextSpan, st: M.TextStyle): CSSProperties => ({
+  ...(s.bold === true ? { fontWeight: st.weight >= 700 ? 900 : 700 } : s.bold === false ? { fontWeight: 400 } : {}),
+  ...(s.italic ? { fontStyle: 'italic' } : {}), ...(s.color ? { color: M.css(s.color) } : {}), ...(s.highlight ? { background: M.css(s.highlight) } : {}),
+  ...(s.underline || s.strike ? { textDecoration: [s.underline && 'underline', s.strike && 'line-through'].filter(Boolean).join(' ') } : {}),
+  ...(s.scale ? { fontSize: `${s.scale}em` } : {}), ...(s.font ? { fontFamily: family(s.font) } : {}),
+});
+
+export function textCSS(st: M.TextStyle): CSSProperties {
+  const sh = st.shadowStyle ?? { color: M.rgba(0, 0, 0, 0.65), blur: 10, x: 0, y: 4 }, falls: string[] = [];
+  // The library's blur is a radius, half of what CSS calls blur.
+  if (st.shadow) falls.push(`${sh.x}px ${sh.y}px ${sh.blur * 2}px ${M.css(sh.color)}`);
+  if (st.glow) falls.push(`0 0 ${st.glow.radius}px ${M.css(st.glow.color)}`, `0 0 ${st.glow.radius * 2}px ${M.css(st.glow.color)}`);
+  return {
+    fontFamily: family(st.font), fontWeight: st.weight, fontStyle: st.italic ? 'italic' : undefined, fontSize: `calc(${st.size}px * var(--k, 1))`,
+    lineHeight: `calc(1.2em + ${st.lineSpacing}px * var(--k, 1))`, letterSpacing: st.tracking ? `calc(${st.tracking}px * var(--k, 1))` : undefined,
+    textAlign: H[st.hAlign], whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
+    ...(st.outline > 0 ? { WebkitTextStroke: `calc(${st.outline * 2}px * var(--k, 1)) ${M.css(st.outlineColor)}`, paintOrder: 'stroke fill', strokeLinejoin: 'round' } : {}),
+    ...(st.gradient
+      ? { backgroundImage: `linear-gradient(${st.gradient.angle + 90}deg, ${M.css(st.color)}, ${M.css(st.gradient.color)})`, WebkitBackgroundClip: 'text', color: 'transparent', filter: falls.map(f => `drop-shadow(${f})`).join(' ') || undefined }
+      : { color: M.css(st.color), textShadow: falls.join(', ') || undefined }),
+  };
+}
+
+const MARKER: Record<string, (i: number) => string> = { bullet: () => '•  ', dash: () => '–  ', number: i => `${i + 1}.  `, letter: i => `${String.fromCharCode(97 + (i % 26))}.  ` };
+
+/** `start` is when the words went live; without it they are drawn finished. */
+export function Words({ text, spans, style, clock = NO_CLOCK, start }: { text: string; spans?: M.TextSpan[]; style: M.TextStyle; clock?: Clock; start?: number }) {
+  const live = hasLiveWords(text), now = useNow(live && clock !== NO_CLOCK);
+  // Formatting belongs to the words it was made for; when they were changed elsewhere it is left off.
+  let runs: M.TextSpan[] = spans?.length && spans.map(s => s.text).join('') === text ? spans : [{ text }];
+  runs = runs.map(r => ({ ...r, text: M.cased(style, live ? fillWords(r.text, now, timerNamed(clock, now)) : r.text) }));
+  const mark = MARKER[style.list];
+  if (mark) {
+    let atStart = true, n = 0;
+    runs = runs.flatMap(r => r.text.split(/(?<=\n)/).flatMap(line => {
+      const out = atStart && line.trim() ? [{ ...r, text: mark(n++) }, { ...r, text: line }] : [{ ...r, text: line }];
+      atStart = line.endsWith('\n');
+      return out;
+    }));
+  }
+  const a = style.animation, plain = () => runs.map((r, i) => <span key={i} style={spanCSS(r, style)}>{r.text}</span>);
+  let body: ReactNode = plain();
+  if (a && start && !live && a.start === 'withSlide') {
+    const unit = style.gradient ? 'all' : a.unit;
+    if (unit === 'all') body = <Built a={a} order={0} start={start} block>{plain()}</Built>;
+    else {
+      const pieces = runs.flatMap(r => r.text.split(unit === 'line' ? /(?<=\n)/ : /(\s+)/).filter(Boolean).map(t => ({ r, t })));
+      const moving = pieces.filter(p => p.t.trim()), total = unit === 'character' ? moving.reduce((n, p) => n + [...p.t].length, 0) : moving.length;
+      let n = 0;
+      const next = () => place(n++, total, a.order);
+      body = pieces.map((p, i) => {
+        if (!p.t.trim()) return <span key={i}>{p.t}</span>;
+        if (unit === 'character') return <span key={i} style={{ ...spanCSS(p.r, style), whiteSpace: 'nowrap' }}>{[...p.t].map((c, k) => <Built key={k} a={a} order={next()} start={start}>{c}</Built>)}</span>;
+        return <Built key={i} a={a} order={next()} start={start} block={unit === 'line'}><span style={spanCSS(p.r, style)}>{p.t.replace(/\n$/, '')}</span></Built>;
+      });
+    }
+  }
+  const box = style.lineBox;
+  return <div style={textCSS(style)}>{box
+    ? <span style={{ background: M.css(box.color), padding: `${box.padding / 2}px ${box.padding}px`, borderRadius: box.radius, WebkitBoxDecorationBreak: 'clone' }}>{body}</span> : body}</div>;
+}
+
+/** Words that run through their box, right to left or bottom to top. Timed from the clock, so every screen agrees. */
+export function Scrolling({ text, style, w, h, live }: { text: string; style: M.TextStyle; w: number; h: number; live: boolean }) {
+  const { direction, speed = 120, gap = 200 } = style.scroll ?? {}, up = direction === 'up';
+  const track = useRef<HTMLDivElement>(null), one = useRef<HTMLDivElement>(null), fonts = useFonts(), [copies, setCopies] = useState(2);
+  useLayoutEffect(() => {
+    const period = (up ? one.current!.offsetHeight : one.current!.offsetWidth) + gap, ms = (period / speed) * 1000;
+    setCopies(Math.min(40, Math.ceil((up ? h : w) / period) + 1));
+    if (!live || speed <= 0) return;
+    const an = track.current!.animate([{ transform: 'none' }, { transform: up ? `translateY(${-period}px)` : `translateX(${-period}px)` }], { duration: ms, iterations: Infinity });
+    an.currentTime = Date.now() % ms;
+    return () => an.cancel();
+  }, [text, style, w, h, live, fonts]);
+  return <div style={{ width: w, height: h, overflow: 'hidden', display: 'flex', alignItems: up ? 'flex-start' : 'center' }}>
+    <div ref={track} style={{ display: 'flex', flexDirection: up ? 'column' : 'row', gap, width: up ? '100%' : 'max-content' }}>
+      {Array.from({ length: copies }, (_, i) => <div key={i} ref={i ? undefined : one} style={up ? undefined : { whiteSpace: 'nowrap', flexShrink: 0 }}><Words text={up ? text : text.replace(/\n/g, '   ')} style={style} /></div>)}
+    </div>
+  </div>;
+}

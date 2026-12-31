@@ -1,0 +1,391 @@
+// The library's types, as the Mac app writes them to JSON. The file format is shared: a library can be opened
+// by either app, so names, defaults and enum shapes here must match Sources/CueScreens/Model.
+//
+// Swift writes an enum case with values as {"case": {"_0": value}} (or named values), a case without values as
+// {"case": {}}, and a dictionary keyed by UUID as a flat list: [key, value, key, value].
+//
+// Objects are kept as they were read, unknown keys included, so opening a library here never drops something
+// only the Mac app understands. The fill functions add what is missing; they never remove.
+
+export const CANVAS = { w: 1920, h: 1080 };
+
+export interface RGBA { r: number; g: number; b: number; a: number }
+export interface Box { x: number; y: number; w: number; h: number }
+export type HAlign = 'leading' | 'center' | 'trailing';
+export type VAlign = 'top' | 'middle' | 'bottom';
+
+export interface TextAnimation {
+  start: 'withSlide' | 'onClick'; buildOut: boolean; unit: 'character' | 'word' | 'line' | 'all';
+  effect: string; order: 'forward' | 'reverse' | 'center' | 'random';
+  duration: number; stagger: number; delay: number; motion: string; motionStrength: number; motionSpeed: number;
+}
+
+export interface TextStyle {
+  font: string; weight: number; italic: boolean; size: number; color: RGBA; hAlign: HAlign; vAlign: VAlign;
+  lineSpacing: number; uppercase: boolean; shadow: boolean; outline: number; outlineColor: RGBA; shrinkToFit: boolean;
+  tracking: number; capitalization: 'asTyped' | 'lower' | 'title' | 'sentence'; list: string;
+  shadowStyle?: { color: RGBA; blur: number; x: number; y: number };
+  glow?: { color: RGBA; radius: number };
+  gradient?: { color: RGBA; angle: number };
+  lineBox?: { color: RGBA; padding: number; radius: number };
+  animation?: TextAnimation;
+  scroll?: { direction?: string; speed?: number; gap?: number };
+}
+
+export type MediaKind = 'image' | 'video' | 'audio' | 'color' | 'camera' | 'ndi' | 'window';
+export interface MediaAdjust {
+  scaling: 'fill' | 'fit' | 'stretch'; zoom: number; offsetX: number; offsetY: number; flipH: boolean; flipV: boolean;
+  brightness: number; contrast: number; saturation: number; blur: number; inPoint: number; outPoint?: number;
+  speed: number; volume: number; end?: 'loop' | 'hold' | 'clear';
+}
+export interface MediaRef { id: string; path: string; kind: MediaKind; loop: boolean; muted: boolean; adjust?: Partial<MediaAdjust> }
+
+export type FillSource = { media?: { _0: MediaRef }; screen?: { _0: string }; currentSlide?: object; nextSlide?: object };
+export type ElementBuild = { theme?: object; off?: object; own?: { _0: TextAnimation } };
+
+export interface TextSpan {
+  text: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean;
+  color?: RGBA; highlight?: RGBA; scale?: number; font?: string;
+}
+
+export interface SlideElement {
+  id: string; kind: 'text' | 'image' | 'shape' | 'media'; text: string; box: Box; cornerRadius: number;
+  shape: 'rectangle' | 'ellipse' | 'line' | 'triangle'; strokeWidth: number; rotation: number; opacity: number;
+  locked: boolean; name: string; flipX: boolean; flipY: boolean; feather: number; sourceFillsText: boolean; keepsShape: boolean;
+  style?: TextStyle; imagePath?: string; fill?: RGBA; stroke?: RGBA; media?: MediaRef; source?: FillSource;
+  spans?: TextSpan[]; dropShadow?: { color: RGBA; blur: number; x: number; y: number }; build?: ElementBuild;
+}
+
+export interface Transition { kind: 'cut' | 'dissolve' | 'dip' | 'push' | 'cover' | 'wipe' | 'zoom'; duration: number; direction: 'left' | 'right' | 'up' | 'down' }
+
+export interface Slide {
+  id: string; label: string; elements: SlideElement[]; notes: string; actions: Action[]; enabled: boolean;
+  media?: MediaRef; audio?: MediaRef; autoAdvance?: number; chords?: string; transition?: Transition;
+  mediaTransition?: Transition; background?: RGBA; cuesBy?: string;
+}
+export interface SlideGroup { id: string; name: string; color: RGBA; slides: Slide[] }
+export interface Arrangement { id: string; name: string; groupIDs: string[] }
+export type PresentationKind = 'song' | 'message' | 'announcement' | 'scripture' | 'other';
+export const KINDS: { id: PresentationKind; title: string; plural: string }[] = [
+  { id: 'song', title: 'Song', plural: 'Songs' }, { id: 'message', title: 'Message', plural: 'Messages' },
+  { id: 'announcement', title: 'Announcement', plural: 'Announcements' },
+  { id: 'scripture', title: 'Scripture', plural: 'Scripture' }, { id: 'other', title: 'Other', plural: 'Other' },
+];
+export interface CCLIInfo { songNumber: string; author: string; publisher: string; copyrightYear: string }
+export interface Presentation {
+  id: string; name: string; kind: PresentationKind; groups: SlideGroup[]; arrangements: Arrangement[];
+  ccli: CCLIInfo; loops: boolean; modified: string;
+  arrangementID?: string; themeID?: string; build?: ElementBuild; key?: string; playKey?: string; streamThemeID?: string;
+  slideTransition?: Transition; mediaTransition?: Transition;
+}
+export interface PlaySlide { index: number; groupIndex: number; slideIndex: number; group: SlideGroup; slide: Slide }
+
+export interface Theme { id: string; name: string; text: TextStyle; textBox: Box; background: RGBA; media?: MediaRef }
+
+export type PlaylistItemKind = { presentation?: { _0: string }; header?: { _0: string }; media?: { _0: MediaRef }; placeholder?: { _0: string } };
+export interface PlaylistItem { id: string; kind: PlaylistItemKind; arrangementID?: string; color?: RGBA; label?: string }
+export interface Playlist { id: string; name: string; date?: string; items: PlaylistItem[] }
+
+export type Layer = 'media' | 'slide' | 'announcements' | 'props' | 'messages';
+export const LAYERS: { id: Layer; title: string }[] = [
+  { id: 'messages', title: 'Messages' }, { id: 'props', title: 'Overlays' }, { id: 'announcements', title: 'Announcements' },
+  { id: 'slide', title: 'Slide' }, { id: 'media', title: 'Media' },
+];
+
+export interface ScreenConfig {
+  id: string; name: string; role: 'audience' | 'stage'; output: Record<string, unknown>; width: number; height: number; enabled: boolean;
+  stageLayoutID?: string; slideTransition?: Transition; mediaTransition?: Transition;
+}
+export interface ScreenLook { layers: Layer[]; themeID?: string; stageLayoutID?: string; lowerThirdID?: string; songsWordsOnly: boolean }
+export interface Look { id: string; name: string; screens: (string | ScreenLook)[] }
+
+export interface StageItem {
+  id: string; kind: string; box: Box; size: number; color: RGBA; showChords: boolean; numbers: boolean;
+  timerID?: string; screenID?: string; chordColor?: RGBA; font?: string; weight?: number; hAlign?: HAlign; vAlign?: VAlign;
+  uppercase?: boolean; chordScale?: number; fill?: RGBA; cornerRadius?: number; borderColor?: RGBA; borderWidth?: number;
+  padding?: number; labelColor?: RGBA; showLabel?: boolean; overrunColor?: RGBA; prefix?: string; showKey?: boolean; clockFormat?: string;
+}
+export interface StageLayout { id: string; name: string; background: RGBA; items: StageItem[] }
+export interface Prop { id: string; name: string; elements: SlideElement[]; autoClear?: number }
+export interface MessageDef { id: string; name: string; template: string; style: TextStyle; box: Box; fill: RGBA }
+export interface ServiceTime { id: string; weekday: number; hour: number; minute: number }
+export interface TimerDef {
+  id: string; name: string; kind: 'countdown' | 'countdownToTime' | 'elapsed' | 'toNextService';
+  duration: number; target: string; allowsOverrun: boolean; cues: { at: number; actions: Action[] }[];
+}
+export interface Macro { id: string; name: string; color: RGBA; actions: Action[]; moment: boolean; icon?: string; stepsBy?: string }
+export interface LowerThird {
+  id: string; name: string; position: 'left' | 'center' | 'right'; width: number; height: number; margin: number; bottom: number;
+  padding: number; growsWithText: boolean; bar: RGBA; barGradient?: RGBA; corner: number; accent?: RGBA;
+  accentSide: 'left' | 'top' | 'bottom'; accentSize: number; logoPath?: string; split: 'firstLine' | 'none';
+  line1: TextStyle; line2: TextStyle; lineGap: number; motion: 'slide' | 'wipe' | 'rise' | 'fade' | 'cut'; duration: number;
+}
+
+/** One key, the action's name, holding its values: {"setLook": {"_0": id}}. */
+export type Action = Record<string, any>;
+
+export interface ShowConfig {
+  themes: Theme[]; playlists: Playlist[]; screens: ScreenConfig[]; looks: Look[]; lookID?: string; stageLayouts: StageLayout[];
+  props: Prop[]; messages: MessageDef[]; timers: TimerDef[]; macros: Macro[]; media: MediaRef[]; logo?: MediaRef;
+  slideTransition: Transition; mediaTransition: Transition; typeThemes?: Record<string, string>;
+  lowerThirds: LowerThird[]; serviceTimes: ServiceTime[]; [other: string]: unknown;
+}
+
+// MARK: Making values
+
+/** Swift writes UUIDs in capitals and compares them as text here, so new ones are made the same way. */
+export const uuid = () => globalThis.crypto.randomUUID().toUpperCase();
+
+/** The Mac app's date reader takes no fractions of a second. */
+export const isoDate = (d = new Date()) => d.toISOString().replace(/\.\d+Z$/, 'Z');
+
+export const rgba = (r: number, g: number, b: number, a = 1): RGBA => ({ r, g, b, a });
+export const WHITE = rgba(1, 1, 1), BLACK = rgba(0, 0, 0), CLEAR = rgba(0, 0, 0, 0);
+export const MIDNIGHT = rgba(9 / 255, 14 / 255, 20 / 255), GREY = rgba(230 / 255, 231 / 255, 232 / 255), REFRESH = rgba(202 / 255, 231 / 255, 249 / 255);
+export function hex(s: string): RGBA | undefined {
+  const m = /^\s*#?([0-9a-f]{6})([0-9a-f]{2})?\s*$/i.exec(s);
+  if (!m) return undefined;
+  const v = parseInt(m[1], 16);
+  return rgba(((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255, m[2] ? parseInt(m[2], 16) / 255 : 1);
+}
+export const toHex = (c: RGBA) => '#' + [c.r, c.g, c.b].map(v => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+export const css = (c?: RGBA) => c ? `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${c.a ?? 1})` : 'transparent';
+
+export const SAFE: Box = { x: 120, y: 90, w: 1680, h: 900 };
+export const isSafe = (b: Box) => b.x === 120 && b.y === 90 && b.w === 1680 && b.h === 900;
+
+type Raw = any;
+const obj = (v: Raw): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const list = (v: Raw): Raw[] => (Array.isArray(v) ? v.filter(x => x != null) : []);
+/** Defaults under what was read; null counts as missing. */
+function under<T extends object>(defaults: T, v: Raw): T {
+  const out: Raw = { ...obj(v) };
+  for (const [k, d] of Object.entries(defaults)) if (out[k] == null) out[k] = d;
+  return out;
+}
+
+export const fillColor = (v: Raw, d: RGBA = BLACK): RGBA => (v && typeof v === 'object' ? { r: v.r ?? 0, g: v.g ?? 0, b: v.b ?? 0, a: v.a ?? 1 } : { ...d });
+export const fillBox = (v: Raw, d: Box = SAFE): Box => (v && typeof v === 'object' ? { x: v.x ?? 0, y: v.y ?? 0, w: v.w ?? CANVAS.w, h: v.h ?? CANVAS.h } : { ...d });
+export const fillTransition = (v: Raw): Transition => under<Transition>({ kind: 'dissolve', duration: 0.5, direction: 'left' }, v);
+const maybe = <T>(o: Raw, k: string, f: (v: Raw) => T) => { if (o[k] != null) o[k] = f(o[k]); else delete o[k]; };
+
+export const fillAnimation = (v: Raw): TextAnimation => under<TextAnimation>({
+  start: 'withSlide', buildOut: false, unit: 'word', effect: 'rise', order: 'forward', duration: 0.6, stagger: 0.06, delay: 0,
+  motion: 'none', motionStrength: 1, motionSpeed: 1,
+}, v);
+
+export function textStyle(v: Raw = {}): TextStyle {
+  const s = under<TextStyle>({
+    font: 'Figtree', weight: 700, italic: false, size: 88, color: WHITE, hAlign: 'center', vAlign: 'middle', lineSpacing: 8,
+    uppercase: false, shadow: true, outline: 0, outlineColor: BLACK, shrinkToFit: true, tracking: 0, capitalization: 'asTyped', list: 'none',
+  }, v);
+  s.color = fillColor(s.color, WHITE); s.outlineColor = fillColor(s.outlineColor);
+  maybe(s, 'shadowStyle', x => under({ color: rgba(0, 0, 0, 0.65), blur: 10, x: 0, y: 4 }, x));
+  maybe(s, 'glow', x => under({ color: { ...REFRESH, a: 0.9 }, radius: 18 }, x));
+  maybe(s, 'gradient', x => under({ color: REFRESH, angle: 90 }, x));
+  maybe(s, 'lineBox', x => under({ color: rgba(0, 0, 0, 0.7), padding: 18, radius: 8 }, x));
+  maybe(s, 'animation', fillAnimation);
+  return s;
+}
+
+/** What it is and where it is have no default: without them the media is dropped, not guessed. */
+export function fillMedia(v: Raw): MediaRef | undefined {
+  if (!v || typeof v.path !== 'string' || typeof v.kind !== 'string') return undefined;
+  return under({ id: uuid(), path: v.path, kind: v.kind, loop: true, muted: false } as MediaRef, v);
+}
+const maybeMedia = (o: Raw, k: string) => { const m = fillMedia(o[k]); if (m) o[k] = m; else delete o[k]; };
+
+export function element(v: Raw = {}): SlideElement {
+  const e = under<SlideElement>({
+    id: uuid(), kind: 'text', text: '', box: { ...SAFE }, cornerRadius: 0, shape: 'rectangle', strokeWidth: 0, rotation: 0, opacity: 1,
+    locked: false, name: '', flipX: false, flipY: false, feather: 0, sourceFillsText: false, keepsShape: false,
+  }, v);
+  e.box = fillBox(e.box);
+  maybe(e, 'style', textStyle); maybe(e, 'fill', fillColor); maybe(e, 'stroke', fillColor);
+  maybeMedia(e, 'media');
+  return e;
+}
+
+export function slide(v: Raw = {}): Slide {
+  const s = under<Slide>({ id: uuid(), label: '', elements: [], notes: '', actions: [], enabled: true }, v);
+  s.elements = list(s.elements).map(element);
+  s.actions = list(s.actions);
+  maybeMedia(s, 'media'); maybeMedia(s, 'audio');
+  maybe(s, 'transition', fillTransition); maybe(s, 'mediaTransition', fillTransition); maybe(s, 'background', fillColor);
+  return s;
+}
+export const textSlide = (text: string, label = ''): Slide => slide({ label, elements: [element({ text })] });
+
+/** Group colors, by the start of the group's name. */
+export function groupColor(name: string): RGBA {
+  const table: [string, string][] = [
+    ['verse', '#7D93AB'], ['chorus', '#B68E8C'], ['pre', '#BBA67F'], ['bridge', '#9D90B3'], ['tag', '#88A59B'], ['intro', '#7E868F'],
+    ['outro', '#7E868F'], ['ending', '#7E868F'], ['interlude', '#8CA7B5'], ['instrumental', '#8CA7B5'], ['vamp', '#AA8FA2'],
+    ['title', '#A9C6D8'], ['scripture', '#91A98C'], ['point', '#B7AA84'],
+  ];
+  const n = name.toLowerCase();
+  return hex(table.find(([k]) => n.startsWith(k))?.[1] ?? '#8B939C')!;
+}
+export function group(v: Raw): SlideGroup {
+  const g = under<SlideGroup>({ id: uuid(), name: 'Group', color: undefined as unknown as RGBA, slides: [] }, v);
+  g.color = g.color ? fillColor(g.color) : groupColor(g.name);
+  g.slides = list(g.slides).map(slide);
+  return g;
+}
+
+export function presentation(v: Raw): Presentation {
+  const p = under<Presentation>({
+    id: uuid(), name: 'Untitled', kind: 'song', groups: [], arrangements: [],
+    ccli: { songNumber: '', author: '', publisher: '', copyrightYear: '' }, loops: false, modified: isoDate(),
+  }, v);
+  p.groups = list(p.groups).map(group);
+  p.arrangements = list(p.arrangements).map(a => under({ id: uuid(), name: 'Arrangement', groupIDs: [] as string[] }, a));
+  p.ccli = under({ songNumber: '', author: '', publisher: '', copyrightYear: '' }, p.ccli);
+  maybe(p, 'slideTransition', fillTransition); maybe(p, 'mediaTransition', fillTransition);
+  return p;
+}
+
+export function theme(v: Raw): Theme {
+  const t = under<Theme>({ id: uuid(), name: 'Theme', text: {} as TextStyle, textBox: { ...SAFE }, background: BLACK }, v);
+  t.text = textStyle(t.text); t.textBox = fillBox(t.textBox); t.background = fillColor(t.background);
+  maybeMedia(t, 'media');
+  return t;
+}
+
+const known = (k: Raw, names: string[]) => k && typeof k === 'object' && names.some(n => k[n] !== undefined);
+export function playlist(v: Raw): Playlist {
+  const p = under<Playlist>({ id: uuid(), name: 'Playlist', items: [] }, v);
+  p.items = list(p.items).filter(i => known(i.kind, ['presentation', 'header', 'media', 'placeholder'])).map(i => under({ id: uuid() } as PlaylistItem, i));
+  return p;
+}
+export const itemFor = (presentationID: string): PlaylistItem => ({ id: uuid(), kind: { presentation: { _0: presentationID } } });
+export const header = (name: string): PlaylistItem => ({ id: uuid(), kind: { header: { _0: name } } });
+
+export function lowerThird(v: Raw): LowerThird {
+  const line = (size: number, weight: number, color: RGBA): Raw => ({ size, weight, color, hAlign: 'leading', shadow: false, lineSpacing: 2 });
+  const l = under<Raw>({
+    id: uuid(), name: 'Lower third', position: 'left', width: 1180, height: 180, margin: 96, bottom: 90, padding: 40, growsWithText: true,
+    bar: { ...MIDNIGHT, a: 0.88 }, accent: REFRESH, corner: 8, accentSide: 'left', accentSize: 10, split: 'firstLine',
+    line1: line(54, 800, WHITE), line2: line(34, 500, REFRESH), lineGap: 6, motion: 'slide', duration: 0.55,
+  }, v);
+  l.line1 = textStyle(l.line1); l.line2 = textStyle(l.line2);
+  return l;
+}
+
+export const ALL_LAYERS: Layer[] = ['media', 'slide', 'announcements', 'props', 'messages'];
+export const screenLook = (v: Raw = {}): ScreenLook => under<ScreenLook>({ layers: [...ALL_LAYERS], songsWordsOnly: false }, v);
+
+/** A look's setting for a screen; a screen it doesn't mention shows every layer. */
+export function lookFor(look: Look | undefined, screenID: string): ScreenLook {
+  const s = look?.screens ?? [];
+  for (let i = 0; i + 1 < s.length; i += 2) if (s[i] === screenID) return s[i + 1] as ScreenLook;
+  return screenLook();
+}
+export function withLookFor(look: Look, screenID: string, value: ScreenLook): Look {
+  const s = [...look.screens];
+  for (let i = 0; i + 1 < s.length; i += 2) if (s[i] === screenID) { s[i + 1] = value; return { ...look, screens: s }; }
+  return { ...look, screens: [...s, screenID, value] };
+}
+
+export function stageItem(v: Raw): StageItem {
+  const i = under<StageItem>({ id: uuid(), kind: 'clock', box: { x: 100, y: 100, w: 600, h: 140 }, size: 60, color: WHITE, showChords: true, numbers: false }, v);
+  i.box = fillBox(i.box);
+  return i;
+}
+
+export function show(v: Raw): ShowConfig {
+  const s = under<ShowConfig>({
+    themes: [], playlists: [], screens: [], looks: [], stageLayouts: [], props: [], messages: [], timers: [], macros: [], media: [],
+    slideTransition: { kind: 'dissolve', duration: v?.transition ?? 0.4, direction: 'left' },
+    mediaTransition: { kind: 'dissolve', duration: 0.6, direction: 'left' }, lowerThirds: [], serviceTimes: [],
+  }, v);
+  s.themes = list(s.themes).map(theme);
+  s.playlists = list(s.playlists).map(playlist);
+  s.screens = list(s.screens).map(x => under<ScreenConfig>({ id: uuid(), name: 'Screen', role: 'audience', output: { none: {} }, width: 1920, height: 1080, enabled: true }, x));
+  s.looks = list(s.looks).map(x => {
+    const l = under<Look>({ id: uuid(), name: 'Look', screens: [] }, x);
+    l.screens = Array.isArray(l.screens) ? l.screens.map(e => (typeof e === 'string' ? e : screenLook(e))) : [];
+    return l;
+  });
+  s.stageLayouts = list(s.stageLayouts).map(x => {
+    const l = under<StageLayout>({ id: uuid(), name: 'Stage', background: BLACK, items: [] }, x);
+    l.items = list(l.items).map(stageItem);
+    return l;
+  });
+  s.props = list(s.props).map(x => { const p = under<Prop>({ id: uuid(), name: 'Overlay', elements: [] }, x); p.elements = list(p.elements).map(element); return p; });
+  s.messages = list(s.messages).map(x => {
+    const m = under<Raw>({ id: uuid(), name: 'Message', template: '', style: {}, box: { x: 0, y: 960, w: 1920, h: 120 }, fill: rgba(0, 0, 0, 0.75) }, x);
+    m.style = textStyle(m.style);
+    return m;
+  });
+  s.timers = list(s.timers).map(x => under<TimerDef>({ id: uuid(), name: 'Timer', kind: 'countdown', duration: 300, target: isoDate(), allowsOverrun: true, cues: [] }, x));
+  s.macros = list(s.macros).map(x => under<Macro>({ id: uuid(), name: 'Macro', color: REFRESH, actions: [], moment: false }, x));
+  s.media = list(s.media).map(fillMedia).filter((m): m is MediaRef => !!m);
+  s.lowerThirds = list(s.lowerThirds).map(lowerThird);
+  s.serviceTimes = list(s.serviceTimes).map(x => under<ServiceTime>({ id: uuid(), weekday: 1, hour: 10, minute: 30 }, x));
+  s.slideTransition = fillTransition(s.slideTransition); s.mediaTransition = fillTransition(s.mediaTransition);
+  maybeMedia(s, 'logo');
+  return s;
+}
+
+// MARK: Reading a presentation
+
+/** Slides in play order: the chosen arrangement, or the groups as written. */
+export function ordered(p: Presentation): PlaySlide[] {
+  const arr = p.arrangementID ? p.arrangements.find(a => a.id === p.arrangementID) : undefined;
+  const groups = arr ? arr.groupIDs.map(id => p.groups.find(g => g.id === id)).filter((g): g is SlideGroup => !!g) : p.groups;
+  const out: PlaySlide[] = [];
+  groups.forEach((g, groupIndex) => g.slides.forEach((s, slideIndex) => out.push({ index: out.length, groupIndex, slideIndex, group: g, slide: s })));
+  return out;
+}
+
+/** The slide's words, as a stage display or a list shows them. */
+export const plainText = (s?: Slide) => (s ? s.elements.filter(e => e.kind === 'text').map(e => e.text).join('\n') : '');
+
+/** The slide as one block of words in the theme's own box, for lower thirds. */
+export function flattened(s: Slide): Slide {
+  const words = s.elements.filter(e => e.kind === 'text' && e.text.trim()).map(e => e.text).join('\n');
+  const { background: _, ...rest } = s;
+  return { ...rest, elements: words ? [element({ id: s.id, text: words })] : [] };
+}
+
+export function cased(style: TextStyle, s: string): string {
+  if (style.uppercase) return s.toUpperCase();
+  switch (style.capitalization) {
+    case 'lower': return s.toLowerCase();
+    case 'title': return s.toLowerCase().replace(/(^|[\s"(\[-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
+    case 'sentence': return s.split('\n').map(l => l.slice(0, 1).toUpperCase() + l.slice(1).toLowerCase()).join('\n');
+    default: return s;
+  }
+}
+
+/** The style a text box draws with: its own or the theme's, with its build on top. */
+export function styleOf(e: SlideElement, themeText: TextStyle): TextStyle {
+  const s = e.style ?? themeText;
+  if (!e.build) return s;
+  if (e.build.theme) return { ...s, animation: themeText.animation };
+  if (e.build.off) return { ...s, animation: undefined };
+  if (e.build.own) return { ...s, animation: fillAnimation(e.build.own._0) };
+  return s;
+}
+
+const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+export const mediaName = (m: MediaRef) => (m.kind === 'color' ? m.path : fileName(m.path));
+const sorted = (v: any): any => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => [k, sorted(v[k])])) : v);
+/** JSON with its keys in order, as the Mac app writes it, so a library under version control or sync changes little. */
+export const stableJSON = (v: unknown) => JSON.stringify(sorted(v), null, 2);
+
+/** The same file with the same adjustments: firing it again leaves it playing. */
+export const showsSame = (a?: MediaRef, b?: MediaRef) => !!a && !!b && a.path === b.path && a.kind === b.kind && stableJSON(a.adjust ?? {}) === stableJSON(b.adjust ?? {});
+
+const EXT: Record<string, MediaKind> = {};
+for (const e of ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'avif', 'svg']) EXT[e] = 'image';
+for (const e of ['mp4', 'm4v', 'mov', 'webm', 'mkv']) EXT[e] = 'video';
+for (const e of ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac', 'opus']) EXT[e] = 'audio';
+export const MEDIA_EXTENSIONS = Object.keys(EXT);
+export const kindOfFile = (path: string): MediaKind | undefined => EXT[(/\.([^.\\/]+)$/.exec(path)?.[1] ?? '').toLowerCase()];
+/** Paths are kept with forward slashes, which Windows takes and the Mac app's Media folder matching needs. */
+export function mediaFromFile(path: string): MediaRef | undefined {
+  const kind = kindOfFile(path);
+  return kind && { id: uuid(), path: path.replace(/\\/g, '/'), kind, loop: kind === 'video', muted: false };
+}

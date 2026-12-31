@@ -1,0 +1,71 @@
+{
+  "name": "church-screens-windows",
+  "productName": "Church Screens",
+  "version": "0.1.0",
+  "description": "Church Screens: lyrics, media and stage display for Windows. Based on Churchfront Screens.",
+  "author": "Church Screens contributors",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "devDependencies": {
+    "@fontsource-variable/figtree": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs --dev && electron .",
+    "check": "tsc",
+    "test": "node --test test/*.test.ts",
+    "dist": "node build.mjs && electron-builder --win zip --x64 --publish never",
+    "installer": "node build.mjs && electron-builder --win nsis --x64 --publish never"
+  },
+  "build": {
+    "appId": "app.churchscreens.windows",
+    "productName": "Church Screens",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraFiles": [
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE-Church-Screens.txt"
+      },
+      {
+        "from": "../NOTICE",
+        "to": "NOTICE.txt"
+      }
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "artifactName": "Church-Screens-${version}-windows.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Church-Screens-Setup-${version}.${ext}"
+    }
+  }
+}

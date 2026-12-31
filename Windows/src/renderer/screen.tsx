@@ -1,0 +1,173 @@
+// Everything one screen shows, layer by layer, each changing with its own transition; and the stage display.
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import * as M from '../core/model.ts';
+import { formatTime, seconds, timerValue } from '../core/live.ts';
+import { stageChords } from '../core/chords.ts';
+import type { ScreenView, ShownSlide, StageView } from '../core/view.ts';
+import { Canvas, Element, Media, mediaURL, Slide } from './slide.tsx';
+import { family, Fit, H, textCSS, useNow, V, type Clock } from './words.tsx';
+
+const CUT: M.Transition = { kind: 'cut', duration: 0, direction: 'left' };
+interface Entry<T> { key: string; item: T; enter: M.Transition; exit?: M.Transition; covered?: boolean }
+const VEC = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] } as const;
+// Which sides are cut off before a wipe has uncovered a picture, and after the next has wiped it away.
+const WIPE = { left: ['0 0 0 100%', '0 100% 0 0'], right: ['0 100% 0 0', '0 0 0 100%'], up: ['100% 0 0 0', '0 0 100% 0'], down: ['0 0 100% 0', '100% 0 0 0'] } as const;
+const REST: Keyframe = { opacity: 1, transform: 'none', clipPath: 'inset(0)' };
+
+function moves(t: M.Transition, leaving: boolean): Keyframe[] {
+  const path = (f: Keyframe) => (leaving ? [REST, { ...REST, ...f }] : [{ ...REST, ...f }, REST]), [x, y] = VEC[t.direction] ?? VEC.left, k = leaving ? 100 : -100;
+  if (t.kind === 'dip') return leaving ? [REST, { ...REST, opacity: 0, offset: 0.5 }, { ...REST, opacity: 0 }] : [{ ...REST, opacity: 0 }, { ...REST, opacity: 0, offset: 0.5 }, REST];
+  if (t.kind === 'push' || (t.kind === 'cover' && !leaving)) return path({ transform: `translate(${x * k}%, ${y * k}%)` });
+  if (t.kind === 'wipe') return path({ clipPath: `inset(${(WIPE[t.direction] ?? WIPE.left)[leaving ? 1 : 0]})` });
+  if (t.kind === 'zoom' && !leaving) return path({ opacity: 0, transform: 'scale(1.12)' });
+  return path({ opacity: 0 });
+}
+
+function LayerItem<T>({ e, opaque, done, children }: { e: Entry<T>; opaque: boolean; done: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const s = seconds(e.enter); if (s > 0.01 && !e.exit) ref.current!.animate(moves(e.enter, false), { duration: s * 1000, easing: 'ease-in-out' }); }, []);
+  useLayoutEffect(() => {
+    if (!e.exit) return;
+    const ms = seconds(e.exit) * 1000;
+    if (ms < 10) { done(); return; }
+    // On the media layer the old picture stays whole while the new one comes in over it, so there is no dark dip.
+    const under = opaque && e.covered && e.exit.kind !== 'push' && e.exit.kind !== 'dip';
+    if (!under) ref.current!.animate(moves(e.exit, true), { duration: ms, easing: 'ease-in-out', fill: 'forwards' });
+    const h = setTimeout(done, ms + 30);
+    return () => clearTimeout(h);
+  }, [e.exit]);
+  return <div ref={ref} className="fill">{children}</div>;
+}
+
+/** Shows one thing at a time and goes from one to the next with its transition. */
+function LayerOf<T>({ id, item, transition, opaque = false, children }: { id?: string; item?: T; transition: M.Transition; opaque?: boolean; children: (item: T, leaving: boolean) => ReactNode }) {
+  const shown = id !== undefined && item !== undefined;
+  const [list, setList] = useState<Entry<T>[]>(() => (shown ? [{ key: '0', item, enter: CUT }] : [])), [last, setLast] = useState(id), [count, setCount] = useState(1);
+  let entries = list;
+  if (last !== id) {
+    // A burst of changes keeps only the last few on their way out.
+    entries = [...list.map(e => (e.exit ? e : { ...e, exit: transition, covered: shown })), ...(shown ? [{ key: String(count), item, enter: transition }] : [])].slice(-4);
+    setList(entries); setLast(id); setCount(count + 1);
+  }
+  // What is leaving keeps the picture it had when it was last live.
+  const front = useRef<T | undefined>(item);
+  const leaving = useRef(new Map<string, T>());
+  for (const e of entries) if (!e.exit && item !== undefined) { front.current = item; leaving.current.set(e.key, item); }
+  for (const k of leaving.current.keys()) if (!entries.some(e => e.key === k)) leaving.current.delete(k);
+  return <>{entries.map(e => <LayerItem key={e.key} e={e} opaque={opaque} done={() => setList(l => l.filter(x => x.key !== e.key))}>{children(leaving.current.get(e.key) ?? e.item, !!e.exit)}</LayerItem>)}</>;
+}
+
+function LowerThird({ d, words, start }: { d: M.LowerThird; words: string; start: number }) {
+  const all = words.split('\n').map(s => s.trim()).filter(Boolean), split = d.split === 'firstLine' && all.length > 1, ref = useRef<HTMLDivElement>(null);
+  const l1 = split ? all[0] : all.join('\n'), l2 = split ? all.slice(1).join('\n') : '', side = d.accent && d.accentSide === 'left';
+  useLayoutEffect(() => {
+    const from: Partial<Record<M.LowerThird['motion'], Keyframe>> = {
+      slide: { transform: d.position === 'center' ? `translateY(${d.height + d.bottom}px)` : `translateX(${d.position === 'left' ? -d.width - d.margin : d.width + d.margin}px)` },
+      wipe: { clipPath: d.position === 'right' ? 'inset(0 0 0 100%)' : 'inset(0 100% 0 0)' }, rise: { transform: 'translateY(50px)', opacity: 0 }, fade: { opacity: 0 },
+    };
+    const f = from[d.motion];
+    if (f) { const an = ref.current!.animate([{ ...REST, ...f }, REST], { duration: d.duration * 1000, delay: start - Date.now(), easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }); return () => an.cancel(); }
+  }, [start]);
+  const line = (s: string, st: M.TextStyle) => <div style={textCSS(st)}>{M.cased(st, s)}</div>;
+  return <div className="canvas" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: { left: 'flex-start', center: 'center', right: 'flex-end' }[d.position], padding: `0 ${d.position === 'center' ? 0 : d.margin}px ${d.bottom}px` }}>
+    <div ref={ref} style={{
+      position: 'relative', height: d.height, width: d.growsWithText ? 'max-content' : d.width, maxWidth: d.width, minWidth: Math.min(d.width, d.height * 1.5), borderRadius: d.corner, overflow: 'hidden',
+      background: d.barGradient ? `linear-gradient(90deg, ${M.css(d.bar)}, ${M.css(d.barGradient)})` : M.css(d.bar), display: 'flex', alignItems: 'center', gap: d.padding * 0.6,
+      padding: `${d.padding * 0.35}px ${d.padding}px ${d.padding * 0.35}px ${d.padding + (side ? d.accentSize : 0)}px`,
+    }}>
+      {d.accent && <div style={{ position: 'absolute', background: M.css(d.accent), ...(side ? { left: 0, top: 0, bottom: 0, width: d.accentSize } : { left: 0, right: 0, height: d.accentSize, [d.accentSide]: 0 }) }} />}
+      {d.logoPath && <img src={mediaURL(d.logoPath)} style={{ height: d.height * 0.62 }} />}
+      <Fit on={d.line1.shrinkToFit} align="center" deps={[words, d]} style={{ flex: 1, minWidth: 0 }}>{line(l1, d.line1)}{l2 && <div style={{ marginTop: d.lineGap }}>{line(l2, d.line2)}</div>}</Fit>
+    </div>
+  </div>;
+}
+
+/** Media covers the whole screen whatever its shape; words and overlays stay on the fitted canvas. */
+export function Screen({ v, audible = false }: { v: ScreenView; audible?: boolean }) {
+  const clock = useMemo(() => ({ timers: v.timers, serviceTimes: v.serviceTimes }), [v.timers, v.serviceTimes]);
+  if (v.role === 'stage') return v.stage ? <Stage s={v.stage} clock={clock} /> : null;
+  const slide = (s: ShownSlide) => (s.lowerThird ? <LowerThird d={s.lowerThird} words={M.plainText(s.slide)} start={s.start} />
+    : <Slide slide={s.slide} theme={s.theme} themeBackground={s.themeBackground} live start={s.start} clock={clock} />);
+  const fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.2, seconds(v.slideTransition)), direction: 'left' };
+  const m = v.media;
+  return <div className="fill" style={{ background: '#000', overflow: 'hidden' }}>
+    <LayerOf id={m && m.ref.id + m.ref.path} item={m} transition={v.mediaTransition} opaque>
+      {(x, leaving) => <Media m={x.ref} live startedAt={x.startedAt} pausedAt={x.pausedAt} audible={audible && !leaving} />}
+    </LayerOf>
+    <Canvas>
+      <LayerOf id={v.slide?.key} item={v.slide} transition={v.slideTransition}>{slide}</LayerOf>
+      <LayerOf id={v.announcement?.key} item={v.announcement} transition={v.announceTransition}>{slide}</LayerOf>
+      <Overlays items={v.props} theme={v.defaultTheme} transition={fade} clock={clock} />
+      <LayerOf id={v.message && v.message.id + v.message.text} item={v.message} transition={fade}>{e => <Element e={e} theme={v.defaultTheme} themeBox={false} live clock={clock} />}</LayerOf>
+    </Canvas>
+  </div>;
+}
+
+function Overlays({ items, theme, transition, clock }: { items: M.Prop[]; theme: M.Theme; transition: M.Transition; clock: Clock }) {
+  const [seen, setSeen] = useState<string[]>([]), fresh = items.filter(p => !seen.includes(p.id)).map(p => p.id);
+  if (fresh.length) setSeen([...seen, ...fresh]);
+  return <>{seen.map(id => {
+    const p = items.find(x => x.id === id);
+    return <LayerOf key={id} id={p?.id} item={p} transition={transition}>{q => <div className="canvas">{q.elements.map(e => <Element key={e.id} e={e} theme={theme} themeBox={false} live clock={clock} />)}</div>}</LayerOf>;
+  })}</>;
+}
+
+// MARK: Stage
+
+function clockText(format: string, now: number): string {
+  const d = new Date(now), p = (n: number) => String(n).padStart(2, '0'), h = d.getHours();
+  const part: Record<string, string> = { HH: p(h), H: String(h), hh: p(h % 12 || 12), h: String(h % 12 || 12), mm: p(d.getMinutes()), ss: p(d.getSeconds()), a: h < 12 ? 'AM' : 'PM' };
+  return format.replace(/HH|H|hh|h|mm|ss|a/g, k => part[k]);
+}
+
+function Stage({ s, clock }: { s: StageView; clock: Clock }) {
+  const now = useNow(true, 200), bg = M.css(s.layout.background);
+  return <Canvas background={bg}><div className="canvas">
+    {s.layout.items.map(i => <div key={i.id} style={{ position: 'absolute', left: i.box.x, top: i.box.y, width: i.box.w, height: i.box.h }}><StageItem i={i} s={s} clock={clock} now={now} /></div>)}
+  </div></Canvas>;
+}
+
+const CENTRED = new Set(['clock', 'timer', 'stageMessage', 'videoCountdown', 'screen']);
+const digits = (t: string) => t.replace(/\d/g, '0');
+
+function StageItem({ i, s, clock, now }: { i: M.StageItem; s: StageView; clock: Clock; now: number }) {
+  const mid = CENTRED.has(i.kind), h = i.hAlign ?? (mid ? 'center' : 'leading'), v = i.vAlign ?? (mid ? 'middle' : 'top'), cased = (t: string) => (i.uppercase ? t.toUpperCase() : t);
+  const box: CSSProperties = { position: 'absolute', inset: 0, background: i.fill && M.css(i.fill), borderRadius: i.cornerRadius ?? 0, padding: i.padding ?? 8, ...(i.borderColor ? { border: `${i.borderWidth ?? 2}px solid ${M.css(i.borderColor)}` } : {}) };
+  const font: CSSProperties = { fontFamily: family(i.font ?? 'Figtree'), fontWeight: i.weight ?? 700, color: M.css(i.color), textAlign: H[h], whiteSpace: 'pre-wrap', lineHeight: 1.2, fontSize: `calc(${i.size}px * var(--k, 1))`, fontVariantNumeric: mid ? 'tabular-nums' : undefined };
+  const fit = (body: ReactNode, deps: unknown[], extra?: CSSProperties) => <div style={{ ...box, ...extra }}><Fit on min={0.3} align={V[v]} deps={[...deps, i]}><div style={font}>{body}</div></Fit></div>;
+  const words = (t: string) => fit(cased(t), [mid ? digits(t) : t]);
+  const lyrics = (ps?: M.PlaySlide) => {
+    const c = i.showChords ? ps?.slide.chords : undefined;
+    if (!c) return words(M.plainText(ps?.slide));
+    return fit(stageChords(c, s.chartKey, s.key, i.numbers).map((row, n) => <div key={n} style={{ marginBottom: '0.18em' }}>
+      {row.map((g, k) => <span key={k} style={{ display: 'inline-block', verticalAlign: 'bottom', whiteSpace: 'pre' }}>
+        <span style={{ display: 'block', fontSize: `${i.chordScale ?? 0.7}em`, fontWeight: 800, color: M.css(i.chordColor ?? M.REFRESH), minHeight: '1.2em', paddingRight: '0.25em' }}>{g.chord}</span>{cased(g.text) || ' '}
+      </span>)}
+    </div>), [c, s.key]);
+  };
+  const picture = (ps?: M.PlaySlide, theme?: M.Theme) => <div style={{ position: 'absolute', inset: 0, background: '#000', border: `${i.borderWidth ?? 1}px solid ${M.css(i.borderColor ?? M.rgba(0.5, 0.5, 0.5, 0.5))}`, borderRadius: i.cornerRadius ?? 4, overflow: 'hidden' }}>
+    {ps && theme && <Canvas><Slide slide={ps.slide} theme={theme} slideMedia clock={clock} /></Canvas>}
+  </div>;
+  switch (i.kind) {
+    case 'currentSlide': return picture(s.current, s.currentTheme);
+    case 'nextSlide': return picture(s.next, s.nextTheme);
+    case 'currentText': return lyrics(s.current);
+    case 'nextText': return lyrics(s.next);
+    case 'notes': return words(s.current?.slide.notes ?? '');
+    case 'clock': return words(clockText(i.clockFormat ?? 'h:mm:ss', now));
+    case 'timer': {
+      const t = clock.timers.find(x => x.def.id === i.timerID);
+      if (!t) return null;
+      const n = timerValue(t.def, t.run, now, clock.serviceTimes), text = formatTime(n);
+      return fit(<>
+        {(i.showLabel ?? true) && <div style={{ fontSize: '0.3em', color: M.css(i.labelColor ?? M.rgba(0.55, 0.55, 0.55)) }}>{t.def.name.toUpperCase()}</div>}
+        <div style={{ color: n < 0 ? M.css(i.overrunColor ?? M.rgba(1, 0.27, 0.23)) : undefined }}>{text}</div>
+      </>, [digits(text)]);
+    }
+    case 'stageMessage': return s.message ? fit(cased(s.message), [s.message], i.borderColor || i.fill ? undefined : { border: `${i.borderWidth ?? 4}px solid ${M.css(i.color)}`, borderRadius: i.cornerRadius ?? 16 }) : null;
+    case 'groupName': return words((i.prefix ?? '') + (s.current?.group.name ?? '') + ((i.showKey ?? true) && s.current?.slide.chords && s.key ? `  ·  Key ${s.key}` : ''));
+    case 'nextGroup': return words(s.next && s.next.group.id !== s.current?.group.id ? (i.prefix ?? 'Next: ') + s.next.group.name : '');
+    case 'playlistItem': return words((i.prefix ?? '') + s.itemName);
+    default: return null;
+  }
+}

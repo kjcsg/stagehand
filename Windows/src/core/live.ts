@@ -1,0 +1,462 @@
+// What is on the screens right now, and every way of changing it. Buttons, keys, slides and macros all end in
+// `perform`. Nothing here touches a window or a file, so it runs the same in tests.
+import * as M from './model.ts';
+
+export interface Cue { presentationID: string; index: number; playlistID?: string; itemIndex?: number }
+export interface TimerRun { running: boolean; startedAt?: number; banked: number; target?: number }
+
+export interface LiveState {
+  slide?: Cue; slideShownAt: number; announcement?: Cue; announceShownAt: number;
+  media?: M.MediaRef; mediaStartedAt: number; mediaPausedAt?: number;
+  audio?: M.MediaRef; audioPaused: boolean;
+  props: string[]; message?: { id: string; text: string }; stageMessage?: string; logo: boolean;
+  lastMacroID?: string; momentID?: string; stageLayouts: Record<string, string>; timers: Record<string, TimerRun>;
+  slideTransition: M.Transition; mediaTransition: M.Transition; announceTransition: M.Transition;
+  focus?: Cue; activity: string[];
+}
+
+/** What the engine needs from the library. */
+export interface Library {
+  show: M.ShowConfig;
+  presentations: M.Presentation[];
+  /** A change the running service makes, never an undo step. */
+  setLook(id: string): void;
+  setArrangement(presentationID: string, arrangementID: string): void;
+}
+
+const CUT: M.Transition = { kind: 'cut', duration: 0, direction: 'left' };
+export const seconds = (t: M.Transition) => (t.kind === 'cut' ? 0 : Math.max(0, t.duration));
+
+export const actionName = (a: M.Action) => Object.keys(a)[0] ?? '';
+
+export class Live {
+  state: LiveState;
+  /** Called after every change, for the windows. */
+  onChange: () => void = () => {};
+  private lib: Library;
+  private now: () => number;
+  private slideAdvance?: ReturnType<typeof setTimeout>;
+  private announceAdvance?: ReturnType<typeof setTimeout>;
+  private announcementMedia?: M.MediaRef;
+  private propShownAt = new Map<string, number>();
+  private lastTimer = new Map<string, number>();
+  /** Clear all and Clear to logo raise this, which stops macros still waiting. */
+  private generation = 0;
+
+  constructor(lib: Library, now: () => number = Date.now) {
+    this.lib = lib; this.now = now;
+    this.state = {
+      slideShownAt: 0, announceShownAt: 0, mediaStartedAt: 0, audioPaused: false, props: [], logo: false, stageLayouts: {}, timers: {}, activity: [],
+      slideTransition: lib.show.slideTransition, mediaTransition: lib.show.mediaTransition, announceTransition: lib.show.slideTransition,
+    };
+  }
+
+  private set(patch: Partial<LiveState>) { this.state = { ...this.state, ...patch }; this.onChange(); }
+  private pres(id?: string) { return id ? this.lib.presentations.find(p => p.id === id) : undefined; }
+  private list(id?: string) { return id ? this.lib.show.playlists.find(p => p.id === id) : undefined; }
+
+  log(s: string) {
+    const t = new Date(this.now()).toTimeString().slice(0, 8);
+    this.state = { ...this.state, activity: [...this.state.activity.slice(-299), `${t}  ${s}`] };
+  }
+
+  // MARK: Doing things
+
+  perform(a: M.Action, source = 'operator') {
+    const name = actionName(a), v = a[name] ?? {};
+    this.log(`${source}: ${name}`);
+    const show = this.lib.show;
+    // Changes that don't come from a slide use the show's transitions.
+    this.state = { ...this.state, mediaTransition: show.mediaTransition, slideTransition: this.pres(this.state.slide?.presentationID)?.slideTransition ?? show.slideTransition };
+    switch (name) {
+      case 'next': return this.go(1);
+      case 'previous': return this.go(-1);
+      case 'nextItem': return this.goItem(1);
+      case 'previousItem': return this.goItem(-1);
+      case 'triggerSlide': {
+        const f = this.state.focus;
+        const item = this.itemIndex(v.presentation, f?.playlistID, f?.itemIndex);
+        return this.trigger({ presentationID: v.presentation, index: v.index, ...(item === undefined ? {} : { playlistID: f!.playlistID, itemIndex: item }) });
+      }
+      case 'triggerPlaylistItem': {
+        const item = this.list(v.playlist)?.items[v.item];
+        if (item?.kind.media) return this.playMedia(item.kind.media._0);
+        const pid = item?.kind.presentation?._0;
+        if (!pid) return;
+        this.applyArrangement(item!, pid);
+        return this.trigger({ presentationID: pid, index: v.slide, playlistID: v.playlist, itemIndex: v.item });
+      }
+      case 'triggerGroup': return this.triggerGroup(String(v.name));
+      case 'clearAll':
+        this.generation++;
+        this.clearSlide(); this.clearAnnouncement(); this.stopMedia(true);
+        return this.set({ props: [], message: undefined, logo: false, audio: undefined });
+      case 'clear':
+        switch (v._0 as M.Layer) {
+          case 'slide': return this.clearSlide();
+          case 'announcements': return this.clearAnnouncement();
+          case 'media': return this.stopMedia(true);
+          case 'props': return this.set({ props: [] });
+          case 'messages': return this.set({ message: undefined });
+        }
+        return;
+      case 'clearToLogo':
+        this.generation++;
+        this.clearSlide(); this.clearAnnouncement(); this.stopMedia(true);
+        return this.set({ props: [], message: undefined, logo: !!show.logo, mediaStartedAt: this.now() });
+      case 'setLook':
+        // A look sets the stage layouts again: a slide's stage layout lasts until the next look.
+        if (show.looks.some(l => l.id === v._0)) { this.lib.setLook(v._0); this.set({ stageLayouts: {} }); }
+        return;
+      case 'setStageLayout': {
+        if (!show.stageLayouts.some(l => l.id === v.layout)) return;
+        const next = { ...this.state.stageLayouts };
+        for (const s of show.screens) if (s.role === 'stage' && (!v.screen || s.id === v.screen)) next[s.id] = v.layout;
+        return this.set({ stageLayouts: next });
+      }
+      case 'macro': {
+        const m = show.macros.find(x => x.id === v._0);
+        if (m) { this.set({ lastMacroID: m.id, ...(m.moment ? { momentID: m.id } : {}) }); void this.run(m.actions); }
+        return;
+      }
+      case 'toggleProp': return this.toggleProp(v._0);
+      case 'showMessage': {
+        const def = show.messages.find(m => m.id === v._0);
+        if (def) this.set({ message: { id: def.id, text: renderMessage(def.template, v._1 ?? {}) } });
+        return;
+      }
+      case 'hideMessage': return this.set({ message: undefined });
+      case 'stageMessage': return this.set({ stageMessage: v._0 || undefined });
+      case 'hideStageMessage': return this.set({ stageMessage: undefined });
+      case 'startTimer': case 'stopTimer': case 'resetTimer': return this.timer(name, v._0);
+      case 'playMedia': return this.playMedia(v._0);
+      case 'pauseMedia': return this.set({ mediaPausedAt: this.state.mediaPausedAt ?? this.now(), audioPaused: true });
+      case 'resumeMedia': {
+        const p = this.state.mediaPausedAt;
+        return this.set({ mediaPausedAt: undefined, audioPaused: false, mediaStartedAt: this.state.mediaStartedAt + (p ? this.now() - p : 0) });
+      }
+      case 'playAudioPlaylist': {
+        const pl = (show.audioPlaylists as any[] | undefined)?.find(x => x.id === v._0);
+        const first = pl?.tracks?.[0];
+        if (first) this.set({ audio: { ...first, loop: pl.tracks.length === 1 && pl.loop !== false }, audioPaused: false });
+        return;
+      }
+      case 'stopAudio': return this.set({ audio: undefined });
+      case 'wait': return;
+      default:
+        // A cue made on the Mac that this version can't do yet: say so where the operator can see it.
+        this.log(`${name} isn't in the Windows version yet, so it was skipped`);
+        this.onChange();
+    }
+  }
+
+  /** Runs actions in order; a wait holds the rest. */
+  async run(actions: M.Action[]) {
+    let gen = this.generation;
+    for (const a of actions) {
+      if (gen !== this.generation) return;
+      if (a.wait) { await new Promise(r => setTimeout(r, Math.max(0, a.wait._0) * 1000)); continue; }
+      this.perform(a, 'macro');
+      if (a.clearAll || a.clearToLogo) gen = this.generation;
+    }
+  }
+
+  // MARK: Slides
+
+  trigger(cue: Cue) {
+    const p = this.pres(cue.presentationID);
+    const ps = p && M.ordered(p)[cue.index];
+    if (!p || !ps) return;
+    const show = this.lib.show, s = ps.slide, now = this.now();
+    const words = s.transition ?? p.slideTransition ?? show.slideTransition;
+    const mediaT = s.mediaTransition ?? p.mediaTransition ?? show.mediaTransition;
+    this.state = { ...this.state, mediaTransition: mediaT, logo: false };
+    if (p.kind === 'announcement') {
+      this.state = { ...this.state, announceTransition: words, announcement: cue, announceShownAt: now };
+      if (s.media) this.announcementMedia = s.media;
+      this.scheduleAdvance(s, true);
+    } else {
+      this.state = { ...this.state, slideTransition: words };
+      // A slide takes the screens from the announcements, and an announcement's own picture leaves with it.
+      if (this.state.announcement) {
+        const card = this.announcementMedia;
+        this.clearAnnouncement();
+        if (!s.media && M.showsSame(card, this.state.media)) { this.state = { ...this.state, mediaTransition: words }; this.stopMedia(); }
+      }
+      this.state = { ...this.state, slide: cue, slideShownAt: now, focus: cue };
+      this.scheduleAdvance(s, false);
+    }
+    if (s.media) this.playMedia(s.media, mediaT);
+    if (s.audio && !M.showsSame(s.audio, this.state.audio)) this.playMedia(s.audio);
+    this.onChange();
+    if (s.actions.length) void this.run(s.actions);
+  }
+
+  /** What Next starts when nothing is live. */
+  setFocus(focus?: Cue) { this.state = { ...this.state, focus }; this.onChange(); }
+
+  private go(by: number) {
+    const { slide, focus } = this.state;
+    if (!slide) {
+      if (by > 0 && focus) this.trigger({ ...focus, index: this.firstEnabled(focus.presentationID, 0, 1) ?? 0 });
+      return;
+    }
+    const target = step(this.lib, slide, by, true);
+    if (target) this.trigger(target);
+  }
+
+  private goItem(dir: number) {
+    const base = this.state.slide ?? this.state.focus;
+    const pl = this.list(base?.playlistID);
+    if (!pl) return;
+    const c = neighbourItem(this.lib, pl.id, base?.itemIndex ?? (dir > 0 ? -1 : pl.items.length), dir, false);
+    if (c) this.trigger(c);
+  }
+
+  private triggerGroup(name: string) {
+    const cue = this.state.slide ?? this.state.focus, p = this.pres(cue?.presentationID);
+    if (!cue || !p) return;
+    const o = M.ordered(p).filter(x => x.slideIndex === 0), from = this.state.slide?.index ?? -1, n = name.toLowerCase();
+    // The exact name first ("Verse 2"), then the next group that starts with it.
+    const exact = (x: M.PlaySlide) => x.group.name.toLowerCase() === n, prefix = (x: M.PlaySlide) => x.group.name.toLowerCase().startsWith(n);
+    const hit = o.find(x => x.index > from && exact(x)) ?? o.find(exact) ?? o.find(x => x.index > from && prefix(x)) ?? o.find(prefix);
+    if (hit) this.trigger({ ...cue, index: hit.index });
+  }
+
+  private firstEnabled = (pid: string, from: number, dir: number) => firstEnabled(this.pres(pid), from, dir);
+
+  private itemIndex(pid: string, plid?: string, near?: number): number | undefined {
+    const items = this.list(plid)?.items;
+    if (!items) return undefined;
+    const holds = (i: number) => items[i]?.kind.presentation?._0 === pid;
+    if (near !== undefined && holds(near)) return near;
+    const i = items.findIndex((_, k) => holds(k));
+    return i < 0 ? undefined : i;
+  }
+
+  private applyArrangement(item: M.PlaylistItem, pid: string) {
+    const p = this.pres(pid);
+    if (item.arrangementID && p && p.arrangementID !== item.arrangementID && p.arrangements.some(a => a.id === item.arrangementID)) this.lib.setArrangement(pid, item.arrangementID);
+  }
+
+  private scheduleAdvance(s: M.Slide, announcements: boolean) {
+    clearTimeout(announcements ? this.announceAdvance : this.slideAdvance);
+    const t = s.autoAdvance == null ? undefined : setTimeout(() => {
+      if (!announcements) return this.go(1);
+      const next = step(this.lib, this.state.announcement, 1, false);
+      if (next) this.trigger(next);
+    }, Math.max(0.5, s.autoAdvance) * 1000);
+    if (announcements) this.announceAdvance = t; else this.slideAdvance = t;
+  }
+
+  private clearSlide() { clearTimeout(this.slideAdvance); this.set({ slide: undefined }); }
+  private clearAnnouncement() { clearTimeout(this.announceAdvance); this.announcementMedia = undefined; this.set({ announcement: undefined }); }
+
+  // MARK: Media
+
+  playMedia(m: M.MediaRef, transition?: M.Transition) {
+    if (m.kind === 'audio') return this.set({ audio: m, audioPaused: false });
+    if (transition) this.state = { ...this.state, mediaTransition: transition };
+    if (M.showsSame(m, this.state.media)) return this.onChange();
+    if (m.kind === 'camera' || m.kind === 'ndi' || m.kind === 'window') {
+      this.log(`${m.kind} sources aren't in the Windows version yet, so "${M.mediaName(m)}" was skipped`);
+      return this.onChange();
+    }
+    this.set({ media: m, mediaStartedAt: this.now(), mediaPausedAt: undefined });
+  }
+
+  /** Clearing media always fades it, at least half a second, whatever brings media in. */
+  private stopMedia(fade = false) {
+    const t = this.lib.show.mediaTransition;
+    this.set({
+      media: undefined, mediaPausedAt: undefined,
+      ...(fade ? { mediaTransition: { kind: 'dissolve', duration: Math.max(0.5, t.kind === 'cut' ? 0.6 : seconds(t)), direction: 'left' } as M.Transition } : {}),
+    });
+  }
+
+  /** A video set to clear itself reached its end on a screen. */
+  mediaEnded(id: string) { if (this.state.media?.id === id && endOf(this.state.media) === 'clear') this.stopMedia(true); }
+  audioEnded(id: string) { if (this.state.audio?.id === id) this.set({ audio: undefined }); }
+
+  private toggleProp(id: string) {
+    if (this.state.props.includes(id)) return this.set({ props: this.state.props.filter(x => x !== id) });
+    const def = this.lib.show.props.find(p => p.id === id);
+    if (!def) return;
+    const at = this.now();
+    this.propShownAt.set(id, at);
+    this.set({ props: [...this.state.props, id] });
+    if (def.autoClear && def.autoClear > 0) setTimeout(() => {
+      // Only if it is still the same showing, not one put up again since.
+      if (this.propShownAt.get(id) === at && this.state.props.includes(id)) this.set({ props: this.state.props.filter(x => x !== id) });
+    }, def.autoClear * 1000);
+  }
+
+  // MARK: Timers
+
+  private timer(what: string, id: string) {
+    const def = this.lib.show.timers.find(t => t.id === id);
+    if (!def) return;
+    const now = this.now(), target = () => (def.kind === 'toNextService' ? nextService(now, this.lib.show.serviceTimes) : undefined);
+    let r: TimerRun = { ...(this.state.timers[id] ?? { running: false, banked: 0 }) };
+    if (what === 'startTimer') { if (!r.running) r = { ...r, running: true, startedAt: now }; r.target ??= target(); }
+    if (what === 'stopTimer') { if (r.running && r.startedAt) r.banked += (now - r.startedAt) / 1000; r.running = false; r.startedAt = undefined; }
+    if (what === 'resetTimer') r = { running: r.running, startedAt: r.running ? now : undefined, banked: 0, target: r.running ? target() : undefined };
+    this.lastTimer.delete(id);
+    this.set({ timers: { ...this.state.timers, [id]: r } });
+  }
+
+  /** Runs what a timer does as it passes a time. Called a few times a second. */
+  tick() {
+    const now = this.now();
+    for (const def of this.lib.show.timers) {
+      const run = this.state.timers[def.id];
+      if (!def.cues.length || !run?.running) { this.lastTimer.delete(def.id); continue; }
+      const v = timerValue(def, run, now, this.lib.show.serviceTimes), was = this.lastTimer.get(def.id);
+      this.lastTimer.set(def.id, v);
+      if (was === undefined) continue;
+      for (const c of def.cues) if (def.kind === 'elapsed' ? was < c.at && v >= c.at : was > c.at && v <= c.at) void this.run(c.actions);
+    }
+  }
+
+  // MARK: Following edits
+
+  /**
+   * A cue holds a place in the play order. After an edit the live slide is found again by its id and which time
+   * round it was, so the screens stay on the same words. If it is gone, the slide now in its place shows rather
+   * than nothing.
+   */
+  presentationChanged(old: M.Presentation, next: M.Presentation) {
+    const remap = (c?: Cue): Cue | undefined => {
+      if (!c || c.presentationID !== next.id) return c;
+      const was = M.ordered(old), o = M.ordered(next), sid = was[c.index]?.slide.id;
+      if (sid) {
+        const nth = was.slice(0, c.index).filter(x => x.slide.id === sid).length;
+        const hits = o.filter(x => x.slide.id === sid);
+        if (hits.length) return { ...c, index: (hits[nth] ?? hits[0]).index };
+      }
+      return o.length ? { ...c, index: Math.min(Math.max(0, c.index), o.length - 1) } : c;
+    };
+    this.state = { ...this.state, slide: remap(this.state.slide), announcement: remap(this.state.announcement), focus: remap(this.state.focus) };
+    this.onChange();
+  }
+
+  /** Item places follow their item when a playlist is reordered; an item that is gone lets go of the cue's place. */
+  playlistsChanged(old: M.Playlist[], next: M.Playlist[]) {
+    const fix = (c?: Cue): Cue | undefined => {
+      if (!c || c.itemIndex === undefined) return c;
+      const id = old.find(p => p.id === c.playlistID)?.items[c.itemIndex]?.id, items = next.find(p => p.id === c.playlistID)?.items;
+      if (!items) return { presentationID: c.presentationID, index: c.index };
+      let i = items.findIndex(x => x.id === id);
+      if (i < 0) i = items.findIndex(x => x.kind.presentation?._0 === c.presentationID);
+      return i < 0 ? { ...c, itemIndex: Math.max(0, Math.min(c.itemIndex, items.length) - 1) } : { ...c, itemIndex: i };
+    };
+    this.state = { ...this.state, slide: fix(this.state.slide), announcement: fix(this.state.announcement), focus: fix(this.state.focus) };
+    this.onChange();
+  }
+}
+
+// MARK: Reading, shared with the windows
+
+type Lib = Pick<Library, 'show' | 'presentations'>;
+
+function firstEnabled(p: M.Presentation | undefined, from: number, dir: number): number | undefined {
+  const o = p ? M.ordered(p) : [];
+  for (let i = from; o[i]; i += dir) if (o[i].slide.enabled) return i;
+  return undefined;
+}
+
+/** The cue some slides away, past disabled slides, looping or going on to the next item at the ends. */
+export function step(lib: Lib, cue: Cue | undefined, by: number, crossItems: boolean): Cue | undefined {
+  const p = lib.presentations.find(x => x.id === cue?.presentationID);
+  if (!cue || !p) return undefined;
+  const o = M.ordered(p);
+  let i = cue.index + by;
+  while (o[i] && !o[i].slide.enabled) i += by;
+  if (o[i]) return { ...cue, index: i };
+  if (p.loops && by > 0) { const first = firstEnabled(p, 0, 1); if (first !== undefined) return { ...cue, index: first }; }
+  if (!crossItems || !cue.playlistID || cue.itemIndex === undefined) return undefined;
+  return neighbourItem(lib, cue.playlistID, cue.itemIndex, by > 0 ? 1 : -1, by < 0);
+}
+
+function neighbourItem(lib: Lib, plid: string, from: number, dir: number, atEnd: boolean): Cue | undefined {
+  const items = lib.show.playlists.find(p => p.id === plid)?.items ?? [];
+  for (let j = from + dir; items[j]; j += dir) {
+    const p = lib.presentations.find(x => x.id === items[j].kind.presentation?._0);
+    if (!p || p.kind === 'announcement') continue;
+    const count = M.ordered(p).length;
+    if (count) return { presentationID: p.id, playlistID: plid, itemIndex: j, index: (atEnd ? firstEnabled(p, count - 1, -1) : firstEnabled(p, 0, 1)) ?? (atEnd ? count - 1 : 0) };
+  }
+  return undefined;
+}
+
+export const endOf = (m: M.MediaRef) => m.adjust?.end ?? (m.loop ? 'loop' : 'hold');
+
+/** The start of the next service. One that began in the last 20 minutes still counts, so a late countdown runs past zero. */
+export function nextService(now: number, times: M.ServiceTime[]): number | undefined {
+  const from = now - 20 * 60_000;
+  const all = times.map(t => {
+    const d = new Date(from);
+    d.setHours(t.hour, t.minute, 0, 0);
+    d.setDate(d.getDate() + ((t.weekday - 1 - d.getDay() + 7) % 7));
+    if (d.getTime() < from) d.setDate(d.getDate() + 7);
+    return d.getTime();
+  });
+  return all.length ? Math.min(...all) : undefined;
+}
+
+export function timerValue(def: M.TimerDef, run: TimerRun | undefined, now: number, times: M.ServiceTime[] = []): number {
+  const counted = (run?.banked ?? 0) + (run?.running && run.startedAt ? (now - run.startedAt) / 1000 : 0);
+  let left: number;
+  if (def.kind === 'elapsed') return counted;
+  if (def.kind === 'countdown') left = def.duration - counted;
+  else if (def.kind === 'toNextService') {
+    const t = run?.target ?? nextService(now, times);
+    if (t === undefined) return 0;
+    left = (t - now) / 1000;
+  } else {
+    // A time of day: the one within the last or next twelve hours.
+    const want = new Date(def.target), t = new Date(now);
+    t.setHours(want.getHours(), want.getMinutes(), want.getSeconds(), 0);
+    left = (t.getTime() - now) / 1000;
+    if (left < -43_200) left += 86_400;
+    if (left > 43_200) left -= 86_400;
+  }
+  return def.allowsOverrun ? left : Math.max(0, left);
+}
+
+export function formatTime(s: number): string {
+  const t = Math.floor(Math.abs(s)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), p = (n: number) => String(n).padStart(2, '0');
+  return (s < 0 && t > 0 ? '-' : '') + (h ? `${h}:${p(m)}:${p(t % 60)}` : `${m}:${p(t % 60)}`);
+}
+
+const LIVE_TOKEN = /^(time|time:seconds|date|day|timer:.*)$/i;
+/** The boxes a message asks the operator to fill, with what each starts with. {Message=Owner of a } starts filled in. */
+export function messageFields(template: string): { name: string; start: string }[] {
+  const out: { name: string; start: string }[] = [];
+  for (const m of template.matchAll(/\{([^}]+)\}/g)) {
+    const eq = m[1].indexOf('='), name = eq < 0 ? m[1] : m[1].slice(0, eq).trim();
+    if (!LIVE_TOKEN.test(name) && !out.some(f => f.name === name)) out.push({ name, start: eq < 0 ? '' : m[1].slice(eq + 1) });
+  }
+  return out;
+}
+export const renderMessage = (template: string, values: Record<string, string>) => template.replace(/\{([^}]+)\}/g, (all, raw: string) => {
+  const eq = raw.indexOf('='), name = eq < 0 ? raw : raw.slice(0, eq).trim();
+  return values[name] ?? (eq < 0 ? all : raw.slice(eq + 1));
+});
+
+/** Live words inside any text: {time}, {time:seconds}, {date}, {day}, {timer:Name}. */
+export const hasLiveWords = (s: string) => [...s.matchAll(/\{([^}]+)\}/g)].some(m => LIVE_TOKEN.test(m[1]));
+export function fillWords(s: string, now: number, timer: (name: string) => string): string {
+  const d = new Date(now), h = d.getHours() % 12 || 12, p = (n: number) => String(n).padStart(2, '0');
+  return s.replace(/\{([^}]+)\}/g, (all, raw: string) => {
+    if (!LIVE_TOKEN.test(raw)) return all;
+    switch (raw.toLowerCase()) {
+      case 'time': return `${h}:${p(d.getMinutes())}`;
+      case 'time:seconds': return `${h}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+      case 'date': return d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+      case 'day': return d.toLocaleDateString('en-US', { weekday: 'long' });
+      default: return timer(raw.slice(6).trim());
+    }
+  });
+}
+export { CUT };
