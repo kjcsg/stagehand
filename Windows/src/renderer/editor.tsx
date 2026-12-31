@@ -61,8 +61,8 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
       <div className="layers"><h3>Layers</h3>
         {layers.map(l => { const m = mediaOn(l.id), els = x.elements.filter(e => (e.layerID ?? main) === l.id); return <div key={l.id} className={`layer ${drawn(l.id) ? '' : 'faint'}`}>
           <div className="row"><button className="quiet" title={hidden.includes(l.id) ? 'Show while editing' : 'Hide while editing'} onClick={() => setHidden(h => (h.includes(l.id) ? h.filter(y => y !== l.id) : [...h, l.id]))}>{hidden.includes(l.id) ? '○' : '●'}</button><b className="grow">{l.name}</b>{l.id === main && <small>main</small>}
-            <MenuButton className="quiet" label="+" title={`Add to ${l.name}`} items={() => newObjects(y => add(y, l.id))} /></div>
-          {[...els].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={e.id === pick} onClick={() => { setPick(e.id); setTab('Object'); }}>{nameOf(e)}{e.screenIDs?.length ? ' ◧' : ''}</button>)}
+            <MenuButton className="quiet" label="+" title={`Add to ${l.name}`} items={() => newObjects(y => add(y, l.id), show)} /></div>
+          {[...els].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={e.id === pick} onClick={() => { setPick(e.id); setTab('Object'); }}>{nameOf(e, show)}{e.screenIDs?.length ? ' ◧' : ''}</button>)}
           <MediaPicker show={show} value={m} title={`Media for ${l.name}`} none={l.id === mainMedia ? 'Keeps what is playing' : 'No media'} set={v => setMedia(l.id, v)}>{m && <button type="button" className="quiet" title="Media settings" onClick={() => setInspect(l.id)}>⚙</button>}</MediaPicker></div>; })}</div>
       <div className="stage-side"><div className="row bar"><span className="muted">Slide {at + 1} of {all.length}</span></div><SizeBar size={size} show={show} role="audience" usual="Every layer, 1920 × 1080" own={hasOwn(size.key, x.elements)} spread={() => edit({ elements: x.elements.map(e => changeElement(e, size.key, { box: spread(boxOf(e, usual), size.aspect), rotation: turnOf(e, usual) })) })} plain={() => edit({ elements: x.elements.map(e => plainAt(e, size.key!)) })} />
         <Measure value={measure}><Board aspect={size.aspect} turn={(id, rotation) => editOne(id, { rotation })} pick={pick} setPick={id => { setPick(id); if (id) setTab('Object'); }} move={(id, box) => editOne(id, { box })}
@@ -71,8 +71,8 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
               <div className="fill"><Canvas top><div className="canvas">{M.themeOn(there, l.id, main, screen?.id).elements?.map(e => <Element key={e.id} e={e} theme={there} themeBox={false} live={false} />)}{l.elements.map(e => <Element key={e.id} e={e} theme={theme} live={false} />)}</div></Canvas></div></div>)}</>} /></Measure></div>
       <div className="props"><Tabs value={tab} set={setTab} options={TABS} />
         {tab === 'Object' && (!el ? <p className="muted">Nothing is selected.</p> : <>
-          {el.kind === 'text' && <Field label="Words"><textarea rows={4} value={el.text} onChange={e => (M.isWords(el) ? set(withWords(x, e.target.value, el.id)) : editEl({ text: e.target.value, spans: undefined }))} /></Field>}
-          <Field label="Name"><input value={el.name} placeholder={nameOf(el)} onChange={e => editEl({ name: e.target.value })} /></Field>
+          {el.kind === 'text' && !el.shows && <Field label="Words"><textarea rows={4} value={el.text} onChange={e => (M.isWords(el) ? set(withWords(x, e.target.value, el.id)) : editEl({ text: e.target.value, spans: undefined }))} /></Field>}
+          <Field label="Name"><input value={el.name} placeholder={nameOf(el, show)} onChange={e => editEl({ name: e.target.value })} /></Field>
           <OnLayer el={el} set={editEl} show={show} main={main} />
           <Place b={drawnBox(el, theme, measured)} set={box => editEl({ box })} turn={turnOf(el, theme)} setTurn={rotation => editEl({ rotation })} off={size.off} />
           <ObjectLook el={el} set={editEl} show={show} theme={theme} plain drawn={measured[el.id]?.k} inspect={() => setInspect('el')} />

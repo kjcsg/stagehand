@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { createRoot } from 'react-dom/client';
 import './canvas.css';
 import './operator.css';
+import { ClockOf } from './things.tsx';
 import * as M from '../core/model.ts';
 import type { AppState } from '../core/api.ts';
 import { actionMenu, describe } from './actions.tsx';
@@ -73,6 +74,7 @@ function App() {
     });
     return off;
   }, []);
+  const clock = useMemo(() => ({ timers: s?.show.timers.map(def => ({ def, run: s.live.timers[def.id] })) ?? [], serviceTimes: s?.show.serviceTimes ?? [] }), [s?.show.timers, s?.live.timers, s?.show.serviceTimes]);
   const midi = s?.prefs.control?.midi;
   useEffect(() => void openMIDI(!!midi?.on, midi?.skip ?? []), [!!midi?.on, midi?.skip?.join('|')]);
   useEffect(() => localStorage.setItem('thumb', String(size)), [size]);
@@ -284,7 +286,7 @@ function App() {
   const over = (e: DragEvent) => { if (['text/pid', 'text/item'].some(t => e.dataTransfer.types.includes(t))) { e.preventDefault(); if (e.dataTransfer.types.includes('text/item')) e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move'; } };
   const toggle = (k: string) => setShut(l => (l.includes(k) ? l.filter(x => x !== k) : [...l, k]));
 
-  return <div className="app" style={sizes.style} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => {
+  return <ClockOf value={clock}><div className="app" style={sizes.style} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => {
     if (!e.dataTransfer.files.length) return;
     e.preventDefault();
     void call('addFiles', [...e.dataTransfer.files].map(f => bridge.pathFor(f))).then(report, x => say(message(x)));
@@ -347,7 +349,7 @@ function App() {
     {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}
     {menu && <Menu key={`${menu.at.x},${menu.at.y}`} {...menu} close={() => setMenu(undefined)} />}
     {toast && <div className="toast" role="status">{toast}<button className="quiet" aria-label="Dismiss" onClick={() => setToast('')}>✕</button></div>}
-  </div>;
+  </div></ClockOf>;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

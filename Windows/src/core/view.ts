@@ -25,6 +25,8 @@ export interface ScreenView {
   screenID: string; name: string; role: 'audience' | 'stage'; width: number; height: number;
   layers: ViewLayer[]; mediaTransition: M.Transition; slideTransition: M.Transition; announceTransition: M.Transition; defaultTheme: M.Theme; stage?: StageView;
   timers: TimerInfo[]; serviceTimes: M.ServiceTime[];
+  /** What is on now and next, when something on it shows that. */
+  about?: StageView;
 }
 /** What one window draws: the outputs in it, each a part of the window, 0 to 1. They are one frame, so they never drift apart. */
 export interface WallView { /** A test window's own shape, width by height: however the window is pulled, the picture keeps it. */ shape?: number; parts: SurfaceView[]; sound: Sound; frameRate?: boolean; logo?: string }
@@ -154,7 +156,9 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
     if (id === 'messages' && def && live.message) out.message = elementAt(M.element({ id: def.id, text: live.message.text, box: def.box, style: def.style, fill: def.fill, rotation: def.rotation, bySize: def.bySize }), shape);
     return out;
   });
-  return { ...base, layers };
+  // Timers and clocks need nothing more than every output has.
+  const own = layers.flatMap(l => [...[l.slide, l.announcement, l.extra, l.themed].flatMap(x => (x ? [...x.slide.elements, ...(x.theme.elements ?? [])] : [])), ...(l.props ?? []).flatMap(x => x.elements)]).flatMap(e => (e.shows && !['timer', 'clock'].includes(e.shows.kind) ? [M.stageItem({ ...e.shows, box: e.box })] : []));
+  return { ...base, layers, ...(own.length ? { about: stageView(lib, live, { id: 'about', name: '', background: M.CLEAR, items: own }, inside) } : {}) };
 }
 
 /** The layers the live slide's theme has something on, on any output, that a clear can take off. */

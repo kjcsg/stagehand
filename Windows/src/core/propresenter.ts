@@ -143,7 +143,7 @@ export function readTimers(data: Uint8Array): M.TimerDef[] {
     return { id: ownID(t), name: t.string(2) || 'Timer', kind: c?.has(1) ? 'countdown' : c?.has(2) ? 'countdownToTime' : c ? 'elapsed' : 'countdown', duration: c?.message(1)?.double(1) ?? 300, target: M.isoDate(at), allowsOverrun: t.bool(4), cues: [] } satisfies M.TimerDef;
   });
 }
-const timerName = (l: PB) => l.message(3)?.message(1)?.string(2);
+const timerName = (l: PB) => l.message(3)?.message(1)?.string(2) || l.message(3)?.string(2);
 export function readMessages(data: Uint8Array): M.MessageDef[] {
   return new PB(data).messages(2).map(m => {
     const names = new Map<string, string>();

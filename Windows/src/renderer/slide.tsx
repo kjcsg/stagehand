@@ -7,6 +7,7 @@ import { bridge, mediaURL } from './bridge.ts';
 import { Deck, type Sound } from './deck.ts';
 import { Camera, NDI } from './feeds.tsx';
 import { Stenciled, stencil } from './paint.tsx';
+import { LiveOne } from './things.tsx';
 import { Fit, Scrolling, V, Words, type Clock } from './words.tsx';
 
 export { mediaURL };
@@ -106,7 +107,7 @@ export function Element({ e, theme, themeBox = true, live, start, clock }: { e: 
   const m = st.margins, pad = e.kind !== 'text' || st.scroll ? undefined : m ? `${m.t}px ${m.r}px ${m.b}px ${m.l}px` : e.fill ? '16px' : '0';
   const b = e.kind === 'text' && !st.scroll && fit === 'box' && high !== undefined ? M.tall(set, st.vAlign, high) : set, r = Math.min(e.cornerRadius, b.w / 2, b.h / 2);
   const src = e.source?.media?._0, ds = e.dropShadow, soft = e.feather * 2;
-  const paint = e.kind === 'text' && !st.scroll && st.paint && (st.paint.kind !== 'media' || st.paint.media) ? st.paint : undefined;
+  const paint = e.kind === 'text' && !e.shows && !st.scroll && st.paint && (st.paint.kind !== 'media' || st.paint.media) ? st.paint : undefined;
   const words = (s: M.TextStyle, main = false) => <Fit fit={fit} id={main ? e.id : undefined} onHeight={main && fit === 'box' ? h => setHigh(h + (m ? m.t + m.b : e.fill ? 32 : 0)) : undefined} align={V[s.vAlign]} deps={[e.text, e.spans, st, b.w, b.h, pad]}><Words text={e.text} spans={e.spans} style={s} clock={clock} start={live && main ? start : undefined} /></Fit>;
   // Words cut out of it leave the box to be drawn by them.
   const behind = (cut?: CSSProperties) => paint?.kind === 'cut' && !cut ? null : <div className="fill" style={cut}>
@@ -121,7 +122,8 @@ export function Element({ e, theme, themeBox = true, live, start, clock }: { e: 
     ...(soft > 0 ? { maskImage: `${fade('right')}, ${fade('bottom')}`, maskComposite: 'intersect' } : {}),
   }}>
     {e.kind === 'shape' ? <Shape e={e} /> : behind()}
-    {e.kind === 'text' && (st.scroll ? <Scrolling text={e.text} style={st} w={b.w} h={b.h} live={live} />
+    {e.shows && <div className="fill" style={{ padding: pad }}><div style={{ position: 'relative', width: '100%', height: '100%' }}><LiveOne e={e} style={st} live={live} clock={clock} /></div></div>}
+    {e.kind === 'text' && !e.shows && (st.scroll ? <Scrolling text={e.text} style={st} w={b.w} h={b.h} live={live} />
       : <><div className="fill" style={{ padding: pad, visibility: paint && paint.kind !== 'media' ? 'hidden' : undefined }}>{words(paint ? { ...st, color: M.CLEAR, gradient: undefined, underline: undefined, strike: undefined } : st, true)}</div>
         {paint && <Stenciled deps={[e.text, e.spans, st, b.w, b.h, pad]} words={<div className="fill" style={{ padding: pad }}>{words({ ...st, color: M.WHITE, shadow: false, glow: undefined, gradient: undefined, lineBox: undefined, outline: 0, animation: undefined })}</div>}>
           {url => (!url ? null : paint.kind === 'cut' ? behind(stencil(url, true)) : paint.kind === 'media' ? <div className="fill" style={stencil(url)}><Media m={paint.media!} live={live} startedAt={start} /></div>

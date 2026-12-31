@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import * as M from '../core/model.ts';
 import { byName, ordered } from '../core/sort.ts';
 import { bridge, call } from './bridge.ts';
+import { cameras } from './feeds.tsx';
 import { MediaInspector } from './inspector.tsx';
 import { Dialog, message, Tabs } from './kit.tsx';
 import { PlayMark } from './plays.tsx';
@@ -12,7 +13,7 @@ import { useSort } from './sort.tsx';
 
 type Kinds = readonly M.MediaKind[];
 const ALL: Kinds = ['image', 'video', 'camera', 'ndi'], TABS = ['All', 'Pictures', 'Videos', 'Cameras'] as const, IN: Record<string, Kinds> = { All: ALL, Pictures: ['image', 'color'], Videos: ['video'], Cameras: ['camera', 'ndi'] };
-const own = ({ folder, ...m }: M.MediaRef): M.MediaRef => ({ ...m, ...(folder && folder !== OTHER ? { folder } : {}), id: M.uuid() });
+const own = ({ folder, ...m }: M.MediaRef): M.MediaRef => ({ ...m, ...(folder && folder !== OTHER && folder !== PLUGGED ? { folder } : {}), id: M.uuid() });
 const files = (e: DragEvent) => e.dataTransfer.types.includes('Files');
 /** Brings dropped files into the library and gives back those that can be used here. Songs and other files are left alone. */
 async function bringIn(e: DragEvent, kinds: Kinds): Promise<M.MediaRef[]> {
@@ -36,12 +37,18 @@ export function useOther(show: M.ShowConfig, wanted = true): M.MediaRef[] {
   useEffect(() => { if (!wanted) return; let live = true; void call('otherMedia').then(x => { if (live) set(x); }, () => {}); return () => { live = false; }; }, [wanted, n]);
   return l;
 }
-const OTHER = 'Not in the media list';
+const OTHER = 'Not in the media list', PLUGGED = 'Plugged in now';
+/** Cameras and capture cards on this computer that aren't in the media list yet. */
+function usePlugged(show: M.ShowConfig, wanted: boolean): M.MediaRef[] {
+  const [l, set] = useState<M.MediaRef[]>([]);
+  useEffect(() => { if (!wanted) return; let live = true; const look = () => void cameras().then(c => { if (live) set(c.map(({ id, name }) => ({ id: `camera:${id}`, path: `camera:${id}`, kind: 'camera', name, device: name, loop: true, muted: true }))); }, () => {}); look(); navigator.mediaDevices.addEventListener('devicechange', look); return () => { live = false; navigator.mediaDevices.removeEventListener('devicechange', look); }; }, [wanted]);
+  return l.filter(c => !show.media.some(m => m.path === c.path || (m.kind === 'camera' && m.device === c.device)));
+}
 /** The folder that was open last, for the next time. */
 let last: string | undefined;
 function Browser({ show, value, kinds, none, title, set, onClose }: { show: M.ShowConfig; value?: M.MediaRef; kinds: Kinds; none: string; title: string; set: (m: M.MediaRef | undefined) => void; onClose: () => void }) {
-  const other = useOther(show), all = [...show.media, ...other.map(m => ({ ...m, folder: OTHER }))].filter(m => kinds.includes(m.kind)), now = all.find(m => M.showsSame(m, value)) ?? all.find(m => m.path === value?.path);
-  const by = useSort('media browser', { usual: 'az' }), folders = [...new Set(all.map(m => m.folder ?? ''))].sort((a, b) => Number(a === OTHER) - Number(b === OTHER) || Number(!a) - Number(!b) || byName(a, b));
+  const other = useOther(show), plugged = usePlugged(show, kinds.includes('camera')), all = [...show.media, ...plugged.map(m => ({ ...m, folder: PLUGGED })), ...other.map(m => ({ ...m, folder: OTHER }))].filter(m => kinds.includes(m.kind)), now = all.find(m => M.showsSame(m, value)) ?? all.find(m => m.path === value?.path);
+  const by = useSort('media browser', { usual: 'az' }), folders = [...new Set(all.map(m => m.folder ?? ''))].sort((a, b) => Number(a === OTHER) - Number(b === OTHER) || Number(b === PLUGGED) - Number(a === PLUGGED) || Number(!a) - Number(!b) || byName(a, b));
   const [folder, setFolder] = useState<string | undefined>(now ? now.folder ?? '' : value?.path ? undefined : last !== undefined && folders.includes(last) ? last : undefined), [find, setFind] = useState(''), [tab, setTab] = useState<(typeof TABS)[number]>('All'), [error, setError] = useState(''), [over, setOver] = useState(false);
   const words = find.toLowerCase().split(/\s+/).filter(Boolean), open = (f?: string) => { last = f; setFolder(f); setFind(''); };
   const shown = by.sort(all.filter(m => IN[tab].includes(m.kind) && (words.length ? words.every(w => `${M.mediaName(m)} ${m.path.split(/[\\/]/).pop()} ${m.folder ?? ''}`.toLowerCase().includes(w)) : folder === undefined || (m.folder ?? '') === folder)), M.mediaName);

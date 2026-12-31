@@ -31,7 +31,7 @@ In any text's options: stay as set, cut off, shrink to fit, grow to fit, both, o
 The mark in the corner of slides and media says how a video or sound plays: arrows going round for a loop, with a number if it stops after so many times or seconds, and an arrow to a bar for once. Pointing at it says it in words.
 Media tab, Add. Right-click for its settings: how it fits, trims, speed, loops, what happens at the end, effects and markers. Dragged onto a slide it becomes that slide's background, or its music. Music lists play one track after another.
 ## Overlays and messages
-Overlays stay on top of the slides until they are taken off: right-click one to edit it. Messages have fields to fill in, like a child's number, in the Messages tab.
+Overlays stay on top of the slides until they are taken off: right-click one to edit it. Add, in the overlay editor, has text, pictures, shapes, timers, clocks, the words now and next, another output and the rest of what a stage display can show. Themes and slides have the same under Add or + on a layer. Shows, at the right, turns a text box that is there into a timer or the like, in its own place and letters. Messages have fields to fill in, like a child's number, in the Messages tab.
 ## Scripture
 Scripture, at the top, or Ctrl+B. King James is built in. Free Bibles can be downloaded, and ESV and API.Bible used with the church's own key, in Settings, Bibles.
 ## Importing from ProPresenter
@@ -43,7 +43,7 @@ Settings, Backups. One is made each day before the first change and kept for two
 ## Remote, MIDI, OSC and lights
 Settings, Network has a remote for phones and tablets, a stage view in a browser, and text and OSC commands for programs like Companion. Settings, Devices has MIDI, teaching a pedal or key what to do, and Obsidian Onyx. All are off until turned on.
 ## Cameras and NDI in
-Settings, Inputs shows cameras, capture cards and NDI sources, and puts them in the media list.
+Settings, Inputs shows cameras, capture cards and NDI sources, and puts them in the media list. One that is plugged in can also be chosen wherever a picture is chosen, under Cameras: on a layer of a slide or theme, or in a picture box on an overlay. To show a baptism on the LED walls, make a slide and choose the camera on its LED layer.
 ## Sound
 Settings, Audio chooses the sound device, levels, where each kind goes, and delay.
 ## The AI

@@ -90,7 +90,11 @@ export interface SlideElement {
   screenIDs?: string[];
   /** Its place on screens of another shape, by shape. Only this version writes it. */
   bySize?: BySize;
+  /** A box that fills itself in, such as a timer, instead of words. Only this version writes it. */
+  shows?: LiveThing;
 }
+/** What a stage display's own things have besides a place, a box and letters. */
+export type LiveThing = Omit<Partial<StageItem>, 'box' | 'bySize' | 'rotation' | 'more'> & { kind: string };
 
 export interface Transition { kind: 'cut' | 'dissolve' | 'dip' | 'push' | 'cover' | 'wipe' | 'zoom'; duration: number; direction: 'left' | 'right' | 'up' | 'down' }
 
@@ -446,7 +450,7 @@ export function ordered(p: Presentation): PlaySlide[] {
 }
 
 /** A slide's own words. Text put on another layer is a note or a title of that layer, not part of the song. */
-export const isWords = (e: SlideElement) => e.kind === 'text' && !e.layerID;
+export const isWords = (e: SlideElement) => e.kind === 'text' && !e.layerID && !e.shows;
 export const plainText = (s?: Slide) => (s ? s.elements.filter(isWords).map(e => e.text).join('\n') : '');
 
 /** The part of a slide that one layer shows on one screen; the main layer has everything not sent elsewhere. */

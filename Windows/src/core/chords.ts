@@ -116,7 +116,7 @@ export function attachChords(chart: string, p: Presentation): Presentation {
   let cursor = 0;
   const groups = p.groups.map(g => ({
     ...g, slides: g.slides.map(s => {
-      const box = s.elements.find(e => e.kind === 'text' && !e.layerID);
+      const box = s.elements.find(e => e.kind === 'text' && !e.layerID && !e.shows);
       if (!box) return s;
       let any = false;
       const marked = box.text.split('\n').map(line => {

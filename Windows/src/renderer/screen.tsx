@@ -2,6 +2,7 @@
 import type { Sound } from './mix.ts';
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
+import { About } from './things.tsx';
 import { formatTime, seconds, timerColor, timerValue } from '../core/live.ts';
 import { leftOf } from '../core/playing.ts';
 import { stageChords } from '../core/chords.ts';
@@ -93,9 +94,9 @@ export function Screen({ v, sound, transparent = false }: { v: ScreenView; sound
   const all = here.concat(seen.filter(x => !here.includes(x)));
   if (all.length !== seen.length || all.some((x, i) => x !== seen[i])) setSeen(all);
   if (v.role === 'stage') return v.stage ? <Stage s={v.stage} clock={clock} sound={sound} /> : null;
-  return <div className="fill" style={{ background: transparent ? undefined : '#000', overflow: 'hidden' }}>
+  return <About value={v.about}><div className="fill" style={{ background: transparent ? undefined : '#000', overflow: 'hidden' }}>
     {all.map((id, i) => <div key={id} className="fill" style={{ zIndex: here.includes(id) ? here.indexOf(id) : i, isolation: 'isolate' }}><DrawLayer l={v.layers.find(l => l.id === id) ?? { id }} v={v} clock={clock} sound={sound} /></div>)}
-  </div>;
+  </div></About>;
 }
 
 function DrawLayer({ l, v, clock, sound }: { l: ViewLayer; v: ScreenView; clock: Clock; sound?: Sound }) {
