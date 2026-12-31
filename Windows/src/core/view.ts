@@ -8,6 +8,7 @@ import { elementAt, elementsAt, layoutAt, shapeOf, slideAt, themeAt } from './si
 import { step, type LiveState, type TimerRun, type Cue } from './live.ts';
 
 export interface ShownSlide {
+  /** When its theme went up, which can be slides ago. */ themeStart?: number;
   key: string; slide: M.Slide; theme: M.Theme; start: number; transition: M.Transition; themeBackground: boolean; lowerThird?: M.LowerThird;
 }
 export interface TimerInfo { def: M.TimerDef; run?: TimerRun }
@@ -111,14 +112,16 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
   const slideTheme = p && ps && themeFor(show, p, ps.slide), looks = p && look.themeID ? find(show.themes, p.streamThemeID) ?? find(show.themes, look.themeID) : undefined;
   /** The theme this screen really uses. A lower third has none. */
   const theme = slideTheme && at(looks ? withBuild(looks, p!) : slideTheme), themed = find(show.lowerThirds, look.lowerThirdID) ? undefined : theme;
+  const up = (t?: M.Theme) => live.themeAt?.[t?.id ?? ''] ?? live.slideShownAt;
+  // A theme set for this output gives its own media, and the slide's theme fills the layers it leaves empty.
   const mediaOn = (id: string): ViewMedia | undefined => {
     if (id === mainMedia) {
       const ref = live.media ?? (live.logo ? show.logo : undefined);
       if (ref) return { ref, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: live.media ? String(live.mediaPlay) : 'logo', ...(live.media ? { clock: `main ${live.mediaPlay}` } : {}) };
     }
-    const l = live.layers[id], own = id !== mainMedia && live.off?.includes(id) ? undefined : slideTheme?.layerMedia?.[id];
+    const l = live.layers[id], from = theme?.layerMedia?.[id] ? theme : slideTheme, own = id !== mainMedia && live.off?.includes(id) ? undefined : from?.layerMedia?.[id], since = up(from);
     const by = (clock: string, at: number) => ({ startedAt: at + (live.late?.[clock] ?? 0), clock });
-    return l?.media ? { ref: l.media, ...by(`${id} ${l.mediaAt}`, l.mediaAt), play: String(l.mediaAt) } : own && { ref: own, ...by(`theme ${live.slideShownAt}`, live.slideShownAt), play: 'theme' };
+    return l?.media ? { ref: l.media, ...by(`${id} ${l.mediaAt}`, l.mediaAt), play: String(l.mediaAt) } : own && { ref: own, ...by(`theme ${since}`, since), play: 'theme' };
   };
   // A theme's own background shows only where no layer under the words has media.
   const under = on.slice(0, on.findIndex(l => l.id === main) + 1), themeBackground = !transparent && !show.noBackgrounds && !under.some(l => mediaOn(l.id));
@@ -131,7 +134,7 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
       // No empty bar for a slide with no words.
       if (!small || s.elements.length) {
         const line = lowerThird ? undefined : copyrightLine(show, p, live.slide!.index), s2 = line ? { ...s, elements: [...s.elements, elementAt(line, shape)] } : s;
-        out.slide = { key: [s.id, theme!.id, lowerThird?.id ?? ''].join('|'), slide: show.noBackgrounds ? { ...s2, background: undefined } : s2, theme: M.themeOn(theme!, id, main, screenID), start: live.slideShownAt, transition: base.slideTransition, themeBackground, lowerThird };
+        out.slide = { key: [s.id, theme!.id, lowerThird?.id ?? ''].join('|'), slide: show.noBackgrounds ? { ...s2, background: undefined } : s2, theme: M.themeOn(theme!, id, main, screenID), start: live.slideShownAt, themeStart: up(theme), transition: base.slideTransition, themeBackground, lowerThird };
       }
     }
     if (id === 'announcements' && ap && as) {
@@ -160,7 +163,7 @@ export function themeFills(lib: Lib, live: LiveState): string[] {
   if (!p || !ps) return [];
   const main = M.mainLayer(show), own = themeFor(show, p, ps.slide), set = find(show.looks, show.lookID) ?? show.looks[0];
   const others = show.screens.filter(c => c.role === 'audience').flatMap(c => M.lookFor(set, c.id).themeID ?? []).map(id => find(show.themes, p.streamThemeID) ?? find(show.themes, id));
-  const ids = [...Object.keys(own.layerMedia ?? {}).filter(id => id !== M.mainMediaLayer(show)), ...[own, ...others].flatMap(t => t?.elements ?? []).map(e => e.layerID ?? main)];
+  const ids = [...[own, ...others].flatMap(t => Object.keys(t?.layerMedia ?? {})).filter(id => id !== M.mainMediaLayer(show)), ...[own, ...others].flatMap(t => t?.elements ?? []).map(e => e.layerID ?? main)];
   return [...new Set(ids)].filter(id => id !== main && !live.off?.includes(id));
 }
 

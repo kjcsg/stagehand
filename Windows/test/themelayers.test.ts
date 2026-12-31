@@ -30,3 +30,12 @@ test('clearing a layer takes the theme off it until the next slide', () => {
 test('an output with a theme of its own shows that one', () => {
   const r = room({ look: 'TB' }); r.go(0); assert.deepEqual(r.on('A'), { slide: 'bar', messages: 'bug' }); assert.deepEqual(r.on('B'), { announcements: 'other' });
 });
+test("a look's theme gives its output its media, which carries on from slide to slide", () => {
+  const r = room({ look: 'TC' }), led = M.theme({ id: 'TC', name: 'C', layerMedia: { props: { ...pic('led'), kind: 'video' } } }); (r.lib.show.themes as M.Theme[]).push(led);
+  let now = 1000; (r.live as unknown as { now: () => number }).now = () => now;
+  const at = () => screenView(r.lib as never, r.live.state, 'B')!.layers.find(l => l.id === 'props')?.media;
+  r.go(0); assert.equal(at()?.ref.id, 'led'); assert.equal(at()?.startedAt, 1000); assert.equal(r.media('A', 'props'), undefined); assert.equal(r.media('B', 'announcements'), 'ann', 'the rest comes from the slide');
+  assert.ok(themeFills(r.lib as never, r.live.state).includes('props'));
+  now = 9000; r.go(1); assert.equal(at()?.startedAt, 1000); r.live.perform({ clear: { _0: 'props' } }); assert.equal(at(), undefined);
+  r.live.perform({ clear: { _0: 'slide' } }); now = 12000; r.go(0); assert.equal(at()?.startedAt, 12000);
+});

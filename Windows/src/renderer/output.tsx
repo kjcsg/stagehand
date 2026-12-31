@@ -16,8 +16,8 @@ const box = (r: { x: number; y: number; w: number; h: number }): CSSProperties =
 
 /** The same picture, some seconds later. */
 function later(v: ScreenView, by: number): ScreenView {
-  const ms = by * 1000, s = (x?: ShownSlide) => x && { ...x, start: x.start + ms };
-  return { ...v, layers: v.layers.map(l => ({ ...l, media: l.media && { ...l.media, startedAt: l.media.startedAt + ms, pausedAt: l.media.pausedAt && l.media.pausedAt + ms }, slide: s(l.slide), announcement: s(l.announcement), extra: s(l.extra) })) };
+  const ms = by * 1000, s = (x?: ShownSlide) => x && { ...x, start: x.start + ms, ...(x.themeStart ? { themeStart: x.themeStart + ms } : {}) };
+  return { ...v, layers: v.layers.map(l => ({ ...l, media: l.media && { ...l.media, startedAt: l.media.startedAt + ms, pausedAt: l.media.pausedAt && l.media.pausedAt + ms }, slide: s(l.slide), announcement: s(l.announcement), extra: s(l.extra), themed: s(l.themed) })) };
 }
 function useDelayed(p: SurfaceView): SurfaceView {
   const [shown, set] = useState(p), waiting = useRef(new Set<ReturnType<typeof setTimeout>>());

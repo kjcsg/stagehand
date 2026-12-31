@@ -2,6 +2,7 @@
 // `perform`. Nothing here touches a window or a file, so it runs the same in tests.
 import * as M from './model.ts';
 import type { Moved } from './slides.ts';
+import { themeFor } from './view.ts';
 import { afterOf, courseOf, where } from './playing.ts';
 
 export interface Cue { presentationID: string; index: number; playlistID?: string; itemIndex?: number }
@@ -29,6 +30,8 @@ export interface LiveState {
   layers: Record<string, LayerLive>;
   /** Layers cleared since the slide went up: what its theme has for them stays away until the next slide. */
   off?: string[];
+  /** Since when each theme in use has been up without a break: its pictures and videos carry on from slide to slide. */
+  themeAt?: Record<string, number>;
   /** How long the videos that have played are, in seconds, by path: the library often doesn't say. */
   lengths?: Record<string, number>;
 }
@@ -135,7 +138,11 @@ export class Live {
         return this.set({ props: [], message: undefined, layers: {}, logo: !!show.logo, mediaStartedAt: this.now() });
       case 'setLook':
         // A look sets the stage layouts again: a slide's stage layout lasts until the next look.
-        if (show.looks.some(l => l.id === v._0)) { this.lib.setLook(v._0); this.set({ stageLayouts: {} }); }
+        if (show.looks.some(l => l.id === v._0)) {
+          this.lib.setLook(v._0);
+          const p = this.pres(this.state.slide?.presentationID ?? ''), ps = p && M.ordered(p)[this.state.slide!.index];
+          this.set({ stageLayouts: {}, ...(ps ? { themeAt: this.themesUp(p, ps.slide, this.state.themeAt, this.now()) } : {}) });
+        }
         return;
       case 'setStageLayout': {
         // No layout goes back to the look's own.
@@ -257,7 +264,7 @@ export class Live {
         this.clearAnnouncement();
         if (!s.media && M.showsSame(card, this.state.media)) { this.state = { ...this.state, mediaTransition: words }; this.stopMedia(); }
       }
-      this.state = { ...this.state, slide: cue, slideShownAt: now, focus: cue, off: undefined };
+      this.state = { ...this.state, slide: cue, slideShownAt: now, focus: cue, off: undefined, themeAt: this.themesUp(p, s, this.state.slide ? this.state.themeAt : undefined, now) };
       this.scheduleAdvance(p, cue, s, false);
     }
     if (s.media) this.playMedia(s.media, mediaT);
@@ -272,6 +279,12 @@ export class Live {
   edited(id: string) {
     const cue = this.state.slide, s = cue?.presentationID === id ? M.ordered(this.pres(id)!)[cue.index]?.slide : undefined;
     if (cue && s) { this.fillLayers(cue, s, this.now(), true); this.onChange(); }
+  }
+
+  private themesUp(p: M.Presentation, s: M.Slide, was: Record<string, number> | undefined, now: number): Record<string, number> {
+    const show = this.lib.show, look = show.looks.find(l => l.id === show.lookID) ?? show.looks[0];
+    const ids = [themeFor(show, p, s).id, ...(look ? show.screens.flatMap(c => { const t = M.lookFor(look, c.id).themeID; return t ? [p.streamThemeID ?? t, t] : []; }) : [])];
+    return Object.fromEntries(ids.map(id => [id, was?.[id] ?? now]));
   }
 
   /** Sends what a slide has for other layers there. Words leave with their slide unless the layer keeps them; media stays until something replaces it. */
