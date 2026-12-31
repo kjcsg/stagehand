@@ -26,7 +26,7 @@ export interface ScreenView {
   timers: TimerInfo[]; serviceTimes: M.ServiceTime[];
 }
 /** What one window draws: the outputs in it, each a part of the window, 0 to 1. They are one frame, so they never drift apart. */
-export interface WallView { parts: SurfaceView[]; sound: Sound; frameRate?: boolean; logo?: string }
+export interface WallView { /** A test window's own shape, width by height: however the window is pulled, the picture keeps it. */ shape?: number; parts: SurfaceView[]; sound: Sound; frameRate?: boolean; logo?: string }
 type Part = { x: number; y: number; w: number; h: number };
 /** One output: a screen, or several side by side. Regions are parts of the output, 0 to 1. */
 export interface SurfaceView {

@@ -138,7 +138,7 @@ export class Outputs {
     const loud = this.loud, sound = this.deps.sound(), t = this.deps.test();
     for (const w of this.wins.values()) {
       if (!w.ready || w.win.isDestroyed()) continue;
-      const v: WallView = { sound, frameRate: this.deps.frameRate(), logo: this.deps.logo(), parts: w.parts.map(({ surface: s, at, matte, key }) => {
+      const s0 = w.parts[0].surface, v: WallView = { ...(s0.kind === 'window' ? { shape: (s0.width * (w.parts[0].matte ? 2 : 1)) / s0.height } : {}), sound, frameRate: this.deps.frameRate(), logo: this.deps.logo(), parts: w.parts.map(({ surface: s, at, matte, key }) => {
         const transparent = s.keying !== 'none';
         return {
           id: s.id + (key ? ':key' : ''), at, matte, key, transparent, straight: s.straight && s.keying === 'keyfill', corners: s.corners, tint: s.tint, delay: (s.delay ?? 0) / 1000,

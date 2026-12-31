@@ -60,7 +60,8 @@ function Output() {
   const [v, set] = useState<WallView>(), [size, setSize] = useState({ w: innerWidth, h: innerHeight });
   useEffect(() => { const off = bridge.onView(set), f = () => setSize({ w: innerWidth, h: innerHeight }); addEventListener('resize', f); bridge.ready(); return () => { off(); removeEventListener('resize', f); }; }, []);
   const many = useMemo(() => (v ? v.parts.reduce((n, p) => n + p.regions.length, 0) > 1 : false), [v]);
-  return v ? <SharedVideo value={many}>{v.parts.map((p, i) => <Part key={p.id} part={p} sound={v.sound} logo={v.logo} size={size} n={i} />)}{v.frameRate && <FrameRate />}</SharedVideo> : null;
+  const by = v?.shape ? Math.min(size.w, size.h * v.shape) : 0, at = v?.shape ? { w: Math.round(by), h: Math.round(by / v.shape) } : size;
+  return v ? <SharedVideo value={many}><div data-picture style={{ position: 'absolute', left: Math.floor((size.w - at.w) / 2), top: Math.floor((size.h - at.h) / 2), width: at.w, height: at.h, background: v.shape ? '#000' : undefined }}>{v.parts.map((p, i) => <Part key={p.id} part={p} sound={v.sound} logo={v.logo} size={at} n={i} />)}</div>{v.frameRate && <FrameRate />}</SharedVideo> : null;
 }
 // The pointer hides on the church's screens but not on a test window.
 document.body.classList.add(new URLSearchParams(location.search).get('kind') ?? 'display');
