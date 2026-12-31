@@ -26,4 +26,5 @@
 - [ ] Planning Center, ESV and API.Bible with real keys
 - [ ] Syncing over the church's share with two computers
 - [ ] MIDI devices, Onyx, a camera or capture card
+- [ ] The AI window with a real Claude Code sign-in on Windows
 - [ ] The phone remote (Windows Firewall asks the first time)
