@@ -17,9 +17,13 @@ Outputs, Looks and layers. A look says which layers each output shows, and which
 ## Outputs
 Outputs, at the top right, then Set up outputs. An output is a display, an NDI feed or a test window, and can be split into parts that each have their own picture. Keying sends key and fill to two displays, or transparency over NDI. Corners and color, under each output, squares up a projector that isn't straight on and sets its brightness, contrast, gamma and saturation. Delay lines it up with slower ones. Test pictures are in Settings, Outputs.
 ## Stage displays
-Stage, at the top, edits the layouts: words, next words, clocks, timers, notes, chords, pictures of other outputs, and any words or shapes. An output is made a stage display under Shows in Set up outputs. The multiview at the top right of the main window is a stage layout too, and Edit beside it changes it.
+Stage, at the top, edits the layouts: words, next words, clocks, timers, notes, chords, pictures of other outputs, and any words or shapes. An output is made a stage display under Shows in Set up outputs. The multiview at the top right of the main window is a stage layout too, and Edit beside it changes it. To change one live for now, use Layout now under the stage display in the Outputs menu: nothing is saved, and the next macro, slide or look that sets a stage layout takes over. Group now and Group next can take the color of the group (Take the group's color, under Its box). Group next is empty until the next slide is in another group.
 ## Themes
 Themes, at the top. A theme has a text style, a text box, a background and any shapes or pictures. A presentation gets one in Details, and a slide its own by right-clicking it.
+## Turning things, and screens of other shapes
+In every editor, drag the round handle above a picked box to turn it, or use Turned, 90° left and 90° right under Place. See it as, above the picture, shows the thing on one of the outputs. Moving, turning and letter size changed there count only for screens of that shape, and everything else counts for all. Spread to fill this screen brings each box to the same part of that screen. Same as standard takes those places away.
+## Sorting
+The ⇅ button beside a list sorts it by name, newest or oldest first, or as arranged. Each list remembers its own, on this computer. Services go by their date and songs by last change. It never changes what plays.
 ## Text sizing
 In any text's options: stay as set, cut off, shrink to fit, grow to fit, both, or a box that takes the height of its words. Line height, spacing, margins and line options are there too, and letters can be filled with a picture or video, or cut out.
 ## Media and music

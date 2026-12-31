@@ -13,8 +13,8 @@ const ADJUST = ['alignX', 'alignY', 'rotation', 'hue', 'grayscale', 'sepia', 'in
 /** By the list or field a thing is in. '' is a presentation or the settings as a whole. */
 const OURS: Record<string, string[]> = {
   '': ['slideshow', 'folder', 'layers', 'mainLayerID', 'mainMediaLayerID', 'mainScreenID', 'folders', 'serviceFolders', 'mediaFolders', 'themeFolders', 'stageFolders', 'copyright', 'sections', 'labels', 'favoriteTransitions', 'noBackgrounds'],
-  adjust: ADJUST, elements: ['layerID', 'screenIDs'], slides: ['layerMedia', 'themeID', 'afterMedia', 'everyRound'], themes: ['folder', 'layerMedia', 'elements'],
-  playlists: ['folder'], timers: ['colors'], items: ['screenName', 'of', 'more'], stageLayouts: ['folder', 'extras', 'shape'],
+  adjust: ADJUST, elements: ['layerID', 'screenIDs', 'bySize'], slides: ['layerMedia', 'themeID', 'afterMedia', 'everyRound'], themes: ['folder', 'layerMedia', 'elements', 'textTurn', 'bySize'],
+  playlists: ['folder'], timers: ['colors'], items: ['screenName', 'of', 'more', 'rotation', 'groupColor', 'bySize'], messages: ['rotation', 'bySize'], stageLayouts: ['folder', 'extras', 'shape'],
 };
 const plain = (v: Any) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isMedia = (v: Any) => typeof v.path === 'string' && typeof v.kind === 'string', isStyle = (v: Any) => 'hAlign' in v && 'lineSpacing' in v;

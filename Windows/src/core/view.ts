@@ -4,6 +4,7 @@ import type { Corners, Mix, Tint } from './mix.ts';
 import type { TestPicture } from './api.ts';
 import * as M from './model.ts';
 import { chartKey } from './chords.ts';
+import { elementAt, elementsAt, layoutAt, shapeOf, slideAt, themeAt } from './sizes.ts';
 import { step, type LiveState, type TimerRun, type Cue } from './live.ts';
 
 export interface ShownSlide {
@@ -75,7 +76,7 @@ export function copyrightWords(words: string, p: { name: string; ccli: M.CCLIInf
     return t ? [t] : [];
   }).join('  ·  ')).filter(Boolean).join('\n');
 }
-export const copyrightBox = (c: M.Copyright): M.SlideElement => M.element({ id: 'copyright', text: c.words ?? COPYRIGHT_WORDS, box: c.box ?? { x: 60, y: 1070 - c.size * 3, w: 1800, h: c.size * 3 }, fill: c.fill, style: c.style ?? M.textStyle({ size: c.size, weight: 500, lineSpacing: 2, vAlign: 'bottom' }) });
+export const copyrightBox = (c: M.Copyright): M.SlideElement => M.element({ id: 'copyright', text: c.words ?? COPYRIGHT_WORDS, box: c.box ?? { x: 60, y: 1070 - c.size * 3, w: 1800, h: c.size * 3 }, fill: c.fill, rotation: c.rotation, bySize: c.bySize, style: c.style ?? M.textStyle({ size: c.size, weight: 500, lineSpacing: 2, vAlign: 'bottom' }) });
 function copyrightLine(show: M.ShowConfig, p: M.Presentation, index: number): M.SlideElement | undefined {
   const c = M.copyrightOf(show), i = p.ccli;
   if (!c.on || p.kind !== 'song' || !(i.author || i.publisher || i.songNumber)) return undefined;
@@ -92,6 +93,7 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
   const p = find(lib.presentations, live.slide?.presentationID), ps = playSlide(lib, live.slide);
   const look = { ...M.lookFor(find(show.looks, show.lookID) ?? show.looks[0], screenID) };
   if (look.songsWordsOnly && p?.kind === 'song') look.layers = look.layers.filter(l => l !== M.mainMediaLayer(show));
+  const shape = shapeOf(screen), at = (t: M.Theme) => themeAt(t, shape);
   const base = {
     screenID, name: screen.name, role: screen.role, width: screen.width, height: screen.height, layers: [] as ViewLayer[], defaultTheme: show.themes[0],
     slideTransition: screen.slideTransition ?? live.slideTransition, mediaTransition: screen.mediaTransition ?? live.mediaTransition,
@@ -101,7 +103,7 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
 
   if (screen.role === 'stage') {
     const layout = find(show.stageLayouts, live.stageLayouts[screenID] ?? look.stageLayoutID ?? screen.stageLayoutID) ?? show.stageLayouts[0];
-    return { ...base, stage: stageView(lib, live, layout, inside) };
+    return { ...base, stage: stageView(lib, live, layoutAt(layout, shape), inside) };
   }
 
   const on = M.layersOf(show).filter(l => look.layers.includes(l.id)), main = M.mainLayer(show), mainMedia = M.mainMediaLayer(show);
@@ -121,26 +123,26 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
   const layers = on.map(({ id }): ViewLayer => {
     const out: ViewLayer = { id, media: mediaOn(id) };
     if (id === main && p && ps) {
-      const part = M.partFor(ps.slide, id, main, screenID), lowerThird = find(show.lowerThirds, look.lowerThirdID);
+      const part = slideAt(M.partFor(ps.slide, id, main, screenID), shape), lowerThird = find(show.lowerThirds, look.lowerThirdID);
       const small = !!lowerThird || !!look.themeID, s = small ? M.flattened(part) : part;
       // No empty bar for a slide with no words.
       if (!small || s.elements.length) {
-        const own = look.themeID ? find(show.themes, p.streamThemeID) ?? find(show.themes, look.themeID) : undefined, theme = own ? withBuild(own, p) : slideTheme!;
-        const line = lowerThird ? undefined : copyrightLine(show, p, live.slide!.index), s2 = line ? { ...s, elements: [...s.elements, line] } : s;
+        const own = look.themeID ? find(show.themes, p.streamThemeID) ?? find(show.themes, look.themeID) : undefined, theme = at(own ? withBuild(own, p) : slideTheme!);
+        const line = lowerThird ? undefined : copyrightLine(show, p, live.slide!.index), s2 = line ? { ...s, elements: [...s.elements, elementAt(line, shape)] } : s;
         out.slide = { key: [s.id, theme.id, lowerThird?.id ?? ''].join('|'), slide: show.noBackgrounds ? { ...s2, background: undefined } : s2, theme, start: live.slideShownAt, transition: base.slideTransition, themeBackground, lowerThird };
       }
     }
     if (id === 'announcements' && ap && as) {
-      const part = M.partFor(as.slide, id, id, screenID);
-      out.announcement = { key: part.id, slide: part, theme: themeFor(show, ap, as.slide), start: live.announceShownAt, transition: base.announceTransition, themeBackground: !transparent && !show.noBackgrounds && !on.some(l => mediaOn(l.id)) };
+      const part = slideAt(M.partFor(as.slide, id, id, screenID), shape);
+      out.announcement = { key: part.id, slide: part, theme: at(themeFor(show, ap, as.slide)), start: live.announceShownAt, transition: base.announceTransition, themeBackground: !transparent && !show.noBackgrounds && !on.some(l => mediaOn(l.id)) };
     }
     const more = live.layers[id], xp = find(lib.presentations, more?.cue?.presentationID), xs = playSlide(lib, more?.cue);
     if (more && xp && xs) {
-      const part = M.partFor(xs.slide, id, '', screenID);
-      if (part.elements.length) out.extra = { key: part.id, slide: part, theme: themeFor(show, xp, xs.slide), start: more.at, transition: base.slideTransition, themeBackground: false };
+      const part = slideAt(M.partFor(xs.slide, id, '', screenID), shape);
+      if (part.elements.length) out.extra = { key: part.id, slide: part, theme: at(themeFor(show, xp, xs.slide)), start: more.at, transition: base.slideTransition, themeBackground: false };
     }
-    if (id === 'props') out.props = show.props.filter(x => live.props.includes(x.id));
-    if (id === 'messages' && def && live.message) out.message = M.element({ id: def.id, text: live.message.text, box: def.box, style: def.style, fill: def.fill });
+    if (id === 'props') out.props = show.props.filter(x => live.props.includes(x.id)).map(x => { const elements = elementsAt(x.elements, shape); return elements === x.elements ? x : { ...x, elements }; });
+    if (id === 'messages' && def && live.message) out.message = elementAt(M.element({ id: def.id, text: live.message.text, box: def.box, style: def.style, fill: def.fill, rotation: def.rotation, bySize: def.bySize }), shape);
     return out;
   });
   return { ...base, layers };

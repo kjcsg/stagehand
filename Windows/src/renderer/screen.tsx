@@ -7,6 +7,7 @@ import { courseOf, where } from '../core/playing.ts';
 import { stageChords } from '../core/chords.ts';
 import type { ScreenView, ShownSlide, StageView, ViewLayer, ViewMedia } from '../core/view.ts';
 import { Canvas, Element, Media, mediaURL, SharedVideo, Slide } from './slide.tsx';
+import { dark } from '../core/sizes.ts';
 import { Fit, textCSS, useNow, V, type Clock } from './words.tsx';
 
 const CUT: M.Transition = { kind: 'cut', duration: 0, direction: 'left' };
@@ -137,7 +138,7 @@ function Stage({ s, clock, sound }: { s: StageView; clock: Clock; sound?: Sound 
   const now = useNow(true, 200), bg = M.css(s.layout.background), first = s.layout.items.find(i => i.kind === 'screen' && s.screens?.[i.screenID ?? '']?.role === 'audience')?.id, own = useContext(SharedVideo);
   return <SharedVideo value={own || !!first}><Canvas background={bg} top><div className="canvas">
     {s.layout.extras?.map(e => <Element key={e.id} e={e} theme={PLAIN} themeBox={false} live clock={clock} />)}
-    {s.layout.items.map(i => <div key={i.id} style={{ position: 'absolute', left: i.box.x, top: i.box.y, width: i.box.w, height: i.box.h }}><StageItem i={i} s={s} clock={clock} now={now} sound={i.id === first ? sound : undefined} /></div>)}
+    {s.layout.items.map(i => <div key={i.id} style={{ position: 'absolute', left: i.box.x, top: i.box.y, width: i.box.w, height: i.box.h, transform: i.rotation ? `rotate(${i.rotation}deg)` : undefined }}><StageItem i={i} s={s} clock={clock} now={now} sound={i.id === first ? sound : undefined} /></div>)}
   </div></Canvas></SharedVideo>;
 }
 
@@ -146,10 +147,11 @@ export const PLAIN: M.Theme = { id: 'plain', name: '', text: M.textStyle({ shado
 const digits = (t: string) => t.replace(/\d/g, '0');
 
 export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: StageView; clock: Clock; now: number; sound?: Sound }) {
-  const mid = MID.has(i.kind), st = M.stageStyle(i), cased = (t: string) => M.cased(st, t);
-  const box: CSSProperties = { position: 'absolute', inset: 0, background: i.fill && M.css(i.fill), borderRadius: i.cornerRadius ?? 0, padding: i.padding ?? 8, ...(i.borderColor ? { border: `${i.borderWidth ?? 2}px solid ${M.css(i.borderColor)}` } : {}) };
+  const of = i.kind === 'groupName' ? s.current?.group : i.kind === 'nextGroup' && s.next?.group.id !== s.current?.group.id ? s.next?.group : undefined, tied = (i.kind === 'groupName' || i.kind === 'nextGroup') && (i.groupColor ?? !!i.fill), tint = tied ? of?.color : undefined;
+  const mid = MID.has(i.kind), plain = M.stageStyle(i), st = tint && dark(tint) === dark(plain.color) ? { ...plain, color: dark(tint) ? M.BLACK : M.WHITE } : plain, cased = (t: string) => M.cased(st, t);
+  const box: CSSProperties = { position: 'absolute', inset: 0, background: tint ? M.css({ ...tint, a: i.fill?.a ?? 1 }) : i.fill && M.css(i.fill), borderRadius: i.cornerRadius ?? 0, padding: i.padding ?? 8, ...(i.borderColor ? { border: `${i.borderWidth ?? 2}px solid ${M.css(i.borderColor)}` } : {}) };
   const font: CSSProperties = { ...textCSS(st), ...(mid ? { fontVariantNumeric: 'tabular-nums' } : {}) };
-  const fit = (body: ReactNode, deps: unknown[], extra?: CSSProperties) => <div style={{ ...box, ...extra }}><Fit fit={M.fitOf(st)} id={i.id} min={0.3} align={V[st.vAlign]} deps={[...deps, i]}><div style={font}>{body}</div></Fit></div>;
+  const fit = (body: ReactNode, deps: unknown[], extra?: CSSProperties) => <div style={{ ...box, ...extra }}><Fit fit={M.fitOf(st)} id={i.id} min={0.3} align={V[st.vAlign]} deps={[...deps, i, tint]}><div style={font}>{body}</div></Fit></div>;
   const words = (t: string) => fit(cased(t), [mid ? digits(t) : t]);
   const lyrics = (ps?: M.PlaySlide) => {
     const c = i.showChords ? ps?.slide.chords : undefined;
@@ -197,7 +199,8 @@ export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: Stag
     }
     case 'stageMessage': return s.message ? fit(cased(s.message), [s.message], i.borderColor || i.fill ? undefined : { border: `${i.borderWidth ?? 4}px solid ${M.css(i.color)}`, borderRadius: i.cornerRadius ?? 16 }) : null;
     case 'groupName': return words((i.prefix ?? '') + (s.current?.group.name ?? '') + ((i.showKey ?? true) && s.current?.slide.chords && s.key ? `  ·  Key ${s.key}` : ''));
-    case 'nextGroup': return words(s.next && s.next.group.id !== s.current?.group.id ? (i.prefix ?? 'Next: ') + s.next.group.name : '');
+    // With nothing next there is no color to take, and no box.
+    case 'nextGroup': return tied && !of ? null : words(of ? (i.prefix ?? 'Next: ') + of.name : '');
     case 'playlistItem': return words((i.prefix ?? '') + s.itemName);
     default: return null;
   }

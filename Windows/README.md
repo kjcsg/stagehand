@@ -27,6 +27,8 @@ The Mac app leaves out what it doesn't know when it saves. So whatever only this
 - Words that shrink, grow or stay as set, or a box that takes their height; margins, line height and paragraph spacing; lines joined or split; letters filled with a picture or video, cut out, or showing what is behind them reversed or blurred
 - Timers that change color at times you set, and stop at zero or keep counting
 - An AI window that finds, writes and changes songs, slides, services, macros, timers and more, answers questions about the app, and runs the screens when it is allowed to. It uses the Claude Code installed on the computer, Claude with a key, or another model at an OpenAI-style address. The app works the same without it (`src/core/aitools.ts`, `src/main/ai`)
+- Boxes that turn in every editor, and places of their own for screens of another shape, such as an LED wall
+- Lists sorted by name, newest or oldest, and a stage layout changed live from the Outputs menu
 - Undo and redo in every editor, daily backups and restore
 
 ## Outputs and timing

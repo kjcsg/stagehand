@@ -10,24 +10,27 @@ import { ActionList } from './actions.tsx';
 import { call } from './bridge.ts';
 import { ChordLines } from './chords.tsx';
 import { MediaInspector } from './inspector.tsx';
+import { changeElement, elementAt, plainAt, slideAt, spread, themeAt } from '../core/sizes.ts';
+import { hasOwn, SizeBar, useSize } from './sizes.tsx';
 import { Board, Place } from './board.tsx';
 import { Check, ColorBox, Dialog, Field, MediaPicker, MenuButton, Num, Pick, Tabs, ThemePicker, TransitionBox } from './kit.tsx';
 import { Measure, useMeasured } from './words.tsx';
-import { boxOf, drawnBox, heldBy, nameOf, newObjects, ObjectLook } from './object.tsx';
+import { boxOf, drawnBox, heldBy, nameOf, newObjects, ObjectLook, placed, turnOf } from './object.tsx';
 import { Canvas, Element, Media, Slide } from './slide.tsx';
 
 const TABS = ['Object', 'Slide', 'Actions', 'Chords'] as const;
 
 export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentation; slideID: string; onClose: () => void }) {
-  const show = s.show, [d, setD] = useState(p), [sid, setSid] = useState(slideID), [pick, setPick] = useState<string>(), [tab, setTab] = useState<(typeof TABS)[number]>('Slide'), [screenID, setScreen] = useState(''), [inspect, setInspect] = useState<string>();
+  const show = s.show, [d, setD] = useState(p), [sid, setSid] = useState(slideID), [pick, setPick] = useState<string>(), [tab, setTab] = useState<(typeof TABS)[number]>('Slide'), size = useSize(show), [inspect, setInspect] = useState<string>();
   const [measured, measure] = useMeasured();
   const [hidden, setHidden] = useState<string[]>([]);
-  const all = d.groups.flatMap(g => g.slides), x = all.find(y => y.id === sid) ?? all[0], main = d.kind === 'announcement' ? 'announcements' : M.mainLayer(show), mainMedia = M.mainMediaLayer(show), layers = [...M.layersOf(show)].reverse();
-  const theme = themeFor(show, d, x), el = x?.elements.find(e => e.id === pick), screen = show.screens.find(c => c.id === screenID), look = screen && M.lookFor(show.looks.find(l => l.id === show.lookID), screen.id);
+  const all = d.groups.flatMap(g => g.slides), x = all.find(y => y.id === sid) ?? all[0], seen = x && size.key ? slideAt(x, size.key) : x, main = d.kind === 'announcement' ? 'announcements' : M.mainLayer(show), mainMedia = M.mainMediaLayer(show), layers = [...M.layersOf(show)].reverse();
+  const usual = themeFor(show, d, x), theme = size.key ? themeAt(usual, size.key) : usual, el = seen?.elements.find(e => e.id === pick), base = x?.elements.find(e => e.id === pick), screen = size.screen, look = screen && M.lookFor(show.looks.find(l => l.id === show.lookID), screen.id);
   const change = setD, undoing = useUndo({ d }, x => setD(x.d));
   const set = (y: M.Slide) => change({ ...d, groups: d.groups.map(g => ({ ...g, slides: g.slides.map(z => (z.id === y.id ? y : z)) })) }), edit = (y: Partial<M.Slide>) => set({ ...x, ...y });
-  const editEl = (y: Partial<M.SlideElement>) => el && edit({ elements: x.elements.map(e => (e.id === el.id ? { ...e, ...y } : e)) });
+  const editOne = (id: string, y: Partial<M.SlideElement>) => edit({ elements: x.elements.map(e => (e.id === id ? changeElement(e, size.key, placed(size.key ? elementAt(e, size.key) : e, theme, y)) : e)) }), editEl = (y: Partial<M.SlideElement>) => el && editOne(el.id, y);
   const add = (y: Partial<M.SlideElement>, layerID = el?.layerID) => { const e = M.element({ ...y, ...(layerID && layerID !== main ? { layerID } : {}) }); edit({ elements: [...x.elements, e] }); setPick(e.id); setTab('Object'); };
+  const twin = () => { const b = boxOf(base!, usual); add({ ...structuredClone(base!), rotation: turnOf(base!, usual), id: M.uuid(), box: { ...b, x: b.x + 40, y: b.y + 40 } }); };
   const save = async () => { if (d !== p) await call('update', d); onClose(); };
   const leave = () => { if (d === p || confirm('Throw away your changes?')) onClose(); };
   const mediaOn = (id: string) => (id === mainMedia ? x.media : x.layerMedia?.[id]);
@@ -42,11 +45,11 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
     const by = e.shiftKey ? 20 : 2, to = ({ ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] } as Record<string, number[]>)[e.key], b = drawnBox(el, theme, measured);
     if (to) { e.preventDefault(); editEl({ box: { ...b, x: b.x + to[0], y: b.y + to[1] } }); }
     if (e.key === 'Delete') { edit({ elements: x.elements.filter(y => y.id !== el.id) }); setPick(undefined); }
-    if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); add({ ...structuredClone(el), id: M.uuid(), box: { ...b, x: b.x + 40, y: b.y + 40 } }); }
+    if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); twin(); }
   };
   useEffect(() => { const f = (e: KeyboardEvent) => keys.current(e); addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, []);
   if (!x) return null;
-  const drawing = [...layers].reverse().filter(l => drawn(l.id)).map(l => ({ id: l.id, media: mediaOn(l.id) ?? theme.layerMedia?.[l.id], elements: M.partFor(x, l.id, main, screen?.id).elements }));
+  const drawing = [...layers].reverse().filter(l => drawn(l.id)).map(l => ({ id: l.id, media: mediaOn(l.id) ?? theme.layerMedia?.[l.id], elements: M.partFor(seen, l.id, main, screen?.id).elements }));
   const at = all.indexOf(x), inspected = inspect !== undefined ? (inspect === 'el' ? el?.source?.media?._0 : mediaOn(inspect)) : undefined;
 
   return <Dialog title={`Edit slides: ${d.name}`} size="full" onClose={save} footer={<>{undoing}<span className="grow muted">{pick ? 'Drag to move, pull a corner to resize. Hold Alt to turn snapping off. Arrow keys nudge.' : 'Click something on the slide to change it.'}</span><button onClick={leave}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
@@ -58,8 +61,8 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
             <MenuButton className="quiet" label="+" title={`Add to ${l.name}`} items={() => newObjects(y => add(y, l.id))} /></div>
           {[...els].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={e.id === pick} onClick={() => { setPick(e.id); setTab('Object'); }}>{nameOf(e)}{e.screenIDs?.length ? ' ◧' : ''}</button>)}
           <div className="row"><MediaPicker show={show} value={m} none={l.id === mainMedia ? 'Keeps what is playing' : 'No media'} set={v => setMedia(l.id, v)} />{m && <button title="Media settings" onClick={() => setInspect(l.id)}>⚙</button>}</div></div>; })}</div>
-      <div className="stage-side"><div className="row bar"><span className="muted">Slide {at + 1} of {all.length}</span><span className="grow" /><span className="muted">See it as</span><Pick label="See it as" value={screenID} set={setScreen} options={[{ id: '', title: 'Every layer' }, ...show.screens.filter(c => c.role === 'audience').map(c => ({ id: c.id, title: `${c.name}, ${c.width} × ${c.height}` }))]} /></div>
-        <Measure value={measure}><Board aspect={screen ? screen.width / screen.height : 16 / 9} pick={pick} setPick={id => { setPick(id); if (id) setTab('Object'); }} move={(id, box) => edit({ elements: x.elements.map(e => (e.id === id ? { ...e, box } : e)) })}
+      <div className="stage-side"><div className="row bar"><span className="muted">Slide {at + 1} of {all.length}</span></div><SizeBar size={size} show={show} role="audience" usual="Every layer, 1920 × 1080" own={hasOwn(size.key, x.elements)} spread={() => edit({ elements: x.elements.map(e => changeElement(e, size.key, { box: spread(boxOf(e, usual), size.aspect), rotation: turnOf(e, usual) })) })} plain={() => edit({ elements: x.elements.map(e => plainAt(e, size.key!)) })} />
+        <Measure value={measure}><Board aspect={size.aspect} turn={(id, rotation) => editOne(id, { rotation })} pick={pick} setPick={id => { setPick(id); if (id) setTab('Object'); }} move={(id, box) => editOne(id, { box })}
           items={drawing.flatMap(l => l.elements).map(e => heldBy(e, theme, measured))} under={<>{!drawing.some(l => l.media) && <>{theme.background.a > 0 && <div className="fill" style={{ background: M.css(theme.background) }} />}{theme.media && <Media m={theme.media} live={false} />}</>}
             {drawing.map(l => <div key={l.id} className="fill">{l.media && <Media m={l.media} live={false} />}{l.id === main && x.background && <div className="fill" style={{ background: M.css(x.background) }} />}
               <div className="fill"><Canvas top><div className="canvas">{l.id === main && theme.elements?.map(e => <Element key={e.id} e={e} theme={theme} themeBox={false} live={false} />)}{l.elements.map(e => <Element key={e.id} e={e} theme={theme} live={false} />)}</div></Canvas></div></div>)}</>} /></Measure></div>
@@ -70,9 +73,9 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
           <Field label="Layer"><Pick label="Layer" value={el.layerID ?? main} set={v => editEl({ layerID: v === main ? undefined : v })} options={layers.map(l => ({ id: l.id, title: l.name + (l.id === main ? ' (main)' : '') }))} /></Field>
           <div className="field"><span>Outputs</span><div><Check label="Every output with this layer" on={!el.screenIDs?.length} set={v => editEl({ screenIDs: v ? undefined : show.screens.slice(0, 1).map(c => c.id) })} />
             {!!el.screenIDs?.length && show.screens.filter(c => c.role === 'audience').map(c => <Check key={c.id} label={c.name} on={el.screenIDs!.includes(c.id)} set={v => { const n = v ? [...el.screenIDs!, c.id] : el.screenIDs!.filter(y => y !== c.id); if (n.length) editEl({ screenIDs: n }); }} />)}</div></div>
-          <Place b={drawnBox(el, theme, measured)} set={box => editEl({ box })} />
+          <Place b={drawnBox(el, theme, measured)} set={box => editEl({ box })} turn={turnOf(el, theme)} setTurn={rotation => editEl({ rotation })} off={size.off} />
           <ObjectLook el={el} set={editEl} show={show} theme={theme} plain drawn={measured[el.id]?.k} inspect={() => setInspect('el')} />
-          <div className="row"><button onClick={() => { const n = x.elements.filter(e => e !== el); edit({ elements: [...n, el] }); }}>To front</button><button onClick={() => { const n = x.elements.filter(e => e !== el); edit({ elements: [el, ...n] }); }}>To back</button><button onClick={() => add({ ...structuredClone(el), id: M.uuid(), box: { ...boxOf(el, theme), x: boxOf(el, theme).x + 40 } })}>Duplicate</button><button className="danger" onClick={() => { edit({ elements: x.elements.filter(e => e !== el) }); setPick(undefined); }}>Delete</button></div></>)}
+          <div className="row"><button onClick={() => { const n = x.elements.filter(e => e !== base); edit({ elements: [...n, base!] }); }}>To front</button><button onClick={() => { const n = x.elements.filter(e => e !== base); edit({ elements: [base!, ...n] }); }}>To back</button><button onClick={twin}>Duplicate</button><button className="danger" onClick={() => { edit({ elements: x.elements.filter(e => e !== base) }); setPick(undefined); }}>Delete</button></div></>)}
         {tab === 'Slide' && <>
           <Field label="Label"><input value={x.label} onChange={e => edit({ label: e.target.value })} /></Field>
           <div className="field"><span>Theme</span><ThemePicker show={show} value={x.themeID} set={themeID => edit({ themeID })} none="Follow Presentation Theme" slide={x} /></div>

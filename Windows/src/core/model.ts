@@ -7,6 +7,7 @@
 // Objects are kept as they were read, unknown keys included, so opening a library here never drops something
 // only the Mac app understands. The fill functions add what is missing; they never remove.
 
+import type { BySize } from './sizes.ts';
 export const CANVAS = { w: 1920, h: 1080 };
 
 export interface RGBA { r: number; g: number; b: number; a: number }
@@ -87,6 +88,8 @@ export interface SlideElement {
   layerID?: string;
   /** Only on these screens; none is every screen that shows the layer. */
   screenIDs?: string[];
+  /** Its place on screens of another shape, by shape. Only this version writes it. */
+  bySize?: BySize;
 }
 
 export interface Transition { kind: 'cut' | 'dissolve' | 'dip' | 'push' | 'cover' | 'wipe' | 'zoom'; duration: number; direction: 'left' | 'right' | 'up' | 'down' }
@@ -125,7 +128,11 @@ export interface PlaySlide { index: number; groupIndex: number; slideIndex: numb
 
 export interface Theme { id: string; name: string; text: TextStyle; textBox: Box; background: RGBA; media?: MediaRef; folder?: string; layerMedia?: Record<string, MediaRef>;
   /** Pictures, shapes and fixed words behind the slide's own. Only this version writes them. */
-  elements?: SlideElement[] }
+  elements?: SlideElement[];
+  /** How far the words are turned. */
+  textTurn?: number;
+  /** Its place on screens of another shape, by shape. Only this version writes it. */
+  bySize?: BySize; }
 
 export type PlaylistItemKind = { presentation?: { _0: string }; header?: { _0: string }; media?: { _0: MediaRef }; placeholder?: { _0: string } };
 export interface PlaylistItem { id: string; kind: PlaylistItemKind; arrangementID?: string; color?: RGBA; label?: string }
@@ -165,11 +172,16 @@ export interface StageItem {
   of?: 'music';
   /** What a text style has beyond the fields above. Only this version writes it. */
   more?: Partial<TextStyle>;
+  rotation?: number;
+  /** A group's box takes the group's color. When it isn't said, one that has a color does. */
+  groupColor?: boolean;
+  /** Its place on screens of another shape, by shape. Only this version writes it. */
+  bySize?: BySize;
 }
 /** `extras` are plain words, shapes and pictures; `shape` is the size of the screen it was made for. Only this version writes those. */
 export interface StageLayout { id: string; name: string; background: RGBA; items: StageItem[]; folder?: string; extras?: SlideElement[]; shape?: { w: number; h: number } }
 export interface Prop { id: string; name: string; elements: SlideElement[]; autoClear?: number }
-export interface MessageDef { id: string; name: string; template: string; style: TextStyle; box: Box; fill: RGBA }
+export interface MessageDef { id: string; name: string; template: string; style: TextStyle; box: Box; fill: RGBA; rotation?: number; bySize?: BySize }
 export interface ServiceTime { id: string; weekday: number; hour: number; minute: number }
 export interface TimerDef {
   id: string; name: string; kind: 'countdown' | 'countdownToTime' | 'elapsed' | 'toNextService';
@@ -189,7 +201,7 @@ export interface LowerThird {
 export interface NamedColor { name: string; color: RGBA; key?: string }
 export interface Copyright { on: boolean; where: 'first' | 'last' | 'both' | 'every'; license: string; size: number;
   /** How it looks and what it says, once it has been designed. */
-  words?: string; style?: TextStyle; box?: Box; fill?: RGBA }
+  words?: string; style?: TextStyle; box?: Box; fill?: RGBA; rotation?: number; bySize?: BySize }
 export const copyrightOf = (s: ShowConfig): Copyright => ({ on: false, where: 'first', license: '', size: 24, ...s.copyright });
 
 /** Music that plays one track after another. */

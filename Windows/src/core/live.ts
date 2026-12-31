@@ -132,11 +132,12 @@ export class Live {
         if (show.looks.some(l => l.id === v._0)) { this.lib.setLook(v._0); this.set({ stageLayouts: {} }); }
         return;
       case 'setStageLayout': {
-        if (!show.stageLayouts.some(l => l.id === v.layout)) return;
+        // No layout goes back to the look's own.
+        if (v.layout && !show.stageLayouts.some(l => l.id === v.layout)) return;
         const next = { ...this.state.stageLayouts };
         // An output that wasn't set up when this was made is known by its name.
         const known = v.screen && show.screens.some(s => s.id === v.screen), on = known || !v.screenName ? v.screen : show.screens.find(s => s.name.toLowerCase() === v.screenName.toLowerCase())?.id ?? '-';
-        for (const s of show.screens) if (s.role === 'stage' && (!on || s.id === on)) next[s.id] = v.layout;
+        for (const s of show.screens) if (s.role === 'stage' && (!on || s.id === on)) { if (v.layout) next[s.id] = v.layout; else delete next[s.id]; }
         return this.set({ stageLayouts: next });
       }
       case 'macro': {

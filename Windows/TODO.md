@@ -12,6 +12,7 @@
 - [ ] ProPresenter text margins and line options: which side or choice each number means isn't known yet
 - [ ] Reversed and blurred letters appear only once a fade has ended
 - [ ] Click-by-click builds
+- [ ] Turned boxes from ProPresenter, and theme backgrounds past the 16:9 area on other shapes
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
 - [ ] DeckLink, edge-blended canvases (streaming isn't needed: the ATEM does it)
 - [ ] Find the smoothest way to bring songs in from MultiTracks and SongSelect
@@ -20,6 +21,7 @@
 ## To check on real equipment and accounts
 
 - [ ] Key and fill on the ATEM, frame for frame
+- [ ] The upper third on the left and right LED walls, spread to their shape
 - [ ] LED wall: one 2304 x 960 NDI feed split into left and right, and NDI sound
 - [ ] Center and stage displays over HDMI
 - [ ] Sound on looping videos with several outputs on

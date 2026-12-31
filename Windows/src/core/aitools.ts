@@ -251,11 +251,12 @@ function valued(c: AIContext, kind: Kind, was: Any, values: Any, added: string[]
 const HOW = `Values by kind. Colors are #RRGGBB or #RRGGBBAA. Places are on a canvas of 1920 by 1080.
 macro: color, moment (true or false); what it does goes in actions.
 timer: kind (countdown, countdownToTime, elapsed, toNextService), duration (seconds or "5:00"), target ("10:30"), allowsOverrun (keeps counting past zero), colors ([{at: "2:00", color: "#FF9F0A"}, {at: 0, color: "#FF453A"}]).
-theme: text (size, color, font, weight, hAlign, vAlign, uppercase, shadow, outline, ...), textBox {x,y,w,h}, background, folder.
+theme: text (size, color, font, weight, hAlign, vAlign, uppercase, shadow, outline, ...), textBox {x,y,w,h}, textTurn (degrees), background, folder.
 overlay: elements, a list; read one first to see how they are written. autoClear in seconds.
 message: template with {fields}, fill, style, box.
 look: screens, by output name: {"Center": {"layers": ["Slide", "Media"], "theme": "Lyrics", "stage_layout": null}}.
-stage_layout: items and extras, lists; read one first.
+stage_layout: items and extras, lists; read one first. An item has rotation in degrees, and groupName and nextGroup have groupColor (true takes the color of the group).
+bySize, on themes, elements, items and messages, holds places for screens of another shape than 16:9, by width divided by height with two decimals: {"1.20": {"box": {x,y,w,h}, "turn": 0, "style": {"size": 90}}}. A 1152 by 960 screen shows x 0 to 1920 and y -260 to 1340.
 lower_third: read one first.`;
 
 const removed = (c: AIContext, kind: Kind, id: string): Partial<M.ShowConfig> => ({ [LISTS[kind]]: (c.lib.show[LISTS[kind]] as Any[]).filter(x => x.id !== id) });

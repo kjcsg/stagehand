@@ -2,14 +2,15 @@
 // and the copyright line.
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
+import { covers, fromSeen, pulled, reach, seenPlace, wound } from '../core/sizes.ts';
 import { CHECKER, Field, Num } from './kit.tsx';
 
 export interface Held { id: string; box: M.Box; turn?: number; locked?: boolean; /** Keeps its shape when a corner is pulled. */ keep?: boolean; /** Shown in an empty frame. */ hint?: string }
 
 /** `under` fills the whole screen; `children` sit on the 1920 by 1080 canvas. The dashed frame is that canvas; past it only this shape of screen shows. */
-export function Board({ aspect = 16 / 9, items, pick, setPick, move, under, children, background = CHECKER }: { aspect?: number; items: Held[]; pick?: string; setPick: (id?: string) => void; move: (id: string, b: M.Box) => void; under?: ReactNode; children?: ReactNode; background?: string }) {
+export function Board({ aspect = 16 / 9, items, pick, setPick, move, turn, under, children, background = CHECKER }: { aspect?: number; items: Held[]; pick?: string; setPick: (id?: string) => void; move: (id: string, b: M.Box) => void; /** Gives what is picked a handle to turn it by. */ turn?: (id: string, degrees: number) => void; under?: ReactNode; children?: ReactNode; background?: string }) {
   const ref = useRef<HTMLDivElement>(null), [k, setK] = useState(0), [lines, setLines] = useState<{ x?: number; y?: number }>({});
-  const W = aspect >= 16 / 9 ? 1080 * aspect : 1920, H = aspect >= 16 / 9 ? 1080 : 1920 / aspect, ox = (W - 1920) / 2, oy = (H - 1080) / 2;
+  const { w: W, h: H, x: ox, y: oy } = reach(aspect);
   useLayoutEffect(() => { const e = ref.current!, f = () => setK(Math.max(0, Math.min((e.clientWidth - 16) / W, (e.clientHeight - 16) / H))); f(); const o = new ResizeObserver(f); o.observe(e); return () => o.disconnect(); }, [W, H]);
   const sel = items.find(e => e.id === pick);
   const grab = (e: PointerEvent, el: Held, hx = 0, hy = 0) => {
@@ -19,7 +20,7 @@ export function Board({ aspect = 16 / 9, items, pick, setPick, move, under, chil
     const b = el.box, from = { x: e.clientX, y: e.clientY }, t = e.currentTarget as HTMLElement;
     t.setPointerCapture(e.pointerId);
     let moved = false;
-    const others = items.filter(x => x.id !== el.id).map(x => x.box);
+    const others = items.filter(x => x.id !== el.id).map(x => covers(x.box, x.turn));
     const xs = [-ox, 0, 120, 960, 1800, 1920, 1920 + ox, ...others.flatMap(o => [o.x, o.x + o.w])], ys = [-oy, 0, 90, 540, 990, 1080, 1080 + oy, ...others.flatMap(o => [o.y, o.y + o.h])];
     const drag = (m: globalThis.PointerEvent) => {
       const dx = (m.clientX - from.x) / k, dy = (m.clientY - from.y) / k;
@@ -28,9 +29,16 @@ export function Board({ aspect = 16 / 9, items, pick, setPick, move, under, chil
       let n = { ...b };
       const guide: { x?: number; y?: number } = {}, snap = (v: number, to: number[]) => (m.altKey ? undefined : to.find(q => Math.abs(q - v) < 8 / k));
       if (!hx && !hy) {
-        n.x += dx; n.y += dy;
+        // A turned thing snaps by the edges people see.
+        const c = covers(b, el.turn), px = c.x - b.x, py = c.y - b.y; n = { ...c, x: c.x + dx, y: c.y + dy };
         for (const f of [0.5, 0, 1]) { const g = snap(n.x + n.w * f, xs); if (g !== undefined) { n.x = g - n.w * f; guide.x = g; break; } }
         for (const f of [0.5, 0, 1]) { const g = snap(n.y + n.h * f, ys); if (g !== undefined) { n.y = g - n.h * f; guide.y = g; break; } }
+        n = { ...b, x: n.x - px, y: n.y - py };
+      } else if (el.turn) {
+        const c = Math.cos((el.turn * Math.PI) / 180), s = Math.sin((el.turn * Math.PI) / 180), ax = dx * c + dy * s, ay = dy * c - dx * s;
+        const by = { l: hx < 0 ? Math.min(ax, b.w - 20) : 0, r: hx > 0 ? Math.max(ax, 20 - b.w) : 0, t: hy < 0 ? Math.min(ay, b.h - 20) : 0, b: hy > 0 ? Math.max(ay, 20 - b.h) : 0 };
+        if (hx && hy && (m.shiftKey || el.keep)) { const h = ((b.w - by.l + by.r) * b.h) / b.w; if (hy < 0) by.t = b.h - h; else by.b = h - b.h; }
+        n = pulled(b, el.turn, by);
       } else {
         let l = b.x, r = b.x + b.w, u = b.y, d = b.y + b.h;
         if (hx < 0) { l += dx; const g = snap(l, xs); if (g !== undefined) l = guide.x = g; } if (hx > 0) { r += dx; const g = snap(r, xs); if (g !== undefined) r = guide.x = g; }
@@ -44,19 +52,34 @@ export function Board({ aspect = 16 / 9, items, pick, setPick, move, under, chil
     const up = () => { t.removeEventListener('pointermove', drag); t.removeEventListener('pointerup', up); setLines({}); };
     t.addEventListener('pointermove', drag); t.addEventListener('pointerup', up);
   };
+  const spin = (e: PointerEvent, el: Held) => {
+    if (e.button || !turn) return;
+    e.stopPropagation();
+    const t = e.currentTarget as HTMLElement, r = (t.closest('.guides') as HTMLElement).getBoundingClientRect(), cx = r.left + (el.box.x + el.box.w / 2) * k, cy = r.top + (el.box.y + el.box.h / 2) * k;
+    t.setPointerCapture(e.pointerId);
+    const drag = (m: globalThis.PointerEvent) => { let d = (Math.atan2(m.clientY - cy, m.clientX - cx) * 180) / Math.PI + 90; const near = Math.round(d / 45) * 45; if (m.shiftKey) d = Math.round(d / 15) * 15; else if (!m.altKey && Math.abs(d - near) < 4) d = near; turn(el.id, wound(d)); };
+    const up = () => { t.removeEventListener('pointermove', drag); t.removeEventListener('pointerup', up); };
+    t.addEventListener('pointermove', drag); t.addEventListener('pointerup', up);
+  };
+  // The arrows of a handle point the way its side moves, however the box is turned.
+  const cursor = (hx: number, hy: number, d = 0) => ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][((Math.round(((Math.atan2(hy, hx) * 180) / Math.PI + d) / 45) % 4) + 4) % 4];
   const at = (b: M.Box) => ({ left: b.x, top: b.y, width: b.w, height: b.h });
   return <div ref={ref} className="edit-area" onPointerDown={() => setPick(undefined)}><div className="edit-screen" data-testid="edit-screen" style={{ width: W * k, height: H * k, background }}>
     {k > 0 && <div style={{ position: 'absolute', width: W, height: H, transform: `scale(${k})`, transformOrigin: '0 0' }}>
       {under}<div className="canvas" style={{ left: ox, top: oy }}>{children}
-        {items.map(e => <div key={e.id}>{e.hint && <div className="empty-box" style={at(e.box)}>{e.hint}</div>}<div className="hit" data-hit={e.id} style={{ ...at(e.box), transform: e.turn ? `rotate(${e.turn}deg)` : undefined }} onPointerDown={v => grab(v, e)} /></div>)}</div>
+        {items.map(e => <div key={e.id}>{e.hint && <div className="empty-box" style={{ ...at(e.box), transform: e.turn ? `rotate(${e.turn}deg)` : undefined }}>{e.hint}</div>}<div className="hit" data-hit={e.id} style={{ ...at(e.box), transform: e.turn ? `rotate(${e.turn}deg)` : undefined }} onPointerDown={v => grab(v, e)} /></div>)}</div>
       <div className="canvas guides" style={{ left: ox, top: oy, outlineWidth: 1 / k }}>
         {lines.x !== undefined && <i style={{ left: lines.x, top: -oy, width: 2 / k, height: H }} />}{lines.y !== undefined && <i style={{ top: lines.y, left: -ox, height: 2 / k, width: W }} />}
         {sel && <div className="picked-box" style={{ ...at(sel.box), transform: sel.turn ? `rotate(${sel.turn}deg)` : undefined, outlineWidth: 2 / k }}>
-          {!sel.locked && [-1, 0, 1].flatMap(hy => [-1, 0, 1].map(hx => (hx || hy) && <span key={`${hx}${hy}`} className="handle" style={{ width: 12 / k, height: 12 / k, left: `calc(${(hx + 1) * 50}% - ${6 / k}px)`, top: `calc(${(hy + 1) * 50}% - ${6 / k}px)`, cursor: hx && hy ? (hx === hy ? 'nwse-resize' : 'nesw-resize') : hx ? 'ew-resize' : 'ns-resize' }} onPointerDown={v => grab(v, sel, hx, hy)} />))}</div>}
+          {!sel.locked && [-1, 0, 1].flatMap(hy => [-1, 0, 1].map(hx => (hx || hy) !== 0 && <span key={`${hx}${hy}`} className="handle" style={{ width: 12 / k, height: 12 / k, left: `calc(${(hx + 1) * 50}% - ${6 / k}px)`, top: `calc(${(hy + 1) * 50}% - ${6 / k}px)`, cursor: cursor(hx, hy, sel.turn) }} onPointerDown={v => grab(v, sel, hx, hy)} />))}
+          {turn && !sel.locked && sel.turn !== undefined && (() => { const out = covers(sel.box, sel.turn).y + oy < 46 / k && Math.abs(sel.turn) < 60; return <span className="handle spin" title="Drag to turn. Shift turns in steps." style={{ width: 16 / k, height: 16 / k, left: `calc(50% - ${8 / k}px)`, top: out ? 14 / k : -34 / k }} onPointerDown={v => spin(v, sel)} />; })()}</div>}
       </div></div>}
   </div></div>;
 }
 
-export function Place({ b, set }: { b: M.Box; set: (b: M.Box) => void }) {
-  return <div className="row four">{(['x', 'y', 'w', 'h'] as const).map((k, i) => <Field key={k} label={['Left', 'Top', 'Width', 'Height'][i]}><Num label={['Left', 'Top', 'Width', 'Height'][i]} value={Math.round(b[k])} min={i < 2 ? -4000 : 10} max={8000} set={v => set({ ...b, [k]: v })} /></Field>)}</div>;
+/** Where it is, as seen on the screen being looked at: `off` is that screen's corner on the canvas. */
+export function Place({ b, set, turn, setTurn, off = { x: 0, y: 0 } }: { b: M.Box; set: (b: M.Box) => void; turn?: number; setTurn?: (d: number) => void; off?: { x: number; y: number } }) {
+  const s = seenPlace(b, turn), p = { ...s, x: s.x + off.x, y: s.y + off.y };
+  return <><div className="row four">{(['x', 'y', 'w', 'h'] as const).map((k, i) => <Field key={k} label={['Left', 'Top', 'Width', 'Height'][i]}><Num label={['Left', 'Top', 'Width', 'Height'][i]} value={Math.round(p[k])} min={i < 2 ? -4000 : 10} max={8000} set={v => { const n = { ...p, [k]: v }; set(fromSeen({ ...n, x: n.x - off.x, y: n.y - off.y }, turn)); }} /></Field>)}</div>
+    {setTurn && <div className="row turner"><Field label="Turned"><Num label="Turned" value={turn ?? 0} min={-180} max={180} set={v => setTurn(wound(v))} /></Field><button onClick={() => setTurn(wound((turn ?? 0) - 90))}>↺ 90° left</button><button onClick={() => setTurn(wound((turn ?? 0) + 90))}>↻ 90° right</button></div>}</>;
 }

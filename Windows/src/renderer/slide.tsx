@@ -102,7 +102,7 @@ function Shape({ e }: { e: M.SlideElement }) {
 
 export function Element({ e, theme, themeBox = true, live, start, clock }: { e: M.SlideElement; theme: M.Theme; themeBox?: boolean; live: boolean; start?: number; clock?: Clock }) {
   // Words in the usual box follow the theme's, so a lower third theme moves them down.
-  const st = M.styleOf(e, theme.text), fit = M.fitOf(st), [high, setHigh] = useState<number>(), set = themeBox && e.kind === 'text' && M.isSafe(e.box) ? theme.textBox : e.box;
+  const st = M.styleOf(e, theme.text), fit = M.fitOf(st), [high, setHigh] = useState<number>(), follows = themeBox && e.kind === 'text' && M.isSafe(e.box), set = follows ? theme.textBox : e.box, turned = e.rotation || (follows ? theme.textTurn : 0);
   const m = st.margins, pad = e.kind !== 'text' || st.scroll ? undefined : m ? `${m.t}px ${m.r}px ${m.b}px ${m.l}px` : e.fill ? '16px' : '0';
   const b = e.kind === 'text' && !st.scroll && fit === 'box' && high !== undefined ? M.tall(set, st.vAlign, high) : set, r = Math.min(e.cornerRadius, b.w / 2, b.h / 2);
   const src = e.source?.media?._0, ds = e.dropShadow, soft = e.feather * 2;
@@ -114,7 +114,7 @@ export function Element({ e, theme, themeBox = true, live, start, clock }: { e: 
     {src && <div className="fill" style={{ borderRadius: r, overflow: 'hidden' }}><Media m={src} live={live} startedAt={start} /></div>}
     {e.stroke && e.strokeWidth > 0 && <div className="fill" style={{ border: `${e.strokeWidth}px solid ${M.css(e.stroke)}`, borderRadius: r }} />}</div>;
   const fade = (d: string) => `linear-gradient(to ${d}, transparent, #000 ${soft}px, #000 calc(100% - ${soft}px), transparent)`;
-  const turn = [e.rotation && `rotate(${e.rotation}deg)`, (e.flipX || e.flipY) && `scale(${e.flipX ? -1 : 1}, ${e.flipY ? -1 : 1})`];
+  const turn = [turned && `rotate(${turned}deg)`, (e.flipX || e.flipY) && `scale(${e.flipX ? -1 : 1}, ${e.flipY ? -1 : 1})`];
   return <div style={{
     position: 'absolute', left: b.x, top: b.y, width: b.w, height: b.h, opacity: e.opacity, transform: turn.filter(Boolean).join(' ') || undefined,
     filter: ds ? `drop-shadow(${ds.x ?? 0}px ${ds.y ?? 4}px ${ds.blur ?? 10}px ${M.css(ds.color ?? M.BLACK)})` : undefined,

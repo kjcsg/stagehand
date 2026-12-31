@@ -1,6 +1,7 @@
 // One presentation in the middle of the window: its header and its slides. A service shows one after another.
 import { memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
+import { dark } from '../core/sizes.ts';
 import { themeFor } from '../core/view.ts';
 import type { Turn } from '../core/live.ts';
 import { ArrangeButton, SlideshowButton } from './arrange.tsx';
@@ -11,7 +12,7 @@ import { Canvas, Slide } from './slide.tsx';
 import { OwnTransition } from './transitions.tsx';
 
 /** Whether dark letters read better on a color. */
-export const dark = (c: M.RGBA) => c.r * 0.3 + c.g * 0.59 + c.b * 0.11 > 0.42;
+export { dark };
 
 const Thumb = memo(function Thumb({ x, tag, theme, live, turn, fire, edit, menu, drop, actions }: { x: M.PlaySlide; tag?: M.RGBA; theme: M.Theme; live: boolean; turn?: Turn; fire: (i: number) => void; edit: () => void; menu: (e: MouseEvent) => void; drop: (e: DragEvent) => void; actions: { text: string; color?: M.RGBA }[] }) {
   // Macros are shown in their own colors; past three, and for everything else, a count.
