@@ -4,11 +4,12 @@ import * as M from '../core/model.ts';
 import type { AppState, Backup, TestPicture, UpdateNews } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { Media } from './slide.tsx';
-import { ClockTime, ColorBox, Dialog, editShow, Field, MediaPicker, message, Name, Num, Pick, Slider, TransitionBox } from './kit.tsx';
+import { Check, ClockTime, ColorBox, Dialog, editShow, Field, MediaPicker, message, Name, Num, Pick, Slider, TransitionBox } from './kit.tsx';
+import type { Route } from '../core/mix.ts';
 import { copyrightBox, copyrightWords } from '../core/view.ts';
 import { Designer } from './object.tsx';
 import { Pattern } from './patterns.tsx';
-import { Card, Row, Switch } from './card.tsx';
+import { Card, Row, Secret, Switch } from './card.tsx';
 import { Devices, Inputs, Network } from './reach.tsx';
 import { BiblePage } from './bibles.tsx';
 
@@ -33,7 +34,7 @@ const Later = ({ children }: { children: ReactNode }) => <div className="set-car
 const FITS = [{ id: 'fill' as const, title: 'Fill the screen' }, { id: 'fit' as const, title: 'Show all of it' }, { id: 'stretch' as const, title: 'Stretch' }];
 const size = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 
-export function Settings({ s, onClose, screens, looks, say, importSongs, importPro, start }: { s: AppState; onClose: () => void; screens: () => void; looks: () => void; say: (t: string) => void; importSongs: () => void; importPro: () => void; start?: string }) {
+export function Settings({ s, onClose, screens, looks, say, importSongs, importPro, plan, start }: { plan: () => void; s: AppState; onClose: () => void; screens: () => void; looks: () => void; say: (t: string) => void; importSongs: () => void; importPro: () => void; start?: string }) {
   const [page, setPage] = useState(start ?? 'General'), [find, setFind] = useState(''), [error, setError] = useState(''), show = s.show, prefs = s.prefs, video = prefs.newVideo ?? {}, set = (p: Partial<AppState['prefs']>) => void call('setPrefs', p);
   const run = (p: Promise<unknown>, done?: string) => { setError(''); return p.then(() => { if (done) say(done); }, e => setError(message(e))); };
   const [copying, setCopying] = useState(false), copyNow = (ask: boolean) => { setCopying(true); void run(call('copyLibrary', ask).then(r => { if (r) say(`Copied ${r.copied} files. ${r.same} were already there.`); })).then(() => setCopying(false)); };
@@ -60,12 +61,20 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
         <Card title="New pictures"><Row title="Fit"><Pick label="New pictures fit" value={prefs.newImage?.fit ?? 'fill'} set={fit => set({ newImage: { fit } })} options={FITS} /></Row></Card>
         <Card title="New videos"><Row title="Fit"><Pick label="New videos fit" value={video.fit ?? 'fill'} set={fit => set({ newVideo: { ...video, fit } })} options={FITS} /></Row><Row title="At the end"><Pick label="New videos end" value={video.end ?? 'loop'} set={end => set({ newVideo: { ...video, end } })} options={[{ id: 'loop', title: 'Loop' }, { id: 'hold', title: 'Stop on the last frame' }, { id: 'clear', title: 'Clear itself' }]} /></Row><Switch title="Start muted" on={!!video.muted} set={muted => set({ newVideo: { ...video, muted } })} /></Card>
         <p className="muted">You can also drop files, or a whole ProPresenter library folder, onto the main window.</p><div className="row"><button className="primary" onClick={importSongs}>Import songs…</button><button onClick={importPro}>Import from ProPresenter…</button></div></>}
-      {page === 'Integrations' && <Later>MultiTracks and Planning Center songs, and more Bible translations: CSB, NIV, NLT, ESV and AMP.</Later>}
+      {page === 'Integrations' && <Integrations s={s} plan={plan} bibles={() => setPage('Bibles')} />}
       {page === 'Sync' && <><Card title="Copy everything"><Row title={prefs.copyFolder ?? 'Nowhere chosen yet'} note={prefs.copiedAt ? `Last copied ${new Date(prefs.copiedAt).toLocaleString()}` : 'The whole library and its media, on another drive or a share.'}><button onClick={() => copyNow(true)}>Choose…</button><button className="primary" disabled={copying} onClick={() => copyNow(false)}>{copying ? 'Copying…' : 'Copy now'}</button></Row><p className="muted">Only new and changed files are copied. Nothing is ever deleted from the copy. To use it, open its folder with Change… in General.</p></Card>
         <Card><Row title="Share one library" note="The library folder can be on a network share. One computer saves at a time, and the others are told it's in use."><button onClick={() => void call('chooseLibrary')}>Use another folder…</button></Row></Card><Later>Keeping separate copies on several computers up to date with each other.</Later></>}
       {page === 'Groups' && <Kinds title="Group" note="Colors for new groups, by how their name starts. Groups already in your songs keep theirs. A key jumps to the group with exactly that name in the open song, and pressing it again goes to the next one." keys from={() => { const l = [...(show.sections ?? M.SECTIONS)]; for (const g of s.presentations.filter(p => p.kind === 'song').flatMap(p => p.groups)) { const n = g.name.trim(), at = l.findIndex(x => x.name.toLowerCase() === n.toLowerCase()); if (n && at < 0) l.push({ name: n, color: g.color }); } editShow({ sections: l }); }} value={show.sections ?? M.SECTIONS} set={sections => editShow({ sections })} usual={() => editShow({ sections: undefined })} />}
       {page === 'Slide labels' && <Kinds title="Label" note="Right-click a slide and choose Label to use one." from={() => { const l = [...(show.labels ?? [])]; for (const x of s.presentations.flatMap(p => p.groups.flatMap(g => g.slides))) if (x.label.trim() && !l.some(y => y.name === x.label)) l.push({ name: x.label, color: M.hex('#6B747D')! }); editShow({ labels: l }); }} value={show.labels ?? []} set={labels => editShow({ labels })} />}
     </div></div></Dialog>;
+}
+
+function Integrations({ s, plan, bibles }: { s: AppState; plan: () => void; bibles: () => void }) {
+  const [ok, setOk] = useState(''), ready = s.keys.includes('pcoID') && s.keys.includes('pcoSecret');
+  return <><Card title="Planning Center"><p className="muted">Brings a plan over as a service, with its songs, keys and order. At <span className="pickable">api.planningcenteronline.com</span>, sign in and make a Personal Access Token. It has two parts.</p><Secret s={s} id="pcoID" title="Client ID" onSaved={() => setOk('')} /><Secret s={s} id="pcoSecret" title="Secret" onSaved={() => setOk('')} />
+      {ready && <Row title="Connection" note={ok}><button onClick={() => { setOk('Asking…'); void call('planTypes').then(l => setOk(`It works. Service types: ${l.map(t => t.name).join(', ') || 'none'}.`), e => setOk(message(e))); }}>Try it</button><button className="primary" onClick={plan}>Bring in a plan…</button></Row>}</Card>
+    <Card title="SongSelect and MultiTracks"><p className="muted">This app can't ask them for songs by itself. New, at the top of the main window, looks a song up on their sites in your web browser. Paste what you copy there, or drop in the text or ProPresenter file you download; the title, author and CCLI number come along.</p></Card>
+    <Card title="Bibles"><Row title="ESV, NIV, NLT, CSB, Amplified and free ones"><button onClick={bibles}>Open Bibles</button></Row></Card></>;
 }
 
 function General({ s }: { s: AppState }) {
@@ -101,11 +110,15 @@ function Updates({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>)
 function Audio({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>) => void }) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]), p = s.prefs;
   useEffect(() => { const f = () => void navigator.mediaDevices.enumerateDevices().then(l => setDevices(l.filter(d => d.kind === 'audiooutput'))); f(); navigator.mediaDevices.addEventListener('devicechange', f); return () => navigator.mediaDevices.removeEventListener('devicechange', f); }, []);
+  const [most, setMost] = useState(2);
+  useEffect(() => { const a = new AudioContext(); void Promise.resolve((a as any).setSinkId?.(p.soundDevice ?? '')).catch(() => {}).then(() => { setMost(Math.max(2, Math.min(64, a.destination.maxChannelCount))); void a.close(); }); }, [p.soundDevice]);
+  const route = (kind: 'video' | 'music', name: string) => { const r = p.routes?.[kind] ?? {}, to = (x: Partial<Route>) => set({ routes: { ...p.routes, [kind]: { ...r, ...x } } }), side = (what: 'left' | 'right', usual: number) => <Pick label={`${name}: ${what}`} value={String(r[what] ?? usual)} set={v => to({ [what]: Number(v) })} options={Array.from({ length: Math.max(most, (r[what] ?? 0) + 1) }, (_, i) => ({ id: String(i), title: `${what === 'left' ? 'Left' : 'Right'} to ${i + 1}${i >= most ? ' (not on this device)' : ''}` }))} />; return <><Row title={name}>{side('left', 0)}{side('right', 1)}<Check label="Mono" on={!!r.mono} set={mono => to({ mono })} /><Num label={`${name}: delay in milliseconds`} value={r.delay ?? 0} max={5000} set={delay => to({ delay })} /><small>ms late</small></Row></>; };
   const device = (label: string, value: string | undefined, to: (v?: string) => void) => <Row title="Device"><Pick label={label} value={value ?? ''} set={v => to(v || undefined)} options={[{ id: '', title: "This computer's default output" }, ...devices.filter(d => d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => ({ id: d.deviceId, title: d.label || `Output ${i + 1}` }))]} /></Row>;
   return <><Card title="Main"><p className="muted">What the room hears.</p>{device('Main sound device', p.soundDevice, soundDevice => set({ soundDevice }))}
     <Slider label="Video level" value={p.videoVolume} set={videoVolume => set({ videoVolume })} min={0} max={1} reset={1} unit="%" /><Slider label="Music level" value={p.musicVolume} set={musicVolume => set({ musicVolume })} min={0} max={1} reset={1} unit="%" /></Card>
     <Card title="Preview"><p className="muted">What you hear when you play something in its media settings.</p>{device('Preview sound device', p.previewDevice, previewDevice => set({ previewDevice }))}<Slider label="Level" value={p.previewVolume ?? 1} set={previewVolume => set({ previewVolume })} min={0} max={1} reset={1} unit="%" /></Card>
-    <Later>Sound over NDI, sound delay, and choosing which channels go where.</Later></>;
+    <Card title="Channels and delay"><p className="muted">Video and music can come out of different channels of the device, for a mixer that takes them apart. A delay holds the sound back until a slow projector catches up; music needs none unless something is timed to it.</p>{route('video', 'Videos')}{route('music', 'Music')}</Card>
+    <Card title="NDI"><p className="muted">An NDI output can carry what the room hears. Turn on Send sound for it in Outputs.</p></Card></>;
 }
 
 function MediaPage({ s, set, run, say }: { s: AppState; set: (p: Partial<AppState['prefs']>) => void; run: (p: Promise<unknown>, done?: string) => Promise<void>; say: (t: string) => void }) {
@@ -114,6 +127,7 @@ function MediaPage({ s, set, run, say }: { s: AppState; set: (p: Partial<AppStat
   return <><Card title="Missing media"><Row title={!missing ? 'Looking…' : missing.length ? `${missing.length} file${missing.length === 1 ? " isn't" : "s aren't"} on this computer` : 'Every file is here'} note="Files you add are copied into the library, so moving the original does no harm."><button onClick={look}>Look again</button></Row>
     {!!missing?.length && <div className="files">{missing.map(f => <div key={f}>{f}</div>)}</div>}
     <Row title="Also look in" note="A file with the same name in one of these folders is used in its place." />{folders.map(f => <div key={f} className="row"><span className="grow">{f}</span><button className="quiet" aria-label={`Stop looking in ${f}`} onClick={() => set({ searchFolders: folders.filter(x => x !== f) })}>✕</button></div>)}<button onClick={() => void call('addSearchFolder')}>Add a folder…</button></Card>
+    <Card title="Playing video"><Row title="Work videos out with" note={(s.prefs.decode ?? 'auto') === 'auto' ? 'The graphics card is easier on the computer. Change this only if videos show glitches or a black picture.' : 'This takes a lot more of the processor.'}><Pick label="Work videos out with" value={s.prefs.decode ?? 'auto'} set={decode => { set({ decode }); say('This counts from the next time the app starts.'); }} options={[{ id: 'auto', title: 'The graphics card' }, { id: 'processor', title: 'The processor' }]} /></Row></Card>
     <Card title="Clean up"><Row title="Media nothing uses" note={!spare ? 'Files in the library that no song, service, theme, overlay, macro or media list mentions.' : spare.files.length ? `${spare.files.length} file${spare.files.length === 1 ? '' : 's'}, ${size(spare.bytes)}` : 'There is none.'}><button onClick={() => void run(call('unusedMedia').then(setSpare))}>Look</button></Row>
       {!!spare?.files.length && <><div className="files">{spare.files.map(f => <div key={f}>{f}</div>)}</div><button className="danger" onClick={() => { if (confirm(`Move ${spare.files.length} files to the Recycle Bin? A backup or another computer that still uses them won't find them.`)) void run(call('trashUnused', spare.files).then(n => { say(`Moved ${n} files to the Recycle Bin.`); setSpare(undefined); })); }}>Move them to the Recycle Bin</button></>}</Card></>;
 }

@@ -11,7 +11,7 @@ const TYPES: Record<string, string> = {
   mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac', opus: 'audio/ogg',
 };
 
-export const registerScheme = () => protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+export const registerScheme = () => protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 export function serveMedia(resolve: (p: string) => string | undefined) {
   protocol.handle('media', async req => {
@@ -25,7 +25,8 @@ export function serveMedia(resolve: (p: string) => string | undefined) {
         if (m[1]) { start = Number(m[1]); if (m[2]) end = Math.min(end, Number(m[2])); } else start = Math.max(0, size - Number(m[2]));
         if (start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
       }
-      const headers: Record<string, string> = { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': String(Math.max(0, end - start + 1)) };
+      // The mix may only take in sound that is marked as anyone's to use; only this app's windows can ask for it.
+      const headers: Record<string, string> = { 'access-control-allow-origin': '*', 'content-type': type, 'accept-ranges': 'bytes', 'content-length': String(Math.max(0, end - start + 1)) };
       if (m) headers['content-range'] = `bytes ${start}-${end}/${size}`;
       const body = size ? (Readable.toWeb(fs.createReadStream(file, { start, end })) as ReadableStream) : null;
       return new Response(body, { status: m ? 206 : 200, headers });

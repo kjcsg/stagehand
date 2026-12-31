@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import * as M from '../core/model.ts';
 import type { AppState, DisplayRef, Region, Surface } from '../core/api.ts';
+import { Adjust } from './adjust.tsx';
 import { call } from './bridge.ts';
 import { nextName } from '../core/names.ts';
 import { Check, Dialog, editShow, Field, MenuButton, Name, Num, Pick, ThemePicker } from './kit.tsx';
@@ -35,6 +36,7 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
           <Field label="Size"><span className="row"><Num label="Output width" value={o.width} min={16} max={16384} set={w => one(o.id, resize(o, Math.round(w), o.height))} />×<Num label="Output height" value={o.height} min={16} max={16384} set={h => one(o.id, resize(o, o.width, Math.round(h)))} /><Pick label="Common sizes" value="" set={v => { const [w, h] = v.split(' x ').map(Number); if (w) one(o.id, resize(o, w, h)); }} options={[{ id: '', title: '…' }, ...SIZES.map(id => ({ id, title: id }))]} /></span></Field>
           {o.kind === 'ndi' && <Field label="Frames a second"><Pick label="Frames a second" value={String(o.fps)} set={v => one(o.id, { fps: Number(v) })} options={RATES.map(r => ({ id: String(r), title: String(r) }))} /></Field>}</>}
         <Field label="Delay (frames)"><Num label="Delay in frames" value={Math.round(((o.delay ?? 0) * rate(o)) / 1000)} max={300} set={n => one(o.id, { delay: (Math.round(n) * 1000) / rate(o) })} /></Field>
+        {o.kind === 'ndi' && <Check label="Send sound" on={!!o.sound} set={sound => one(o.id, { sound })} />}
         {o.keying === 'keyfill' && <Field label="Fill colors"><Pick label="Fill colors" value={o.straight ? 'straight' : 'pre'} set={v => one(o.id, { straight: v === 'straight' })} options={[{ id: 'pre', title: 'Premultiplied' }, { id: 'straight', title: 'Straight' }]} /></Field>}
         {o.kind === 'display' && o.keying === 'keyfill' && <Field label="Key goes to">{displays(o.keyDisplay, keyDisplay => one(o.id, { keyDisplay }), 'Key goes to')}</Field>}</div>
       {o.kind === 'display' && <p className="muted">{o.width} × {o.height}. A display runs at the size and refresh rate Windows gives it. <button className="link" onClick={() => void call('displaySettings')}>Change them in Windows</button></p>}
@@ -43,6 +45,7 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
           <div className="row"><label>Shows</label>{shows(r)}</div>
           {parts && <div className="row">{(['x', 'y', 'w', 'h'] as const).map((k, n) => <label key={k}>{['Left', 'Top', 'Width', 'Height'][n]}<Num label={['Left', 'Top', 'Width', 'Height'][n]} value={r[k]} min={n < 2 ? 0 : 16} max={16384} set={v => region(i, { [k]: Math.round(v) })} /></label>)}</div>}</div>)}
           <div className="row"><MenuButton label="Split it ▾" items={() => [{ title: 'Left and right (2 × 1)', run: () => split(o, 2, 1) }, { title: 'Three across (3 × 1)', run: () => split(o, 3, 1) }, { title: 'Quarters (2 × 2)', run: () => split(o, 2, 2) }, { title: 'One picture, not split', off: !parts, run: () => split(o, 1, 1) }]} />{parts && <button onClick={() => one(o.id, { regions: [...o.regions, { screenID: M.uuid(), name: nextName('New Part', o.regions.map(r => r.name ?? '')), x: 0, y: 0, w: Math.round(o.width / 2), h: Math.round(o.height / 2) }] })}>Add a part</button>}</div></div></div>
+      <Adjust s={s} o={o} set={x => one(o.id, x)} />
       {st?.notes.map(n => <p key={n} className="error">{n}</p>)}</section>; })}
     <div className="row"><button onClick={() => add('display')}>Add a display</button><button onClick={() => add('ndi')}>Add NDI</button><button onClick={() => add('window')}>Add a test window</button></div>
     {s.ndi && <p className="error">{s.ndi}</p>}

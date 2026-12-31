@@ -3,8 +3,9 @@
 import type * as M from '../core/model.ts';
 import { courseOf, where } from '../core/playing.ts';
 import { mediaURL } from './bridge.ts';
+import { leave, route, type Sound } from './mix.ts';
+export type { Sound };
 
-export type Sound = { volume: number; device?: string };
 const NO_COURSE = { from: 0, to: Infinity, long: Infinity, speed: 1, loops: false, rounds: 1, time: Infinity, soft: 0 };
 
 export class Deck {
@@ -22,7 +23,7 @@ export class Deck {
   /** With a video element of its own on the page it plays there; otherwise it draws on the canvases given to it. */
   constructor(m: M.MediaRef, v?: HTMLVideoElement) { this.m = m; this.v0 = this.v = v ?? this.make(); this.wire(this.v); this.set(m); }
 
-  private make() { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = mediaURL(this.m.path); return v; }
+  private make() { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous'; v.src = mediaURL(this.m.path); return v; }
   private wire(v: HTMLVideoElement) {
     let gone = false;
     const hear = (n: string, f: () => void) => { v.addEventListener(n, f); this.off.push(() => v.removeEventListener(n, f)); };
@@ -168,13 +169,12 @@ export class Deck {
     this.sound = sound;
     for (const v of [this.v, this.spare]) if (v) {
       v.muted = !sound || this.m.muted;
-      // A sound device that was unplugged leaves the sound on the computer's own.
-      if (sound) void (v as any).setSinkId?.(sound.device ?? '').catch(() => (v as any).setSinkId('').catch(() => {}));
+      if (sound) route(v, sound);
     }
     this.level(1 - this.mix);
   }
   private level(k: number) { const full = Math.min(1, Math.max(0, (this.m.adjust?.volume ?? 1) * (this.sound?.volume ?? 1))); this.v.volume = full * k; if (this.spare) this.spare.volume = full * (1 - k); }
 
-  private drop(v: HTMLVideoElement) { v.pause(); v.removeAttribute('src'); v.load(); }
+  private drop(v: HTMLVideoElement) { v.pause(); leave(v); v.removeAttribute('src'); v.load(); }
   release(keep = false) { this.off.forEach(f => f()); this.on = false; this.onEnd = this.onTime = this.onError = () => {}; if (this.spare) this.drop(this.spare); if (!keep) this.drop(this.v); }
 }

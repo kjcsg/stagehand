@@ -5,6 +5,7 @@ import type { DisplayInfo, DisplayRef, Surface, SurfaceState, TestPicture } from
 import type { ScreenView, Sound, SurfaceView, WallView } from '../core/view.ts';
 import { around, walls, type Rect } from '../core/wall.ts';
 import { NdiSender } from './ndi.ts';
+import { Mixer } from '../core/mix.ts';
 
 type Place = SurfaceView['at'];
 interface Part { surface: Surface; at: Place; matte?: Place; key: boolean }
@@ -140,13 +141,16 @@ export class Outputs {
       const v: WallView = { sound, frameRate: this.deps.frameRate(), logo: this.deps.logo(), parts: w.parts.map(({ surface: s, at, matte, key }) => {
         const transparent = s.keying !== 'none';
         return {
-          id: s.id + (key ? ':key' : ''), at, matte, key, transparent, straight: s.straight && s.keying === 'keyfill', delay: (s.delay ?? 0) / 1000,
+          id: s.id + (key ? ':key' : ''), at, matte, key, transparent, straight: s.straight && s.keying === 'keyfill', corners: s.corners, tint: s.tint, delay: (s.delay ?? 0) / 1000,
           regions: s.regions.map(r => ({ x: r.x / s.width, y: r.y / s.height, w: r.w / s.width, h: r.h / s.height, view: this.deps.screenOff(r.screenID) ? undefined : this.deps.view(r.screenID, transparent), audible: !key && loud === s.id + '|' + r.screenID, w0: r.w, h0: r.h, name: t.names ? this.deps.view(r.screenID, false)?.name : undefined, test: t.on && (!t.screen || t.screen === r.screenID) ? t : undefined })),
         };
       }) };
       w.win.webContents.send('view', v);
     }
   }
+  /** What the room hears, for the NDI feeds that carry it. */
+  private mixer = new Mixer(p => { for (const w of this.wins.values()) if (w.ndi && w.parts[0].surface.sound) w.ndi.sound(48000, 2, p); });
+  heard(source: string, piece: Float32Array) { this.mixer.add(source, piece); }
   /** An output page has loaded and wants its picture. */
   ready(wc: Electron.WebContents) { for (const w of this.wins.values()) if (w.win.webContents === wc) { w.ready = true; this.send(); } }
   has(wc: Electron.WebContents) { return [...this.wins.values()].some(w => !w.win.isDestroyed() && w.win.webContents === wc); }

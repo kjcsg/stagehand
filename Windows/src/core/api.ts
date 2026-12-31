@@ -2,6 +2,7 @@
 import type * as M from './model.ts';
 import type { Cue, LiveState } from './live.ts';
 import type { Trigger } from './commands.ts';
+import type { Corners, Route, Tint } from './mix.ts';
 
 export interface DisplayInfo { id: number; name: string; width: number; height: number; hz: number; primary: boolean; operator: boolean }
 export interface DisplayRef { id: number; name: string; width: number; height: number }
@@ -20,6 +21,10 @@ export interface Surface {
   straight?: boolean;
   /** Milliseconds it waits, to line up with a slower output. */
   delay?: number;
+  /** Where the corners of the picture go, for a projector that isn't square on, and its colors. */
+  corners?: Corners; tint?: Tint;
+  /** An NDI feed that carries what the room hears. */
+  sound?: boolean;
 }
 export interface SurfaceState { id: string; open: boolean; notes: string[] }
 export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?: string; previewDevice?: string; previewVolume?: number;
@@ -32,6 +37,10 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   /** A number made up for this computer. It says nothing about whose it is. */
   device?: string;
   control?: Control;
+  /** Where video sound and music come out, when it isn't simply left and right. */
+  routes?: { video?: Route; music?: Route };
+  /** What works video out. It counts from the next start. */
+  decode?: 'auto' | 'processor';
 }
 export interface BibleInfo { id: string; abbreviation: string; name: string; from: 'built in' | 'downloaded' | 'online' }
 export interface OnlineBible { id: string; abbreviation: string; name: string }
@@ -68,6 +77,11 @@ export type ProPart = 'presentations' | 'services' | 'themes' | 'stage' | 'timer
 export interface ProFound { name: string; whole: boolean; parts: [ProPart, number][] }
 export interface ProResult { added: Partial<Record<ProPart, number>>; copied: number; notes: string[] }
 
+export interface PlanType { id: string; name: string }
+export interface PlanInfo { id: string; title: string; dates: string; date?: string }
+export interface PlanResult { playlist: string; name: string; /** It was brought in before, and is now up to date. */ again: boolean; notes: string[] }
+export type SongSite = 'songselect' | 'multitracks' | 'hymnary';
+
 export interface Commands {
   state(): AppState;
   perform(a: M.Action): void;
@@ -100,6 +114,9 @@ export interface Commands {
   setTest(t: TestPicture): void;
   checkUpdates(): UpdateNews;
   openRelease(page: string): void;
+  /** Looks for a song in the web browser. */
+  findSong(site: SongSite, words: string): void;
+  planTypes(): PlanType[]; plans(type: string): PlanInfo[]; planImport(type: PlanType, plan: PlanInfo): PlanResult;
   /** Media the library mentions that can't be found here. */
   missingMedia(): string[];
   addSearchFolder(): void;

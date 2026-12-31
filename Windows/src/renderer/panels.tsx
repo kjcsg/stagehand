@@ -5,6 +5,8 @@ import { formatTime, messageFields, renderMessage, timerValue } from '../core/li
 import { layoutView, screenView } from '../core/view.ts';
 import { nextName } from '../core/names.ts';
 import type { AppState, Surface } from '../core/api.ts';
+import { mixOf, type Mix } from '../core/mix.ts';
+import { leave, route } from './mix.ts';
 import { bridge, call } from './bridge.ts';
 import { describe, MacroEditor } from './actions.tsx';
 import { MediaInspector } from './inspector.tsx';
@@ -23,7 +25,7 @@ export function Monitor({ s, shows, setShows, edit }: { s: AppState; shows?: str
   const make = () => { const n = M.multiview(s.show); n.name = nextName('Multiview', s.show.stageLayouts.map(x => x.name)); void call('editShow', { stageLayouts: [...s.show.stageLayouts, n] }).then(() => { setShows(n.id); edit(n.id); }); };
   return <section className="monitor"><div className="row preview-pick"><select aria-label="Preview shows" value={l?.id ?? c?.id ?? ''} onChange={e => (e.target.value === '+' ? make() : setShows(e.target.value))}>
       <optgroup label="Outputs">{s.show.screens.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup><optgroup label="Multiviews">{views.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="+">New multiview…</option></optgroup></select>{l && <button onClick={() => edit(l.id)}>Edit…</button>}</div>
-    <div className="monitor-picture" data-testid="monitor" title={l?.name ?? c?.name} style={{ aspectRatio: `${size.w} / ${size.h}`, width: `min(100%, var(--picture, 100vh) * ${size.w / size.h})` }}>{v && <Screen key={v.screenID} v={v} sound={s.audible ? undefined : { volume: s.prefs.videoVolume, device: s.prefs.soundDevice }} />}</div><Playing s={s} /></section>;
+    <div className="monitor-picture" data-testid="monitor" title={l?.name ?? c?.name} style={{ aspectRatio: `${size.w} / ${size.h}`, width: `min(100%, var(--picture, 100vh) * ${size.w / size.h})` }}>{v && <Screen key={v.screenID} v={v} sound={s.audible ? undefined : { volume: s.prefs.videoVolume, device: s.prefs.soundDevice, mix: mixOf(s.prefs, s.surfaces, s.outputsOn, 'video') }} />}</div><Playing s={s} /></section>;
 }
 
 /** Each output on or off, and the way to set them up. */
@@ -155,11 +157,11 @@ export function Clicks({ device }: { device?: string }) {
 }
 
 /** Plays music, which has no picture on any screen. It fades out rather than stopping dead. */
-export function Music({ m, paused, level, device }: { m?: M.MediaRef; paused: boolean; level: number; device?: string }) {
+export function Music({ m, paused, level, device, mix }: { m?: M.MediaRef; paused: boolean; level: number; device?: string; mix?: Mix }) {
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLAudioElement>(null), key = m && m.id + m.path;
   useEffect(() => {
     if (!m) return;
-    const a = new Audio(`media://file/${encodeURIComponent(m.path)}`), full = Math.min(1, (m.adjust?.volume ?? 1) * level);
+    const a = Object.assign(new Audio(), { crossOrigin: 'anonymous', src: `media://file/${encodeURIComponent(m.path)}` }), full = Math.min(1, (m.adjust?.volume ?? 1) * level);
     a.loop = m.loop; a.volume = full; now.current = music.el = a; box.current!.append(a);
     a.onended = () => bridge.ended('audio', m.id);
     a.onerror = () => bridge.ended('audio', m.id);
@@ -168,10 +170,10 @@ export function Music({ m, paused, level, device }: { m?: M.MediaRef; paused: bo
     void a.play().catch(() => {});
     return () => {
       now.current = null; if (music.el === a) music.el = undefined; a.onended = a.onerror = null;
-      const t = setInterval(() => { a.volume = Math.max(0, a.volume - full / 20); if (a.volume <= 0 || a.paused) { clearInterval(t); a.pause(); a.remove(); } }, 60);
+      const t = setInterval(() => { a.volume = Math.max(0, a.volume - full / 20); if (a.volume <= 0 || a.paused) { clearInterval(t); a.pause(); leave(a); a.remove(); } }, 60);
     };
   }, [key]);
   useEffect(() => { const a = now.current; if (a) { if (paused) a.pause(); else void a.play().catch(() => {}); } }, [paused]);
-  useEffect(() => { const a = now.current as any; if (!a) return; a.volume = Math.min(1, (m?.adjust?.volume ?? 1) * level); void a.setSinkId?.(device ?? '').catch(() => a.setSinkId('').catch(() => {})); }, [key, level, device]);
+  useEffect(() => { const a = now.current; if (!a) return; a.volume = Math.min(1, (m?.adjust?.volume ?? 1) * level); route(a, { volume: 1, device, mix }); }, [key, level, device, JSON.stringify(mix)]);
   return <div ref={box} hidden />;
 }

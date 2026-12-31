@@ -6,6 +6,7 @@ import './operator.css';
 import * as M from '../core/model.ts';
 import type { AppState } from '../core/api.ts';
 import { actionMenu, describe } from './actions.tsx';
+import { mixOf } from '../core/mix.ts';
 import { bridge, call } from './bridge.ts';
 import { Block, dark, type BlockActions } from './block.tsx';
 import { ChordsTab } from './chords.tsx';
@@ -14,6 +15,7 @@ import { Editor } from './editor.tsx';
 import { WordsTab } from './flow.tsx';
 import { apply, Ask, editShow, Menu, message, Name, perform, Tabs, themeFolders, type MenuItem } from './kit.tsx';
 import { Clears, Looks, Monitor, Clicks, Music, OutputsMenu, Tools } from './panels.tsx';
+import { PlanImport } from './planimport.tsx';
 import { ProImport } from './proimport.tsx';
 import { nextName } from '../core/names.ts';
 import { Divider, useSizes } from './divider.tsx';
@@ -24,7 +26,7 @@ import { Settings } from './settings.tsx';
 import { TransitionBar } from './transitions.tsx';
 import { slideForKey } from '../core/keys.ts';
 
-type Modal = 'new' | 'bible' | 'details' | 'themes' | 'pro' | { slide: string } | { stage?: string };
+type Modal = 'new' | 'plan' | 'bible' | 'details' | 'themes' | 'pro' | { slide: string } | { stage?: string };
 type Loose = 'screens' | 'looks' | 'settings';
 /** What the lower left lists: a folder of the library or a service. */
 type Place = { folder: string } | { service: string };
@@ -251,7 +253,7 @@ function App() {
     void call('addFiles', [...e.dataTransfer.files].map(f => bridge.pathFor(f))).then(report, x => say(message(x)));
   }}>
     <header className="top"><strong>Church Screens</strong>
-      <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button>
+      <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }, { title: 'From Planning Center…', run: () => setModal('plan') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button>
       <span className="grow" />
       <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button onClick={() => show('settings')}>Settings</button>
       <OutputsMenu s={s} outputs={() => show('screens')} looks={() => show('looks')} stage={() => setModal({ stage: undefined })} /></header>
@@ -273,7 +275,7 @@ function App() {
               const pid = i.kind.presentation?._0, x = s.presentations.find(y => y.id === pid), title = i.kind.header?._0 ?? i.kind.placeholder?._0, on = (y: Partial<M.PlaylistItem>) => editItems(l => l.map(z => (z.id === i.id ? { ...z, ...y } : z)));
               const onAir = (live?.playlistID === pl.id && live.itemIndex === n) || (ann?.playlistID === pl.id && ann.itemIndex === n), twice: MenuItem = { title: 'Duplicate', run: () => repeat(i) }, out: MenuItem = { title: 'Take out of the service', danger: true, run: () => editItems(l => l.filter(y => y.id !== i.id)) };
               const drag = { draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData('text/item', i.id); e.dataTransfer.effectAllowed = 'copyMove'; }, onDragOver: over, onDrop: (e: DragEvent) => drop(e, n) }, color: MenuItem = { title: 'Color', items: colors(c => on({ color: c }), i.color) };
-              if (title !== undefined) return <li key={i.id} {...drag} className="heading" style={i.color && { background: M.css({ ...i.color, a: 0.42 }), borderLeftColor: M.css(i.color) }} onContextMenu={e => popup(e, [color, { title: 'Add a heading after', run: () => editItems(l => l.flatMap(y => (y.id === i.id ? [y, M.header('New heading')] : [y]))) }, twice, out])}><Name className="plain" label="Heading" value={title} set={v => on({ kind: i.kind.header ? { header: { _0: v } } : { placeholder: { _0: v } } })} /></li>;
+              if (title !== undefined) return <li key={i.id} {...drag} className="heading" style={i.color && { background: M.css({ ...i.color, a: 0.42 }), borderLeftColor: M.css(i.color) }} onContextMenu={e => popup(e, [color, ...(i.kind.placeholder ? [{ title: 'Put a presentation here', items: folders.map(f => ({ title: f, items: s.presentations.filter(x => M.folderOf(x) === f).map(x => ({ title: x.name, run: () => on({ kind: { presentation: { _0: x.id } } }) })) })) }] : []), { title: 'Add a heading after', run: () => editItems(l => l.flatMap(y => (y.id === i.id ? [y, M.header('New heading')] : [y]))) }, twice, out])}><Name className="plain" label="Heading" value={title} set={v => on({ kind: i.kind.header ? { header: { _0: v } } : { placeholder: { _0: v } } })} /></li>;
               if (i.kind.media) return <li key={i.id} {...drag} onContextMenu={e => popup(e, [twice, out])}><button onClick={() => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } })}>▶ {M.mediaName(i.kind.media._0)}</button></li>;
               return <li key={i.id} {...drag} onContextMenu={e => popup(e, [...(x ? [{ title: 'Go live from the top', run: () => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } }) }, { title: 'This item is called…', run: () => setAsk({ title: 'Name in this service', start: i.label ?? x.name, ok: v => on({ label: v === x.name ? undefined : v }) }) }, twice, { title: 'Duplicate as a separate presentation', run: () => apart(i, x) }] : [twice]), color, out])}><button style={i.color && { background: M.css({ ...i.color, a: 0.22 }) }} className={`${sel?.item === i.id ? 'picked' : ''} ${onAir ? 'live' : ''}`} disabled={!x} onClick={() => open({ pid: pid!, playlist: pl.id, item: i.id })}>{i.label ?? x?.name ?? 'Missing presentation'}</button></li>;
             })}</ol></>}</section><Divider of="left" name="Library width" measure=".left" set={sizes.set} /></aside>
@@ -293,11 +295,12 @@ function App() {
       : <div className="empty"><h1>Pick a song or service item</h1><p>Click a slide to put it live. Space or the right arrow goes to the next slide, F3 clears the slide, F1 clears everything. Right-click almost anything for more.</p></div>}</main>
 
     <aside className="right"><Monitor s={s} shows={preview} setShows={setPreview} edit={stage => setModal({ stage })} /><Clears s={s} /><Looks s={s} /><Divider of="picture" name="Preview height" measure=".monitor-picture" set={sizes.set} /><Tools s={s} menu={popup} toast={say} inputs={() => { setPage('Inputs'); show('settings'); }} /><Divider of="right" name="Preview and media width" measure=".right" back set={sizes.set} /></aside>
-    {s.test.on && s.test.pattern === 'sync' && <Clicks device={s.prefs.soundDevice} />}<Music m={s.live.audio} paused={s.live.audioPaused} level={s.prefs.musicVolume} device={s.prefs.soundDevice} />
+    {s.test.on && s.test.pattern === 'sync' && <Clicks device={s.prefs.soundDevice} />}<Music m={s.live.audio} paused={s.live.audioPaused} level={s.prefs.musicVolume} device={s.prefs.soundDevice} mix={mixOf(s.prefs, s.surfaces, s.outputsOn, 'music')} />
     {loose.includes('screens') && <Outputs s={s} onClose={() => hide('screens')} looks={() => show('looks')} stage={stage => setModal({ stage })} />}
     {loose.includes('looks') && <LooksWindow s={s} onClose={() => hide('looks')} stage={stage => setModal({ stage })} />}
-    {loose.includes('settings') && <Settings key={page} start={page} s={s} say={say} importSongs={importSongs} importPro={() => setModal('pro')} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}
+    {loose.includes('settings') && <Settings key={page} start={page} s={s} say={say} importSongs={importSongs} importPro={() => setModal('pro')} plan={() => setModal('plan')} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}
     {modal === 'new' && <NewSong folder={'folder' in place ? place.folder : undefined} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
+    {modal === 'plan' && <PlanImport s={s} settings={() => { setModal(undefined); setPage('Integrations'); show('settings'); }} onClose={() => setModal(undefined)} />}
     {modal === 'bible' && <Scripture s={s} more={() => { setPage('Bibles'); show('settings'); }} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
     {modal === 'themes' && <Themes s={s} onClose={() => setModal(undefined)} />}
     {modal === 'details' && p && <Details s={s} p={p} folders={folders} onClose={() => setModal(undefined)} />}

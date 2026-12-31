@@ -20,7 +20,12 @@ export function importFile(name: string, data: Uint8Array, folder = '', findMedi
   if (ext === 'pro') return proPresenter7(data, title, folder, findMedia, act);
   if (ext === 'pro6') return proPresenter6(readText(data), title, folder);
   if (ext === 'pro5' || ext === 'pro4') throw new Error(`${name} is from ProPresenter 5 or older, which can't be read.`);
-  const text = readText(data);
+  return importText(readText(data), title, ext);
+}
+
+/** Words copied or downloaded from somewhere, whatever way they are written. */
+export function importText(text: string, title: string, ext = 'txt'): M.Presentation {
+  const name = `${title}.${ext}`;
   if (/^\s*</.test(text)) return openLyrics(text, title);
   if (/^(cho|chordpro|chopro|crd)$/.test(ext) || /\{(title|t|soc|start_of_\w+)\s*[:}]/i.test(text)) return attachChords(text, chordPro(text, title));
   if (ext !== 'txt' && ext !== '') throw new Error(`${name} isn't a kind of file this app can import.`);
@@ -41,17 +46,21 @@ function cleanTitle(s: string): string {
   return t;
 }
 
+const SHEET = /^\s*ccli song/i;
+/** It carries more than words: chords, or a title, author and song number. */
+export const isSheet = (text: string) => text.split(/\r?\n/).some(l => SHEET.test(l)) || /^\s*\{(title|t|soc|start_of_\w+)\s*[:}]/im.test(text) || /^\s*<(\?xml|song)\b/i.test(text);
+
 export function plain(text: string, title: string): M.Presentation {
   let lines = text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').split('\n'), name = title;
   const ccli = { songNumber: '', author: '', publisher: '', copyrightYear: '' };
-  const at = lines.findIndex(l => /^\s*ccli song/i.test(l));
+  const at = lines.findIndex(l => SHEET.test(l));
   if (at >= 0) {
     const footer = lines.slice(at).map(l => l.trim()).filter(Boolean);
     ccli.songNumber = footer[0].replace(/\D/g, '');
     for (const l of footer.slice(1)) {
       if (/^(ccli licen|for use solely)/i.test(l)) continue;
       const c = /^(?:©|\(c\)|copyright)\s*(?:(\d{4})\s+)?(.*)$/i.exec(l);
-      if (c) { ccli.copyrightYear = c[1] ?? ''; ccli.publisher = c[2].trim(); } else if (!ccli.author) ccli.author = l;
+      if (c) { ccli.copyrightYear ||= c[1] ?? ''; ccli.publisher = [ccli.publisher, c[2].trim()].filter(Boolean).join(', '); } else if (!ccli.author) ccli.author = l;
     }
     lines = lines.slice(0, at);
     // SongSelect puts the title first, alone above a blank line.

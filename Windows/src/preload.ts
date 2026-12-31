@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('screens', {
   ended: (kind: 'media' | 'audio', id: string) => ipcRenderer.send('ended', kind, id),
   key: (name: 'next' | 'previous') => ipcRenderer.send('key', name),
   openFeeds: () => ipcRenderer.send('feeds'),
+  heard: (kind: string, piece: Float32Array) => ipcRenderer.send('heard', kind, piece),
   midi: (name: string, bytes: number[]) => ipcRenderer.send('midi', name, bytes),
   pathFor: (f: File) => webUtils.getPathForFile(f),
 });

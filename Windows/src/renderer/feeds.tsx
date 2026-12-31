@@ -1,5 +1,6 @@
 // Live pictures from outside: cameras and capture cards, which each window opens for itself, and NDI, which the main
 // process receives and passes on.
+import { mixInto, route, soundKey } from './mix.ts';
 import { useEffect, useRef, useState } from 'react';
 import type * as M from '../core/model.ts';
 import { bridge } from './bridge.ts';
@@ -65,7 +66,7 @@ export function Camera({ m, sound }: { m: M.MediaRef; sound?: Sound }) {
     }).catch(() => {});
     return () => { off = true; s?.getTracks().forEach(t => t.stop()); };
   }, [hear, found]);
-  useEffect(() => { if (a.current && sound) { a.current.volume = Math.min(1, (m.adjust?.volume ?? 1) * sound.volume); void (a.current as any).setSinkId?.(sound.device ?? '').catch(() => {}); } }, [sound?.volume, sound?.device, m.adjust?.volume, hear]);
+  useEffect(() => { if (a.current && sound) { a.current.volume = Math.min(1, (m.adjust?.volume ?? 1) * sound.volume); route(a.current, sound); } }, [soundKey(sound), m.adjust?.volume, hear]);
   return <><Framed m={m}>{s => <video ref={v} data-feed="camera" style={s} muted playsInline autoPlay />}</Framed>{hear && <audio ref={a} />}</>;
 }
 
@@ -136,8 +137,8 @@ function painter(c: HTMLCanvasElement) {
   };
 }
 /** Plays pieces of sound one after another, a tenth of a second behind so a late piece leaves no gap. */
-function speaker() {
-  const a = new AudioContext({ latencyHint: 'interactive' }), level = a.createGain(); let next = 0; level.connect(a.destination);
+function speaker(sound: Sound) {
+  const bus = sound.mix && mixInto(sound), a = bus?.a ?? new AudioContext({ latencyHint: 'interactive' }), level = a.createGain(); let next = 0; level.connect(bus?.into ?? a.destination);
   return {
     hear({ rate, channels, sound }: Heard) {
       const n = sound.length / channels, b = a.createBuffer(channels, n, rate), s = a.createBufferSource();
@@ -145,16 +146,16 @@ function speaker() {
       if (next < a.currentTime + 0.02 || next > a.currentTime + 0.5) next = a.currentTime + 0.1;
       s.buffer = b; s.connect(level); s.start(next); next += n / rate;
     },
-    set(volume: number, device?: string) { level.gain.value = volume; void (a as any).setSinkId?.(device ?? '').catch(() => {}); }, close() { void a.close(); },
+    set(volume: number, s: Sound) { level.gain.value = volume; if (bus) void bus.set(s.device, s.mix); else void (a as any).setSinkId?.(s.device ?? '').catch(() => {}); }, close() { level.disconnect(); if (!bus) void a.close(); },
   };
 }
 export function NDI({ m, sound }: { m: M.MediaRef; sound?: Sound }) {
   const c = useRef<HTMLCanvasElement>(null), name = m.path.replace(/^ndi:/, ''), hear = !!sound && !m.muted, out = useRef<ReturnType<typeof speaker>>(undefined);
   useEffect(() => {
-    if (hear) out.current = speaker();
+    if (hear) out.current = speaker(sound!);
     const off = watch(name, { draw: painter(c.current!), ...(hear ? { hear: h => out.current?.hear(h) } : {}) });
     return () => { off(); out.current?.close(); out.current = undefined; };
-  }, [name, hear]);
-  useEffect(() => { if (sound) out.current?.set((m.adjust?.volume ?? 1) * sound.volume, sound.device); }, [sound?.volume, sound?.device, m.adjust?.volume, hear]);
+  }, [name, hear, !sound?.mix]);
+  useEffect(() => { if (sound) out.current?.set((m.adjust?.volume ?? 1) * sound.volume, sound); }, [soundKey(sound), m.adjust?.volume, hear]);
   return <Framed m={m}>{s => <canvas ref={c} data-feed="ndi" style={s} />}</Framed>;
 }

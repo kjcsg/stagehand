@@ -1,4 +1,5 @@
 // Everything one screen shows, layer by layer, each changing with its own transition; and the stage display.
+import type { Sound } from './mix.ts';
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { formatTime, seconds, timerValue } from '../core/live.ts';
@@ -84,7 +85,7 @@ function LowerThird({ d, words, start }: { d: M.LowerThird; words: string; start
 }
 
 /** Media covers the whole screen whatever its shape; words and overlays stay on the fitted canvas. */
-export function Screen({ v, sound, transparent = false }: { v: ScreenView; sound?: { volume: number; device?: string }; transparent?: boolean }) {
+export function Screen({ v, sound, transparent = false }: { v: ScreenView; sound?: Sound; transparent?: boolean }) {
   const clock = useMemo(() => ({ timers: v.timers, serviceTimes: v.serviceTimes }), [v.timers, v.serviceTimes]);
   // A layer switched off by a look stays long enough to leave with its transition.
   const [seen, setSeen] = useState<string[]>([]), here = v.layers.map(l => l.id);
@@ -96,7 +97,7 @@ export function Screen({ v, sound, transparent = false }: { v: ScreenView; sound
   </div>;
 }
 
-function DrawLayer({ l, v, clock, sound }: { l: ViewLayer; v: ScreenView; clock: Clock; sound?: { volume: number; device?: string } }) {
+function DrawLayer({ l, v, clock, sound }: { l: ViewLayer; v: ScreenView; clock: Clock; sound?: Sound }) {
   const slide = (s: ShownSlide) => (s.lowerThird ? <LowerThird d={s.lowerThird} words={M.plainText(s.slide)} start={s.start} />
     : <Slide slide={s.slide} theme={s.theme} themeBackground={s.themeBackground} live start={s.start} clock={clock} />);
   const fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.2, seconds(v.slideTransition)), direction: 'left' }, m = l.media;
@@ -132,7 +133,7 @@ function clockText(format: string, now: number): string {
 }
 
 /** Outputs shown on it share their videos, and the first of them has the sound. */
-function Stage({ s, clock, sound }: { s: StageView; clock: Clock; sound?: { volume: number; device?: string } }) {
+function Stage({ s, clock, sound }: { s: StageView; clock: Clock; sound?: Sound }) {
   const now = useNow(true, 200), bg = M.css(s.layout.background), first = s.layout.items.find(i => i.kind === 'screen' && s.screens?.[i.screenID ?? '']?.role === 'audience')?.id, own = useContext(SharedVideo);
   return <SharedVideo value={own || !!first}><Canvas background={bg} top><div className="canvas">
     {s.layout.extras?.map(e => <Element key={e.id} e={e} theme={PLAIN} themeBox={false} live clock={clock} />)}
@@ -144,7 +145,7 @@ const MID = new Set(['clock', 'timer', 'stageMessage', 'videoCountdown']);
 export const PLAIN: M.Theme = { id: 'plain', name: '', text: M.textStyle({ shadow: false }), textBox: M.SAFE, background: M.CLEAR };
 const digits = (t: string) => t.replace(/\d/g, '0');
 
-export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: StageView; clock: Clock; now: number; sound?: { volume: number; device?: string } }) {
+export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: StageView; clock: Clock; now: number; sound?: Sound }) {
   const mid = MID.has(i.kind), st = M.stageStyle(i), cased = (t: string) => M.cased(st, t);
   const box: CSSProperties = { position: 'absolute', inset: 0, background: i.fill && M.css(i.fill), borderRadius: i.cornerRadius ?? 0, padding: i.padding ?? 8, ...(i.borderColor ? { border: `${i.borderWidth ?? 2}px solid ${M.css(i.borderColor)}` } : {}) };
   const font: CSSProperties = { ...textCSS(st), ...(mid ? { fontVariantNumeric: 'tabular-nums' } : {}) };

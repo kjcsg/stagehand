@@ -12,10 +12,12 @@ import { LOCK, otherHolder, Store, writeWhole } from './store.ts';
 import { Outputs } from './outputs.ts';
 import { TEST_PICTURE, type TestPicture } from '../core/api.ts';
 import { frameRate } from '../core/framerate.ts';
+import { mixOf } from '../core/mix.ts';
 import { mediaIn, unused } from '../core/files.ts';
 import { copyLibrary, copyTarget } from './copy.ts';
 import { checkUpdates, releasePage } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
+import { bringPlan, plans, planTypes } from './planning.ts';
 import { ndiProblem } from './ndi.ts';
 import { Bibles } from './bibles.ts';
 import { Feeds } from './feeds.ts';
@@ -27,6 +29,8 @@ interface Settings { library?: string; surfaces: Surface[]; screensOff: string[]
 const TEST = process.env.SCREENS_TEST === '1';
 if (process.env.SCREENS_USERDATA) app.setPath('userData', process.env.SCREENS_USERDATA);
 registerScheme();
+// This has to be said before anything starts, so it is read ahead of the rest.
+try { if (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')).prefs?.decode === 'processor') app.commandLine.appendSwitch('disable-accelerated-video-decode'); } catch { /* first launch */ }
 if (!app.requestSingleInstanceLock()) app.quit();
 else void app.whenReady().then(start);
 
@@ -165,7 +169,7 @@ function arrange() {
   } finally { arranging = false; }
 }
 
-const sound = () => ({ video: settings.prefs.videoVolume, music: settings.prefs.musicVolume, device: settings.prefs.soundDevice });
+const sound = () => ({ video: settings.prefs.videoVolume, music: settings.prefs.musicVolume, device: settings.prefs.soundDevice, mix: mixOf(settings.prefs, settings.surfaces, outputs.on, 'video') });
 
 function push(p: Patch) {
   if (!win || win.isDestroyed()) return;
@@ -361,6 +365,8 @@ function handleCommands() {
     setTest: t => { test = t; outputs.send(); push({}); },
     checkUpdates: () => checkUpdates(!!settings.prefs.testVersions),
     openRelease: p => { const u = releasePage(p); if (u) void shell.openExternal(u); },
+    findSong: (site, words) => { const host = { songselect: 'songselect.ccli.com', multitracks: 'multitracks.com', hymnary: 'hymnary.org' }[site]; if (host) void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(`site:${host} ${words}`.trim())}`); },
+    planTypes: () => planTypes(), plans: t => plans(t), planImport: async (t, p) => { const r = await bringPlan(store, t, p); live.setFocus(undefined); return r; },
     frameRate: async p => {
       const file = find(p);
       if (!file) return undefined;
@@ -431,6 +437,7 @@ function handleCommands() {
   ipcMain.on('ready', e => outputs.ready(e.sender));
   ipcMain.on('ended', (e, kind: string, id: string) => { if (mine(e.sender) || outputs.has(e.sender)) { if (kind === 'audio') live.audioEnded(id); else live.mediaEnded(id); } });
   ipcMain.on('feeds', e => { if (mine(e.sender) || outputs.has(e.sender)) feeds.attach(e.sender); });
+  ipcMain.on('heard', (e, kind: string, piece: Float32Array) => { if ((mine(e.sender) || outputs.has(e.sender)) && piece instanceof Float32Array && piece.length === 2048) outputs.heard(`${e.sender.id} ${kind}`, piece); });
   ipcMain.on('midi', (e, name: string, bytes: number[]) => { if (mine(e.sender) && Array.isArray(bytes)) reach.midi(String(name), bytes.map(Number)); });
   ipcMain.on('key', (e, k: string) => { if (outputs.has(e.sender) && (k === 'next' || k === 'previous')) live.perform({ [k]: {} }); });
 }

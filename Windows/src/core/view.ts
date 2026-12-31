@@ -1,5 +1,6 @@
 // What one screen shows, worked out from the library and the live state. Output windows are sent this and only
 // draw it; the operator window works out the same thing for its previews.
+import type { Corners, Mix, Tint } from './mix.ts';
 import type { TestPicture } from './api.ts';
 import * as M from './model.ts';
 import { chartKey } from './chords.ts';
@@ -37,11 +38,12 @@ export interface SurfaceView {
   straight?: boolean;
   /** Seconds this output waits, to line up with a slower one. */
   delay: number;
+  corners?: Corners; tint?: Tint;
   /** Nothing behind the picture, for keying. */
   transparent: boolean;
   regions: { x: number; y: number; w: number; h: number; view?: ScreenView; audible: boolean; test?: TestPicture; name?: string; w0: number; h0: number }[];
 }
-export interface Sound { video: number; music: number; device?: string; muted?: boolean }
+export interface Sound { video: number; music: number; device?: string; muted?: boolean; /** How video sound is sent on, when it doesn't go straight out. */ mix?: Mix }
 
 type Lib = { show: M.ShowConfig; presentations: M.Presentation[] };
 const find = <T extends { id: string }>(a: T[], id?: string) => (id ? a.find(x => x.id === id) : undefined);

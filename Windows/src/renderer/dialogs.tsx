@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as M from '../core/model.ts';
-import { parseLyrics } from '../core/lyrics.ts';
+import { importText, isSheet } from '../core/import.ts';
+import { lyricsText, parseLyrics } from '../core/lyrics.ts';
 import { KEYS, chartKey } from '../core/chords.ts';
 import { themeFor } from '../core/view.ts';
-import type { AppState, BibleInfo } from '../core/api.ts';
+import type { AppState, BibleInfo, SongSite } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { Canvas, Slide } from './slide.tsx';
 import { Arrange } from './arrange.tsx';
@@ -12,18 +13,24 @@ import { Ask, Check, ColorBox, Dialog, Field, MediaPicker, MenuButton, message, 
 import { heldBy, nameOf, newObjects, ObjectLook, useNudge } from './object.tsx';
 import { TextStyleBox } from './style.tsx';
 
+const SITES: [SongSite, string, string][] = [['songselect', 'SongSelect', "Needs your church's SongSelect account"], ['multitracks', 'MultiTracks', 'Its ProPresenter files need a MultiTracks subscription, and can be dropped in here'], ['hymnary', 'Hymnary.org', 'Hymns, free']];
+
 export function NewSong({ folder, onClose, onMade }: { folder?: string; onClose: () => void; onMade: (id: string) => void }) {
   const [name, setName] = useState(''), [kind, setKind] = useState<M.PresentationKind>('song'), [text, setText] = useState(''), [per, setPer] = useState(0);
-  const groups = useMemo(() => parseLyrics(text, per), [text, per]), slides = groups.reduce((n, g) => n + g.slides.length, 0);
+  // A song copied from SongSelect or a chord chart brings its title, author and number along.
+  const sheet = useMemo(() => { if (!isSheet(text)) return undefined; try { return importText(text, ''); } catch { return undefined; } }, [text]), title = name.trim() || sheet?.name || '';
+  const groups = useMemo(() => (!sheet ? parseLyrics(text, per) : per ? parseLyrics(lyricsText(sheet), per) : sheet.groups), [sheet, text, per]), slides = groups.reduce((n, g) => n + g.slides.length, 0);
   const make = async () => {
-    const p = M.presentation({ name: name.trim() || 'Untitled', kind, ...(folder ? { folder } : {}), groups: groups.length ? groups : [M.group({ name: kind === 'song' ? 'Verse 1' : 'Slides', slides: [M.textSlide('')] })] });
+    const p = M.presentation({ ...(sheet ? { ccli: sheet.ccli, ...(sheet.key ? { key: sheet.key } : {}), ...(per ? {} : { arrangements: sheet.arrangements, arrangementID: sheet.arrangementID }) } : {}), name: title || 'Untitled', kind, ...(folder ? { folder } : {}), groups: groups.length ? groups : [M.group({ name: kind === 'song' ? 'Verse 1' : 'Slides', slides: [M.textSlide('')] })] });
     await call('update', p);
     onMade(p.id);
   };
   return <Dialog title="New presentation" size="wide" onClose={onClose} footer={<><span className="grow muted">{slides ? `${slides} slide${slides === 1 ? '' : 's'} in ${groups.map(g => g.name).join(', ')}` : ''}</span><button onClick={onClose}>Cancel</button><button className="primary" onClick={make}>Create</button></>}>
-    <div className="row"><Field label="Name"><input autoFocus value={name} onChange={e => setName(e.target.value)} /></Field>
+    <div className="row"><Field label="Name"><input autoFocus value={name} placeholder={sheet?.name} onChange={e => setName(e.target.value)} /></Field>
       <Field label="Type"><Pick label="Type" value={kind} set={setKind} options={M.KINDS} /></Field>
       <Field label="Lines on a slide"><Pick label="Lines on a slide" value={String(per)} set={v => setPer(Number(v))} options={[{ id: '0', title: 'As pasted' }, ...[1, 2, 3, 4].map(n => ({ id: String(n), title: String(n) }))]} /></Field></div>
+    {kind === 'song' && <div className="row find-song"><span className="muted">Find its words:</span>{SITES.map(([id, label, why]) => <button key={id} title={why} disabled={!title} onClick={() => void call('findSong', id, title)}>{label}</button>)}<span className="muted grow">{title ? 'Opens your web browser. Copy the words there and paste them below, or drop a file you downloaded onto the main window.' : 'Type a name first.'}</span></div>}
+    {sheet && <p className="good">{[title, sheet.ccli.author, sheet.ccli.publisher && `© ${sheet.ccli.copyrightYear} ${sheet.ccli.publisher}`, sheet.ccli.songNumber && `CCLI ${sheet.ccli.songNumber}`].filter(Boolean).join(' · ')}</p>}
     <Field label="Words" hint="Start each group with its name, like Verse 1 or [Chorus]. A blank line starts a new slide."><textarea rows={16} value={text} onChange={e => setText(e.target.value)} /></Field>
   </Dialog>;
 }

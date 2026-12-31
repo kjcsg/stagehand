@@ -2,6 +2,7 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import * as M from '../core/model.ts';
 import { afterOf } from '../core/playing.ts';
+import { soundKey } from './mix.ts';
 import { bridge, mediaURL } from './bridge.ts';
 import { Deck, type Sound } from './deck.ts';
 import { Camera, NDI } from './feeds.tsx';
@@ -29,7 +30,7 @@ function Drawn({ m, play, startedAt, pausedAt, sound, bad }: { m: M.MediaRef; pl
   useEffect(() => decks.get(key)?.follow(startedAt, pausedAt), [key, startedAt, pausedAt]);
   useMoving(m, front, () => decks.get(key), [key]);
   // Only the screen with the sound changes it, and it goes quiet when that screen lets go.
-  useEffect(() => { const d = decks.get(key); if (!d || !sound) return; d.hear(sound); return () => d.hear(undefined); }, [key, sound?.volume, sound?.device, !sound]);
+  useEffect(() => { const d = decks.get(key); if (!d || !sound) return; d.hear(sound); return () => d.hear(undefined); }, [key, soundKey(sound)]);
   return <Framed m={m} back={blur ? s => <canvas ref={back} data-small="1" style={s} /> : undefined}>{s => <canvas ref={front} style={s} />}</Framed>;
 }
 
@@ -73,7 +74,7 @@ export const Media = memo(function Media({ m, live, play, startedAt, pausedAt, s
   useEffect(() => { const d = deck.current; if (d) { d.set(m); ending(d, m); } }, [m, own]);
   useEffect(() => deck.current?.follow(startedAt, pausedAt), [m.path, own, startedAt, pausedAt]);
   useMoving(m, ref, () => deck.current, [own]);
-  useEffect(() => deck.current?.hear(sound), [m.path, own, sound?.volume, sound?.device, !sound]);
+  useEffect(() => deck.current?.hear(sound), [m.path, own, soundKey(sound)]);
 
   if (m.kind === 'color') return <div className="fill" style={{ background: M.css(M.hex(m.path) ?? M.BLACK) }} />;
   if (live && m.kind === 'camera') return <Camera m={m} sound={sound} />;
@@ -83,7 +84,7 @@ export const Media = memo(function Media({ m, live, play, startedAt, pausedAt, s
   if (bad || (m.kind !== 'image' && m.kind !== 'video')) return live ? null : <div className="fill missing">{bad ? 'Missing: ' : ''}{M.mediaName(m)}</div>;
   if (drawn) return <Drawn m={m} play={play} startedAt={startedAt} pausedAt={pausedAt} sound={sound} bad={() => setBad(true)} />;
   const pic = (s: CSSProperties) => (m.kind === 'image' ? <img src={src} style={s} onError={() => setBad(true)} draggable={false} />
-    : <video ref={live ? ref : undefined} src={src + (live ? '' : `#t=${m.thumbAt ?? (a.inPoint ?? 0) + 0.5}`)} style={s} muted playsInline preload={live ? 'auto' : 'metadata'} onError={() => setBad(true)} />);
+    : <video crossOrigin="anonymous" ref={live ? ref : undefined} src={src + (live ? '' : `#t=${m.thumbAt ?? (a.inPoint ?? 0) + 0.5}`)} style={s} muted playsInline preload={live ? 'auto' : 'metadata'} onError={() => setBad(true)} />);
   return <Framed m={m} back={a.blurFill ? pic : undefined}>{pic}</Framed>;
 });
 
