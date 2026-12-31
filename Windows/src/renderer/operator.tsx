@@ -9,7 +9,8 @@ import { actionMenu, describe } from './actions.tsx';
 import { typesItself, undoHere } from './undo.tsx';
 import { mixOf } from '../core/mix.ts';
 import { bridge, call } from './bridge.ts';
-import { Block, dark, type BlockActions } from './block.tsx';
+import { moved, pasted, taken, type SlideRef, type Spot } from '../core/slides.ts';
+import { Block, dark, sideOf, type BlockActions } from './block.tsx';
 import { ChordsTab } from './chords.tsx';
 import { Details, NewSong, Scripture, Themes } from './dialogs.tsx';
 import { Editor } from './editor.tsx';
@@ -56,7 +57,7 @@ function App() {
   const say = useCallback((t: string) => { setToast(t); clearTimeout(said.current); said.current = setTimeout(() => setToast(''), 9000); }, []);
   /** The item to bring into view, when it was picked somewhere other than in the middle. */
   const goTo = useRef<string>(undefined), middle = useRef<HTMLDivElement>(null);
-  const sizes = useSizes(), doMenu = useRef((_: string) => {}), jump = useRef((_: string): boolean => false), clip = useRef((_: 'c' | 'v'): boolean => false), copied = useRef<M.PlaylistItem>(undefined);
+  const sizes = useSizes(), doMenu = useRef((_: string) => {}), jump = useRef((_: string): boolean => false), clip = useRef((_: 'c' | 'v'): boolean => false), copied = useRef<M.PlaylistItem>(undefined), copiedSlides = useRef<M.Slide[]>(undefined), [chosen, setChosen] = useState<SlideRef[]>([]), lastPick = useRef<SlideRef>(undefined);
 
   useEffect(() => {
     const off = bridge.onPatch(p => { if (p.say) say(p.say); if (p.menu) doMenu.current(p.menu); else setS(x => (x ? apply(x, p) : x)); });
@@ -79,7 +80,7 @@ function App() {
 
   /** Opens a presentation in the middle; Next starts it when nothing is live. */
   const open = useCallback((next?: Sel, here = false) => {
-    if (!here) goTo.current = next?.item ?? next?.pid;
+    if (!here) { goTo.current = next?.item ?? next?.pid; setChosen([]); }
     setSel(next);
     const x = state.current, list = x?.show.playlists.find(q => q.id === next?.playlist), i = list?.items.findIndex(q => q.id === next?.item) ?? -1;
     void call('focus', next && { presentationID: next.pid, index: 0, ...(i >= 0 ? { playlistID: next.playlist, itemIndex: i } : {}) });
@@ -141,6 +142,7 @@ function App() {
         return;
       }
       if (typing(e.target) || e.altKey) return;
+      if (e.key === 'Escape') setChosen([]);
       if (!e.repeat && !e.metaKey && /^[a-z0-9]$/i.test(e.key) && jump.current(e.key)) return e.preventDefault();
       if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) perform({ next: {} }); }
       if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); if (!e.repeat) perform({ previous: {} }); }
@@ -169,11 +171,34 @@ function App() {
   const repeat = (i: M.PlaylistItem) => { const n = again(i); editItems(l => l.flatMap(y => (y.id === i.id ? [y, n] : [y]))); };
   const copyOf = (x: M.Presentation, folder = x.folder): M.Presentation => ({ ...structuredClone(x), id: M.uuid(), folder, name: nextName(x.name.replace(/ \(\d+\)$/, ''), s.presentations.map(y => y.name)) });
   const apart = (i: M.PlaylistItem, x: M.Presentation) => { const c = copyOf(x); void call('update', c).then(() => editItems(l => l.flatMap(y => (y.id === i.id ? [y, { ...again(i), kind: { presentation: { _0: c.id } }, label: undefined }] : [y])))); };
+  // Only slides that are still there count.
+  const held = taken(s.presentations, chosen);
+  const copySlides = (l: { slide: M.Slide }[]) => { copiedSlides.current = l.map(x => structuredClone(x.slide)); copied.current = undefined; say(l.length === 1 ? 'Copied the slide' : `Copied ${l.length} slides`); };
+  const pasteSlides = (to: Spot) => { const q = s.presentations.find(y => y.id === to.pid); if (!q || !copiedSlides.current?.length) return; const r = pasted(q, copiedSlides.current, to); void call('update', r.p); setChosen(r.ids.map(id => ({ pid: q.id, id }))); };
+  const putSlides = (e: DragEvent, to: Spot) => {
+    const data = e.dataTransfer.getData('text/slide'); if (!data) return;
+    e.preventDefault(); e.stopPropagation();
+    const refs = JSON.parse(data) as SlideRef[], q = s.presentations.find(y => y.id === to.pid);
+    if (e.ctrlKey && q) { const r = pasted(q, taken(s.presentations, refs).map(x => x.slide), to); void call('update', r.p); return setChosen(r.ids.map(id => ({ pid: q.id, id }))); }
+    const r = moved(s.presentations, refs, to); if (!r.changed.length) return;
+    void call('moveSlides', r.changed, r.moves); setChosen(refs.length > 1 ? r.ids.map(id => ({ pid: to.pid, id })) : []);
+  };
+  const pickSlide = (q: M.Presentation, id: string, range: boolean) => {
+    const me = { pid: q.id, id }, was = lastPick.current, order = [...new Set(M.ordered(q).map(x => x.slide.id))], a = was?.pid === q.id ? order.indexOf(was.id) : -1, b = order.indexOf(id);
+    if (range && a >= 0) { const l = order.slice(Math.min(a, b), Math.max(a, b) + 1).map(x => ({ pid: q.id, id: x })); return setChosen(c => [...c.filter(x => x.pid !== q.id || !l.some(y => y.id === x.id)), ...l]); }
+    lastPick.current = me; setChosen(c => (c.some(x => x.pid === q.id && x.id === id) ? c.filter(x => x.pid !== q.id || x.id !== id) : [...c, me]));
+  };
   clip.current = k => {
+    if (k === 'c' && held.length) { copySlides(held); return true; }
+    if (k === 'v' && copiedSlides.current && !copied.current) {
+      // After the slides that are picked, or else at the end of the presentation in the middle.
+      const last = held.at(-1), pid = last?.pid ?? sel?.pid; if (!pid) return false;
+      pasteSlides(last ? { pid, id: last.id, after: true } : { pid }); return true;
+    }
     if (k === 'c') {
       const i = pl?.items.find(x => x.id === sel?.item) ?? (sel?.pid && !sel.item ? M.itemFor(sel.pid) : undefined);
       if (!i) return false;
-      copied.current = i; const n = i.label ?? s.presentations.find(x => x.id === i.kind.presentation?._0)?.name; say(n ? `Copied “${n}”` : 'Copied'); return true;
+      copied.current = i; copiedSlides.current = undefined; const n = i.label ?? s.presentations.find(x => x.id === i.kind.presentation?._0)?.name; say(n ? `Copied “${n}”` : 'Copied'); return true;
     }
     const i = copied.current, x = s.presentations.find(y => y.id === i?.kind.presentation?._0);
     if (!i) return false;
@@ -189,6 +214,7 @@ function App() {
     editItems(items => { const i = items.findIndex(x => x.id === from); if (i < 0) return items; const n = [...items]; if (e.ctrlKey) { n.splice(at, 0, again(items[i])); return n; } const [m] = n.splice(i, 1); n.splice(at > i ? at - 1 : at, 0, m); return n; });
   };
   const fire = (index: number, at = sel!) => {
+    if (chosen.length) setChosen([]);
     const q = lib.playlists.find(x => x.id === at.playlist), item = q ? q.items.findIndex(x => x.id === at.item) : -1;
     perform(item >= 0 ? { triggerPlaylistItem: { playlist: q!.id, item, slide: index } } : { triggerSlide: { presentation: at.pid, index } });
   };
@@ -206,7 +232,7 @@ function App() {
   jump.current = key => { const i = slideForKey(slides, lib.sections ?? [], key, live?.presentationID === p?.id ? live?.index : undefined); if (i !== undefined) fire(i); return i !== undefined; };
   /** The slide of a presentation that is up. The same one twice in a service is only live where it was started. */
   const liveIn = (pid: string, item?: number) => [live, ann].find(c => c?.presentationID === pid && (item === undefined || !run || c.playlistID !== run.id || c.itemIndex === item))?.index;
-  const act: BlockActions = { update: x => void call('update', x), details: () => setModal('details'), edit: slide => setModal({ slide }), menu: (e, q, x) => popup(e, slideMenu(q, x)), drop: (e, q, x) => slideDrop(e, q, x) };
+  const act: BlockActions = { update: x => void call('update', x), details: () => setModal('details'), edit: slide => setModal({ slide }), menu: (e, q, x) => popup(e, slideMenu(q, x)), drop: (e, q, x) => slideDrop(e, q, x), chosen, pick: pickSlide, drag: (q, id) => (chosen.some(c => c.pid === q.id && c.id === id) ? held.map(({ pid, id: i }) => ({ pid, id: i })) : [{ pid: q.id, id }]), dropEnd: (e, q) => putSlides(e, { pid: q.id }) };
 
   const folders = [...new Set([...(lib.folders ?? []), 'Songs', ...s.presentations.map(M.folderOf)])], makeFolder = (then?: (f: string) => void) => setAsk({ title: 'New library folder', ok: f => { editShow({ folders: [...new Set([...(lib.folders ?? []), f])] }); then?.(f); } });
   const file = (x: M.Presentation, folder: string) => void call('update', { ...x, folder });
@@ -226,6 +252,8 @@ function App() {
   const themeMenu = (now: string | undefined, set: (id?: string) => void, none = 'Follow the Theme for Its Type'): MenuItem[] => { const f = themeFolders(lib).filter(y => lib.themes.some(t => (t.folder ?? '') === y)), of = (y: string) => lib.themes.filter(t => (t.folder ?? '') === y).map(t => ({ title: t.name, on: t.id === now, run: () => set(t.id) })); return [{ title: none, on: !now, run: () => set(undefined) }, ...(f.length < 2 ? of(f[0] ?? '') : f.map(y => (y ? { title: y, items: of(y) } : { title: 'No folder', items: of('') })))]; };
   const slideMenu = (p: M.Presentation, x: M.PlaySlide): MenuItem[] => { const sl = x.slide; return [
     { title: 'Edit slide…', run: () => setModal({ slide: sl.id }) },
+    { title: held.length > 1 && held.some(c => c.pid === p.id && c.id === sl.id) ? `Copy ${held.length} slides` : 'Copy', run: () => copySlides(held.some(c => c.pid === p.id && c.id === sl.id) ? held : [{ slide: sl }]) },
+    { title: 'Paste after this one', off: !copiedSlides.current, run: () => pasteSlides({ pid: p.id, id: sl.id, after: true }) },
     { title: 'Theme', items: themeMenu(sl.themeID, themeID => oneSlide(p, x, { themeID }), 'Follow Presentation Theme') },
     { title: 'Go to next slide', items: [{ title: 'When I click', on: !sl.afterMedia && sl.autoAdvance === undefined, run: () => oneSlide(p, x, { autoAdvance: undefined, afterMedia: undefined }) },
       ...[...new Set([5, 8, 10, 15, 20, 30, 60, ...(sl.autoAdvance !== undefined ? [sl.autoAdvance] : [])])].sort((a, b) => a - b).map(n => ({ title: `After ${n} seconds`, on: !sl.afterMedia && sl.autoAdvance === n, run: () => oneSlide(p, x, { autoAdvance: n, afterMedia: undefined }) })),
@@ -241,15 +269,12 @@ function App() {
     { title: 'Duplicate', run: () => editSlides(p, l => l.flatMap(y => (y.id === sl.id ? [y, { ...structuredClone(y), id: M.uuid() }] : [y])), x.group.id) },
     { title: 'Delete slide', danger: true, run: () => editSlides(p, l => l.filter(y => y.id !== sl.id), x.group.id) }]; };
   const slideDrop = (e: DragEvent, p: M.Presentation, x: M.PlaySlide) => {
-    const m = lib.media.find(y => y.id === e.dataTransfer.getData('text/media')), from = e.dataTransfer.getData('text/slide');
+    const m = lib.media.find(y => y.id === e.dataTransfer.getData('text/media'));
     if (m) { e.preventDefault(); oneSlide(p, x, m.kind === 'audio' ? { audio: { ...m, id: M.uuid() } } : { media: { ...m, id: M.uuid() } }); }
     // A macro or an overlay dropped on a slide happens when that slide goes live.
     const macro = e.dataTransfer.getData('text/macro'), prop = e.dataTransfer.getData('text/overlay'), act = macro ? { macro: { _0: macro } } : prop ? { toggleProp: { _0: prop, on: true } } : undefined;
     if (act) { e.preventDefault(); if (!x.slide.actions.some(a => JSON.stringify(a) === JSON.stringify(act))) oneSlide(p, x, { actions: [...x.slide.actions, act] }); return; }
-    if (!from || from === x.slide.id) return;
-    e.preventDefault();
-    const s0 = p.groups.flatMap(g => g.slides).find(y => y.id === from);
-    if (s0) void call('update', { ...p, groups: p.groups.map(g => { const l = g.slides.filter(y => y.id !== from); if (g.id === x.group.id) { const was = g.slides.findIndex(y => y.id === from), to = g.slides.findIndex(y => y.id === x.slide.id); l.splice(was >= 0 && was < to ? to : l.findIndex(y => y.id === x.slide.id), 0, s0); } return { ...g, slides: l }; }) });
+    putSlides(e, { pid: p.id, id: x.slide.id, after: sideOf(e) });
   };
   const inFolder = 'folder' in place ? songSort.sort(s.presentations.filter(x => M.folderOf(x) === place.folder), x => x.name, x => x.modified) : [];
   const song = (x: M.Presentation) => <button key={x.id} draggable onDragStart={e => e.dataTransfer.setData('text/pid', x.id)} className={`${sel?.pid === x.id && !sel.item ? 'picked' : ''} ${live?.presentationID === x.id || ann?.presentationID === x.id ? 'live' : ''}`} onClick={() => open({ pid: x.id })} onContextMenu={e => popup(e, songMenu(x))}>{x.name}{find && <small>{M.folderOf(x)}</small>}</button>;

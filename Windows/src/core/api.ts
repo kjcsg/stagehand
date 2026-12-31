@@ -1,5 +1,6 @@
 // What the operator window can ask of the main process, and what it is sent.
 import type * as M from './model.ts';
+import type { Moved } from './slides.ts';
 import type { Cue, LiveState } from './live.ts';
 import type { Trigger } from './commands.ts';
 import type { Corners, Route, Tint } from './mix.ts';
@@ -111,6 +112,8 @@ export interface Commands {
   /** Asks for a picture and makes it the logo. */
   chooseLogo(): Promise<void>;
   update(p: M.Presentation): void;
+  /** Slides that went from one presentation to another, as one step to undo. */
+  moveSlides(changed: M.Presentation[], moves: Moved[]): void;
   remove(id: string): void;
   editShow(patch: Partial<M.ShowConfig>): void;
   undo(): void;

@@ -12,6 +12,7 @@
 - [ ] ProPresenter text margins and line options: which side or choice each number means isn't known yet
 - [ ] Reversed and blurred letters appear only once a fade has ended
 - [ ] Click-by-click builds
+- [ ] Undoing a move of the slide that is live shows the slide that takes its place, not the one that went back
 - [ ] Turned boxes from ProPresenter, and theme backgrounds past the 16:9 area on other shapes
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
 - [ ] DeckLink, edge-blended canvases (streaming isn't needed: the ATEM does it)

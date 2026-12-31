@@ -365,6 +365,7 @@ function handleCommands() {
     perform: a => live.perform(a),
     focus: f => live.setFocus(f),
     update: p => { store.update(p); live.edited(p.id); },
+    moveSlides: (changed, moves) => store.within('slides:' + Date.now(), () => changed.forEach((p, i) => { store.update(p); live.edited(p.id); if (!i) live.slidesMoved(moves); })),
     remove: id => store.delete(id, f => shell.trashItem(f)),
     editShow: patch => store.editShow(patch),
     undo: () => store.undo(), redo: () => store.redo(),

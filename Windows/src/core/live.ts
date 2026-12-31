@@ -1,6 +1,7 @@
 // What is on the screens right now, and every way of changing it. Buttons, keys, slides and macros all end in
 // `perform`. Nothing here touches a window or a file, so it runs the same in tests.
 import * as M from './model.ts';
+import type { Moved } from './slides.ts';
 import { afterOf, courseOf, where } from './playing.ts';
 
 export interface Cue { presentationID: string; index: number; playlistID?: string; itemIndex?: number }
@@ -560,6 +561,18 @@ export class Live {
     this.state = { ...this.state, slide: remap(this.state.slide), announcement: remap(this.state.announcement), focus: remap(this.state.focus),
       layers: Object.fromEntries(Object.entries(this.state.layers).map(([k, l]) => [k, { ...l, cue: remap(l.cue) }])) };
     this.retime(next);
+    this.onChange();
+  }
+
+  /** A live slide that went to another presentation is followed there, so the screens stay as they are and Next goes on from its new place. */
+  slidesMoved(moves: Moved[]) {
+    const follow = (c?: Cue): Cue | undefined => {
+      const id = c && M.ordered(this.pres(c.presentationID) ?? M.presentation({}))[c.index]?.slide.id, m = c && moves.find(x => x.from === c.presentationID && x.id === id), to = m && this.pres(m.to), at = to && M.ordered(to).find(x => x.slide.id === m.as);
+      if (!c || !m || !at) return c;
+      const items = this.lib.show.playlists.find(l => l.id === c.playlistID)?.items ?? [], near = items.flatMap((x, i) => (x.kind.presentation?._0 === m.to ? [i] : [])).sort((a, b) => Math.abs(a - (c.itemIndex ?? 0)) - Math.abs(b - (c.itemIndex ?? 0)))[0];
+      return { presentationID: m.to, index: at.index, ...(near === undefined ? {} : { playlistID: c.playlistID, itemIndex: near }) };
+    };
+    this.state = { ...this.state, slide: follow(this.state.slide), announcement: follow(this.state.announcement), layers: Object.fromEntries(Object.entries(this.state.layers).map(([k, l]) => [k, { ...l, cue: follow(l.cue) }])) };
     this.onChange();
   }
 
