@@ -169,3 +169,11 @@ dialog[aria-label="AI"] { width: 540px; } .ai .row button { white-space: nowrap;
 .tools > .tabs { flex-wrap: wrap; overflow: visible; }
 .browse-folders.list button { display: flex; gap: 8px; } .browse-folders.list small { float: none; margin-left: auto; flex-shrink: 0; order: 2; } .browse-folders .name { overflow: hidden; text-overflow: ellipsis; }
 .defaults { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; background: #33294a; border-left: 4px solid #9a83d6; border-radius: 6px; padding: 7px 12px; margin-bottom: 12px; } .defaults h3 { margin: 0; color: var(--ink); font-size: 14px; } .defaults small { display: block; } .defaults > div:first-child { margin-right: 6px; } .defaults .field { flex: 1 1 150px; min-width: 0; max-width: 280px; margin: 0; } dialog.full .dialog-body:has(> .defaults) { display: flex; flex-direction: column; } .defaults + .editor { flex: 1; min-height: 0; height: auto; }
+
+.guides > i { background: var(--accent); } .guides > i.mid { background: #ff5fd2; } .guides > i.dot { border-radius: 50%; }
+.design-grid { position: absolute; } .design-grid line { stroke: #7fd4ff; } .picked-box.several { outline: dashed #fff; } .sweep { position: absolute; outline: solid var(--accent); background: rgb(143 212 193 / .14); }
+.grid-box { position: relative; display: flex; margin-left: auto; } .grid-box > button:first-child { border-radius: 6px 0 0 6px; } .grid-box > button:nth-child(2) { border-radius: 0 6px 6px 0; margin-left: 1px; padding: 0 7px; }
+.grid-options { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 300px; padding: 12px; background: #23282c; border: 1px solid #3a4147; border-radius: 8px; box-shadow: 0 12px 30px rgb(0 0 0 / .5); display: grid; gap: 8px; } .size-bar .grid-options select { min-width: 0; width: 100%; }
+.align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 5px; } .align button { padding: 5px 4px; }
+/* Selected words would be dragged by the browser instead of the thing they are on. */
+.edit-area, .editor .layer-item { user-select: none; -webkit-user-select: none; }

@@ -570,11 +570,12 @@ export function keepShape(was: Box, now: Box, c?: { width: number; height: numbe
 }
 const GAP = 16, NAME = 48;
 /** Places for all outputs in their own shapes, in rows, as big as they go in the space, each with room for its name below. */
-export function packed(outputs: { width: number; height: number }[], W = 1920, H = 900): Box[] {
+export function packed(outputs: { width: number; height: number }[], W = 1920, H = 900, /** How many in each row, when that is settled. */ rows?: number[]): Box[] {
   const n = outputs.length; if (!n) return [];
   const shapes = outputs.map(shapeOf), ways: number[][] = [];
   // Every way to break the list into rows; with a great many, only rows of equal length.
-  if (n <= 12) for (let m = 0; m < 1 << (n - 1); m++) { const rows = [1]; for (let i = 0; i < n - 1; i++) if (m >> i & 1) rows.push(1); else rows[rows.length - 1]++; ways.push(rows); }
+  if (rows) ways.push(rows);
+  else if (n <= 12) for (let m = 0; m < 1 << (n - 1); m++) { const rows = [1]; for (let i = 0; i < n - 1; i++) if (m >> i & 1) rows.push(1); else rows[rows.length - 1]++; ways.push(rows); }
   else for (let k = 1; k <= n; k++) ways.push(Array.from({ length: Math.ceil(n / k) }, (_, r) => Math.min(k, n - r * k)));
   let best: Box[] = [], most = -1;
   for (const rows of ways) {
@@ -589,7 +590,7 @@ export function packed(outputs: { width: number; height: number }[], W = 1920, H
   }
   return best.map(b => ({ x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) }));
 }
-const nameUnder = (b: Box): Box => ({ x: b.x, y: b.y + b.h + 4, w: b.w, h: 40 });
+export const nameUnder = (b: Box): Box => ({ x: b.x, y: b.y + b.h + 4, w: b.w, h: 40 });
 /** Each output shows its own list of things, so a new layout for watching them all starts with every one on it. */
 export function multiview(s: ShowConfig): StageLayout {
   const at = packed(s.screens), label = (text: string, box: Box) => element({ text, box, style: textStyle({ size: 34, weight: 600, shadow: false, shrinkToFit: true, vAlign: 'middle' }) });
@@ -599,16 +600,6 @@ export function multiview(s: ShowConfig): StageLayout {
     ...(s.timers[0] ? [stageItem({ kind: 'timer', timerID: s.timers[0].id, box: { x: 1288, y: 912, w: 620, h: 156 }, size: 100 })] : []),
   ], extras: s.screens.map((c, k) => label(c.name, nameUnder(at[k]))) };
 }
-/** Puts the outputs of a layout in rows in their own shapes, over the space they take now, and their names below them. All else stays. */
-export function rearranged(l: StageLayout, screens: ScreenConfig[]): StageLayout {
-  const on = l.items.flatMap(i => { const c = i.kind === 'screen' ? screens.find(c => c.id === i.screenID) : undefined; return c ? [{ i, c }] : []; }); if (!on.length) return l;
-  // Each name is the text nearest below its output.
-  const names = new Map<string, string>(); for (const { i, c } of on) { const e = (l.extras ?? []).filter(e => e.kind === 'text' && !names.has(e.id) && e.text.trim() === c.name.trim()).sort((a, b) => Math.hypot(a.box.x - i.box.x, a.box.y - i.box.y - i.box.h) - Math.hypot(b.box.x - i.box.x, b.box.y - i.box.y - i.box.h))[0]; if (e) names.set(e.id, i.id); }
-  const all = [...on.map(o => o.i.box), ...(l.extras ?? []).filter(e => names.has(e.id)).map(e => e.box)], x = Math.min(...all.map(b => b.x)), y = Math.min(...all.map(b => b.y)), w = Math.max(...all.map(b => b.x + b.w)) - x, h = Math.max(...all.map(b => b.y + b.h)) - y;
-  const spots = packed(on.map(o => o.c), w + 2 * GAP, h + 2 * GAP), at = new Map(on.map((o, k) => [o.i.id, spots[k] && { ...spots[k], x: spots[k].x + x - GAP, y: spots[k].y + y - GAP }])); if (!spots.length) return l;
-  return { ...l, items: l.items.map(i => (at.get(i.id) ? { ...i, box: at.get(i.id)! } : i)), ...(l.extras ? { extras: l.extras.map(e => (names.has(e.id) ? { ...e, box: nameUnder(at.get(names.get(e.id)!)!) } : e)) } : {}) };
-}
-
 // MARK: Effects that move with a video
 
 const MOVING = ['opacity', 'zoom', 'offsetX', 'offsetY', 'brightness', 'contrast', 'saturation', 'hue', 'blur', 'grayscale', 'sepia', 'invert'] as const;
