@@ -8,6 +8,9 @@ import { ClockTime, ColorBox, Dialog, editShow, Field, MediaPicker, message, Nam
 import { copyrightBox, copyrightWords } from '../core/view.ts';
 import { Designer } from './object.tsx';
 import { Pattern } from './patterns.tsx';
+import { Card, Row, Switch } from './card.tsx';
+import { Devices, Network } from './reach.tsx';
+import { BiblePage } from './bibles.tsx';
 
 const PAGES: { id: string; icon: string; color: string; words: string; gap?: boolean }[] = [
   { id: 'General', icon: '⚙', color: '#6b747d', words: 'library folder logo copyright ccli license service times transitions fade' },
@@ -15,19 +18,17 @@ const PAGES: { id: string; icon: string; color: string; words: string; gap?: boo
   { id: 'Updates', icon: '↑', color: '#6b747d', words: 'version github new beta' },
   { id: 'Outputs', icon: '▭', color: '#c9573f', words: 'screens launch background frame rate test pattern identify looks layers display hdmi key fill', gap: true },
   { id: 'Audio', icon: '♪', color: '#c9573f', words: 'sound device level volume music video preview' },
-  { id: 'Network', icon: '⇄', color: '#5a63c8', words: 'remote phone stage password port' },
+  { id: 'Network', icon: '⇄', color: '#5a63c8', words: 'remote phone tablet stage password port tcp udp osc rosstalk companion stream deck' },
   { id: 'Inputs', icon: '◉', color: '#5a63c8', words: 'camera ndi capture video in' },
-  { id: 'Devices', icon: '⌁', color: '#5a63c8', words: 'midi osc onyx lighting atem' },
+  { id: 'Devices', icon: '⌁', color: '#5a63c8', words: 'midi onyx lighting lights controls pedal' },
   { id: 'Media', icon: '▣', color: '#3d9a7c', words: 'missing files search folders clean up unused', gap: true },
   { id: 'Import', icon: '↓', color: '#3d9a7c', words: 'propresenter songs folder' },
-  { id: 'Integrations', icon: '✦', color: '#8d56bd', words: 'multitracks planning center bible translations' },
+  { id: 'Bibles', icon: '✝', color: '#8d56bd', words: 'translations scripture esv niv nlt csb amp download' },
+  { id: 'Integrations', icon: '✦', color: '#8d56bd', words: 'multitracks planning center songselect ccli songs services' },
   { id: 'Sync', icon: '↻', color: '#8d56bd', words: 'computers share library' },
-  { id: 'Sections', icon: '☰', color: '#3b8fb5', words: 'groups verse chorus bridge colors', gap: true },
+  { id: 'Groups', icon: '☰', color: '#3b8fb5', words: 'sections verse chorus bridge colors', gap: true },
   { id: 'Slide labels', icon: '⌂', color: '#3b8fb5', words: 'names colors' },
 ];
-const Row = ({ title, note, children }: { title: string; note?: string; children?: ReactNode }) => <div className="set-row"><div className="grow"><div>{title}</div>{note && <small>{note}</small>}</div>{children}</div>;
-const Switch = ({ title, note, on, set }: { title: string; note?: string; on: boolean; set: (v: boolean) => void }) => <Row title={title} note={note}><label className="switch"><input type="checkbox" aria-label={title} checked={on} onChange={e => set(e.target.checked)} /><i /></label></Row>;
-const Card = ({ title, children }: { title?: string; children: ReactNode }) => <>{title && <h3>{title}</h3>}<div className="set-card">{children}</div></>;
 const Later = ({ children }: { children: ReactNode }) => <div className="set-card later"><b>Not built yet</b><p className="muted">{children}</p></div>;
 const FITS = [{ id: 'fill' as const, title: 'Fill the screen' }, { id: 'fit' as const, title: 'Show all of it' }, { id: 'stretch' as const, title: 'Stretch' }];
 const size = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
@@ -49,9 +50,10 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
         <Switch title="Leave out background colors" note="Themes and slides keep their words and media, without the color behind them." on={!!show.noBackgrounds} set={noBackgrounds => editShow({ noBackgrounds })} /></Card>
         <div className="row"><button className="primary" onClick={screens}>Set up outputs…</button><button onClick={looks}>Looks and layers…</button></div><TestPictures s={s} />{s.ndi && <p className="error">{s.ndi}</p>}</>}
       {page === 'Audio' && <Audio s={s} set={set} />}
-      {page === 'Network' && <Later>A remote for phones and tablets, a stage view in a browser, and control from other programs. It will be off, with a password, until you turn it on.</Later>}
+      {page === 'Network' && <Network s={s} />}
       {page === 'Inputs' && <Later>Cameras, capture cards and NDI feeds as something you can put on a layer.</Later>}
-      {page === 'Devices' && <Later>MIDI, OSC, and Obsidian Onyx for the lights.</Later>}
+      {page === 'Devices' && <Devices s={s} />}
+      {page === 'Bibles' && <BiblePage s={s} say={say} />}
       {page === 'Media' && <MediaPage s={s} set={set} run={run} say={say} />}
       {page === 'Import' && <><Card><Switch title="Keep ProPresenter's library folders" note="A song from the Worship library is filed in a Worship folder here." on={prefs.keepFolders !== false} set={keepFolders => set({ keepFolders })} />
         <Row title="File everything else in"><Pick label="Folder for imports" value={prefs.importFolder ?? ''} set={v => set({ importFolder: v || undefined })} options={[{ id: '', title: 'A folder for its type' }, ...[...new Set([...(show.folders ?? []), ...s.presentations.map(M.folderOf)])].sort().map(id => ({ id, title: id }))]} /></Row></Card>
@@ -61,7 +63,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
       {page === 'Integrations' && <Later>MultiTracks and Planning Center songs, and more Bible translations: CSB, NIV, NLT, ESV and AMP.</Later>}
       {page === 'Sync' && <><Card title="Copy everything"><Row title={prefs.copyFolder ?? 'Nowhere chosen yet'} note={prefs.copiedAt ? `Last copied ${new Date(prefs.copiedAt).toLocaleString()}` : 'The whole library and its media, on another drive or a share.'}><button onClick={() => copyNow(true)}>Choose…</button><button className="primary" disabled={copying} onClick={() => copyNow(false)}>{copying ? 'Copying…' : 'Copy now'}</button></Row><p className="muted">Only new and changed files are copied. Nothing is ever deleted from the copy. To use it, open its folder with Change… in General.</p></Card>
         <Card><Row title="Share one library" note="The library folder can be on a network share. One computer saves at a time, and the others are told it's in use."><button onClick={() => void call('chooseLibrary')}>Use another folder…</button></Row></Card><Later>Keeping separate copies on several computers up to date with each other.</Later></>}
-      {page === 'Sections' && <Kinds title="Section" note="Colors for new sections, by how their name starts. Sections already in your songs keep theirs. A key jumps to the section with exactly that name in the open song, and pressing it again goes to the next one." keys from={() => { const l = [...(show.sections ?? M.SECTIONS)]; for (const g of s.presentations.filter(p => p.kind === 'song').flatMap(p => p.groups)) { const n = g.name.trim(), at = l.findIndex(x => x.name.toLowerCase() === n.toLowerCase()); if (n && at < 0) l.push({ name: n, color: g.color }); } editShow({ sections: l }); }} value={show.sections ?? M.SECTIONS} set={sections => editShow({ sections })} usual={() => editShow({ sections: undefined })} />}
+      {page === 'Groups' && <Kinds title="Group" note="Colors for new groups, by how their name starts. Groups already in your songs keep theirs. A key jumps to the group with exactly that name in the open song, and pressing it again goes to the next one." keys from={() => { const l = [...(show.sections ?? M.SECTIONS)]; for (const g of s.presentations.filter(p => p.kind === 'song').flatMap(p => p.groups)) { const n = g.name.trim(), at = l.findIndex(x => x.name.toLowerCase() === n.toLowerCase()); if (n && at < 0) l.push({ name: n, color: g.color }); } editShow({ sections: l }); }} value={show.sections ?? M.SECTIONS} set={sections => editShow({ sections })} usual={() => editShow({ sections: undefined })} />}
       {page === 'Slide labels' && <Kinds title="Label" note="Right-click a slide and choose Label to use one." from={() => { const l = [...(show.labels ?? [])]; for (const x of s.presentations.flatMap(p => p.groups.flatMap(g => g.slides))) if (x.label.trim() && !l.some(y => y.name === x.label)) l.push({ name: x.label, color: M.hex('#6B747D')! }); editShow({ labels: l }); }} value={show.labels ?? []} set={labels => editShow({ labels })} />}
     </div></div></Dialog>;
 }

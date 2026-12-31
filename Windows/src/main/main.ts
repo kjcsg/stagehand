@@ -7,7 +7,6 @@ import { Live } from '../core/live.ts';
 import { screenView } from '../core/view.ts';
 import { connect, settle, without } from '../core/outs.ts';
 import { importFile, IMPORT_EXTENSIONS } from '../core/import.ts';
-import { Bible } from '../core/bible.ts';
 import type { AppState, CommandName, Commands, Patch, Prefs, Surface } from '../core/api.ts';
 import { LOCK, otherHolder, Store, writeWhole } from './store.ts';
 import { Outputs } from './outputs.ts';
@@ -18,6 +17,9 @@ import { copyLibrary, copyTarget } from './copy.ts';
 import { checkUpdates, releasePage } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
 import { ndiProblem } from './ndi.ts';
+import { Bibles } from './bibles.ts';
+import { Reach } from './reach.ts';
+import { secretsSet, setSecret, type SecretName } from './secrets.ts';
 
 interface Settings { library?: string; surfaces: Surface[]; screensOff: string[]; prefs: Prefs; outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean }
 
@@ -30,7 +32,7 @@ else void app.whenReady().then(start);
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bible: Bible | undefined, quitting = false, test: TestPicture = TEST_PICTURE;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, quitting = false, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -91,8 +93,10 @@ async function start() {
     delete settings.outputs; saveSettings();
   }
   arrange();
-  // Nothing in a window may ask for the camera, notifications and the like. The theme editor lists fonts.
-  session.defaultSession.setPermissionRequestHandler((_, what, allow) => allow(['local-fonts', 'speaker-selection'].includes(what as string)));
+  // Nothing else in a window may be asked for: notifications, location and the like.
+  const may = (what: string) => ['local-fonts', 'speaker-selection', 'midi', 'media'].includes(what);
+  session.defaultSession.setPermissionRequestHandler((_, what, allow) => allow(may(what)));
+  session.defaultSession.setPermissionCheckHandler((_, what) => may(what));
   serveMedia(find);
   M.useSections(store.show.sections);
 
@@ -107,6 +111,13 @@ async function start() {
     test: () => test, frameRate: () => !!settings.prefs.frameRate, logo: () => store.show.logo?.path,
   });
   outputs.on = settings.prefs.outputsAtLaunch !== false;
+  if (!settings.prefs.device) { settings.prefs.device = M.uuid(); saveSettings(); }
+  bibles = new Bibles({ chosen: () => settings.prefs.onlineBibles ?? [], device: () => settings.prefs.device! });
+  reach = new Reach({
+    store, live, control: () => settings.prefs.control ?? {}, page: n => fs.readFileSync(path.join(__dirname, `${n}.html`), 'utf8'), changed: () => push({}), say: t => push({ say: t }),
+    scripture: ref => bibles.scripture(settings.prefs.bible ?? 'KJV', ref, false),
+    midi: (port, bytes) => { if (!settings.prefs.control?.midi?.on || !win || win.isDestroyed()) return false; win.webContents.send('midi', { port, bytes }); return true; },
+  });
 
   // Many changes in one action are sent once.
   let waiting = false;
@@ -130,6 +141,7 @@ async function start() {
 
   handleCommands();
   openOperator();
+  reach.server.apply();
 }
 
 /** Keeps the library's screens matching what this computer sends out. */
@@ -158,7 +170,7 @@ function push(p: Patch) {
   win.webContents.send('patch', { ...p, ...around() } satisfies Patch);
 }
 const around = () => ({
-  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: settings.prefs, test, canUndo: store.canUndo, canRedo: store.canRedo,
+  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: settings.prefs, test, control: reach.server.state(), keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
   library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
 
@@ -196,7 +208,7 @@ function openOperator() {
 }
 app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { store?.close(); });
+app.on('will-quit', () => { reach?.server.stop(); store?.close(); });
 
 function menu() {
   const send = (what: string) => () => win?.webContents.send('patch', { menu: what });
@@ -340,7 +352,7 @@ function handleCommands() {
     },
     setScreenOn: (id, on) => { settings.screensOff = [...settings.screensOff.filter(x => x !== id), ...(on ? [] : [id])]; saveSettings(); outputs.sync(); push({}); },
     displaySettings: () => void shell.openExternal('ms-settings:display-advanced'),
-    setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); push({}); },
+    setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); if (p.control) reach.server.apply(); push({}); },
     backups: () => store.backups(), backupNow: () => store.backupNow(),
     restore: name => { store.restoreBackup(name); outputs.sync(); },
     showFile: p => { const f = find(p); if (f) shell.showItemInFolder(f); },
@@ -401,10 +413,11 @@ function handleCommands() {
       const m = M.mediaFromFile(store.addMedia(r.filePaths[0]));
       if (m) store.editShow({ logo: m, ...(store.show.media.some(x => x.path === m.path) ? {} : { media: [...store.show.media, m] }) });
     },
-    scripture: (ref, numbers) => {
-      bible ??= new Bible(JSON.parse(fs.readFileSync(path.join(__dirname, 'KJV.json'), 'utf8')));
-      return bible.presentation(bible.passages(ref), 220, numbers);
-    },
+    scripture: (id, ref, numbers) => bibles.scripture(id, ref, numbers),
+    bibles: () => bibles.list(), bibleShop: () => bibles.shop(), bibleOnline: () => bibles.online(), bibleDownload: b => bibles.download(b), bibleRemove: id => bibles.remove(id),
+    setKey: (k, v) => { setSecret(k as SecretName, v); reach.server.apply(); push({}); },
+    learn: on => { reach.learning = on; reach.heard = undefined; push({}); },
+    onyxLists: () => reach.onyxLists(),
     chooseLibrary: () => void chooseLibrary(),
     openLibraryFolder: () => void shell.openPath(store.root),
   };
@@ -414,5 +427,6 @@ function handleCommands() {
   });
   ipcMain.on('ready', e => outputs.ready(e.sender));
   ipcMain.on('ended', (e, kind: string, id: string) => { if (mine(e.sender) || outputs.has(e.sender)) { if (kind === 'audio') live.audioEnded(id); else live.mediaEnded(id); } });
+  ipcMain.on('midi', (e, name: string, bytes: number[]) => { if (mine(e.sender) && Array.isArray(bytes)) reach.midi(String(name), bytes.map(Number)); });
   ipcMain.on('key', (e, k: string) => { if (outputs.has(e.sender) && (k === 'next' || k === 'previous')) live.perform({ [k]: {} }); });
 }

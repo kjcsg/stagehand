@@ -5,9 +5,9 @@ import { call } from './bridge.ts';
 import { Check, Dialog, message } from './kit.tsx';
 
 const NAMES: Record<ProPart, [string, string, string?]> = {
-  presentations: ['presentation', 'presentations', 'Songs and slides, with their sections, arrangements, notes, pictures and actions'], services: ['service', 'services', 'With their headers, folders and chosen arrangements. The presentations in them come along'],
+  presentations: ['presentation', 'presentations', 'Songs and slides, with their groups, arrangements, notes, pictures and actions'], services: ['service', 'services', 'With their headers, folders and chosen arrangements. The presentations in them come along'],
   themes: ['theme slide', 'theme slides'], stage: ['stage layout', 'stage layouts'], timers: ['timer', 'timers'], messages: ['message', 'messages'], overlays: ['prop', 'props', 'Called overlays here'], macros: ['macro', 'macros'],
-  colors: ['label and section color', 'label and section colors'], media: ['picture and video from the media list', 'pictures and videos from the media list', 'With their folders'], license: ['CCLI license number', 'CCLI license number'],
+  colors: ['label and group color', 'label and group colors'], media: ['picture and video from the media list', 'pictures and videos from the media list', 'With their folders'], license: ['CCLI license number', 'CCLI license number'],
 };
 const amount = (p: ProPart, n: number) => (p === 'license' ? NAMES[p][0] : `${n.toLocaleString()} ${NAMES[p][n === 1 ? 0 : 1]}`);
 

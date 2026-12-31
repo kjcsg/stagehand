@@ -12,7 +12,7 @@ import { Element, SharedVideo } from './slide.tsx';
 import { TextStyleBox } from './style.tsx';
 import { useNow } from './words.tsx';
 
-export const KINDS: Record<string, string> = { currentText: 'Current words', nextText: 'Next words', currentSlide: 'Current slide, as a picture', nextSlide: 'Next slide, as a picture', notes: 'Slide notes', groupName: 'Section now', nextGroup: 'Section next', playlistItem: 'Presentation name', clock: 'Clock', timer: 'Timer', videoCountdown: 'Video time left', stageMessage: 'Message to the stage', screen: 'Another output' };
+export const KINDS: Record<string, string> = { currentText: 'Current words', nextText: 'Next words', currentSlide: 'Current slide, as a picture', nextSlide: 'Next slide, as a picture', notes: 'Slide notes', groupName: 'Group now', nextGroup: 'Group next', playlistItem: 'Presentation name', clock: 'Clock', timer: 'Timer', videoCountdown: 'Video time left', stageMessage: 'Message to the stage', screen: 'Another output' };
 const PICTURES = new Set(['currentSlide', 'nextSlide', 'screen']), WORDS = new Set(['currentText', 'nextText']), PREFIX = new Set(['groupName', 'nextGroup', 'playlistItem', 'videoCountdown']);
 export const isMultiview = (l: M.StageLayout) => l.items.some(i => i.kind === 'screen');
 const titleOf = (i: M.StageItem, s: M.ShowConfig) => (i.kind === 'timer' ? `Timer: ${s.timers.find(t => t.id === i.timerID)?.name ?? 'none chosen'}` : i.kind === 'screen' ? `Output: ${s.screens.find(c => c.id === i.screenID)?.name ?? i.screenName ?? 'none chosen'}` : KINDS[i.kind] ?? i.kind);

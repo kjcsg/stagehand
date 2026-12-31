@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#131517"><title>Church Screens Remote</title>
+<style>
+:root { --bg:#131517; --panel:#1c1f22; --raise:#2a2e33; --line:#3a4046; --ink:#e8eaec; --dim:#a3abb3; --accent:#8fd0c0; --live:#f0503f; color-scheme:dark; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; } html,body { margin:0; background:var(--bg); color:var(--ink); }
+body { font:15px/1.35 system-ui,"Segoe UI",sans-serif; padding:0 12px calc(170px + env(safe-area-inset-bottom)); touch-action:manipulation; }
+main { max-width:1000px; margin:0 auto; } [hidden] { display:none !important; }
+h2 { font-size:13px; color:var(--dim); font-weight:650; margin:18px 0 7px; } h1 { font-size:18px; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+header { position:sticky; top:0; z-index:3; background:var(--bg); padding:10px 0 8px; } .row { display:flex; gap:8px; align-items:center; }
+nav { display:flex; gap:6px; margin-top:8px; } nav button { flex:1; } nav button[aria-selected=true] { background:#23403a; border-color:var(--accent); }
+button,input { font:inherit; color:inherit; background:var(--raise); border:1px solid var(--line); border-radius:9px; padding:11px 12px; min-height:46px; } input { background:#0d0f10; flex:1; min-width:0; font-size:16px; } button:active { filter:brightness(1.35); }
+.tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; } .buttons { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:8px; }
+.tile { text-align:left; padding:0; overflow:hidden; display:flex; flex-direction:column; min-height:92px; background:var(--panel); border-width:2px; } .tile span { flex:1; padding:8px 9px; font-size:13.5px; white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; } .tile small { padding:3px 9px; font-weight:650; color:#111; } .tile.live { border-color:var(--live); box-shadow:0 0 0 1px var(--live); } .tile.off { opacity:.45; }
+.list button { display:block; width:100%; text-align:left; margin-bottom:5px; } .list .head { background:#2b3a47; border:0; border-radius:6px; padding:5px 10px; min-height:0; margin:12px 0 5px; font-weight:650; } .list .on { border-color:var(--live); }
+.dock { position:fixed; inset:auto 0 0; background:var(--panel); border-top:1px solid var(--line); padding:9px 12px calc(9px + env(safe-area-inset-bottom)); z-index:4; } .dock > div { max-width:1000px; margin:0 auto; }
+.now { display:flex; gap:10px; font-size:13px; margin-bottom:8px; } .now div { flex:1; min-width:0; height:38px; overflow:hidden; white-space:pre-wrap; } .now b { color:var(--live); } .now i { color:var(--dim); font-style:normal; }
+.go { display:grid; grid-template-columns:1fr 2fr; gap:8px; } .go button { font-size:20px; font-weight:750; min-height:62px; } .go .next { background:var(--accent); color:#0d1b18; border-color:var(--accent); }
+.err { color:#ff9d91; min-height:19px; font-size:13px; } .lit { border-color:var(--live); } .on2 { background:#23403a; border-color:var(--accent); } .dim { color:var(--dim); }
+</style></head><body><main>
+<header><div class="row"><h1 id="title">Church Screens</h1><span class="dim" id="count"></span></div>
+<nav role="tablist"><button data-tab="slides">Slides</button><button data-tab="services">Services</button><button data-tab="controls">Controls</button></nav><div class="err" id="err" role="status"></div></header>
+<section id="lock" hidden><h2>Password</h2><form class="row" id="pwForm"><input id="pw" type="password" autocomplete="current-password" aria-label="Password"><button>Unlock</button></form></section>
+<section id="slides"><div class="tiles" id="tiles"></div></section>
+<section id="services" hidden><div class="row"><input id="find" type="search" placeholder="Find a song" aria-label="Find a song"></div><div class="list" id="list"></div></section>
+<section id="controls" hidden><h2>Clear</h2><div class="buttons" id="clears"></div><h2>Looks</h2><div class="buttons" id="looks"></div><h2>Macros</h2><div class="buttons" id="macros"></div><h2>Overlays</h2><div class="buttons" id="overlays"></div><h2>Timers</h2><div class="list" id="timers"></div>
+<h2>Message to the stage</h2><form class="row" id="stageForm"><input id="stage" aria-label="Message to the stage"><button>Send</button><button type="button" id="stageOff">Hide</button></form></section>
+</main>
+<div class="dock"><div><div class="now"><div><b id="curK">Now</b> <span id="cur"></span></div><div><i id="nextK">Next</i> <span id="next"></span></div></div><div class="go"><button id="prev">Back</button><button id="fwd" class="next">Next</button></div></div></div>
+<script>
+(() => {
+  // Kept for this tab only, so it isn't left behind on a shared phone.
+  const store = { get: () => { try { return sessionStorage.getItem('pw') || ''; } catch { return ''; } }, set: v => { try { sessionStorage.setItem('pw', v); } catch {} } };
+  const $ = id => document.getElementById(id); let pw = store.get(), shown = '', stamp = '', locked = false, picked = '', catalog, look = '', last = '';
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  async function api(path, body) {
+    const r = await fetch(path, { method: body === undefined ? 'GET' : 'POST', body, headers: pw ? { 'X-Password': encodeURIComponent(pw) } : {} });
+    if (r.status === 401) { const j = await r.json().catch(() => ({})); lock(j.error === 'set a password first' ? 'Set a password for the remote in Settings, Network, on the main computer.' : pw ? 'That password was not right.' : ''); throw 0; }
+    if (r.status === 429) { lock('Too many wrong passwords. Wait a minute.'); throw 0; }
+    return r.json();
+  }
+  function lock(why) { locked = true; $('lock').hidden = false; $('err').textContent = why; }
+  $('pwForm').onsubmit = e => { e.preventDefault(); pw = $('pw').value; store.set(pw); locked = false; $('lock').hidden = true; $('err').textContent = ''; $('pw').value = ''; lists(); poll(); };
+  const cmd = c => api('/api/command', c).then(r => { $('err').textContent = r.ok ? '' : 'That did not work.'; setTimeout(poll, 60); }).catch(x => { if (x !== 0) $('err').textContent = 'Not connected'; });
+  const button = (name, c, cls) => { const b = el('button', cls, name); b.onclick = () => cmd(c); return b; };
+  $('fwd').onclick = () => cmd('next'); $('prev').onclick = () => cmd('previous');
+  $('stageForm').onsubmit = e => { e.preventDefault(); const v = $('stage').value.trim(); if (v) cmd('stage ' + v); }; $('stageOff').onclick = () => cmd('hide stage');
+  for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => tab(b.dataset.tab);
+  function tab(t) { for (const b of document.querySelectorAll('[data-tab]')) { b.setAttribute('aria-selected', b.dataset.tab === t); $(b.dataset.tab).hidden = b.dataset.tab !== t; } if (t !== 'slides') lists(); }
+  function open(id) { picked = id; shown = ''; tab('slides'); poll(); }
+  async function slides(id, live) {
+    const p = await api('/api/presentation?id=' + encodeURIComponent(id)), box = $('tiles'); box.textContent = '';
+    for (const s of p.slides) { const b = el('button', 'tile' + (s.enabled ? '' : ' off')); b.dataset.i = s.index; b.append(el('span', '', s.text || ' ')); const f = el('small', '', s.number + '  ' + s.group + (s.label ? '  ' + s.label : '')); f.style.background = s.color; b.append(f); b.onclick = () => cmd('presentation ' + p.id + ' ' + s.number); box.append(b); }
+    if (!p.slides.length) box.append(el('p', 'dim', 'This has no slides.')); mark(live, true);
+  }
+  function mark(i, jump) { for (const t of document.querySelectorAll('.tile')) { const on = Number(t.dataset.i) === i; if (on && !t.classList.contains('live') || on && jump) t.scrollIntoView({ block: 'center', behavior: jump ? 'auto' : 'smooth' }); t.classList.toggle('live', on); } }
+  let timer;
+  async function poll() {
+    clearTimeout(timer); if (locked) return;
+    try {
+      const s = await api('/api/status'); if ($('err').textContent === 'Not connected') $('err').textContent = '';
+      // Going live with something else brings it up here, unless the same one stays live.
+      if (s.presentationID !== last) { last = s.presentationID; if (last) picked = ''; }
+      const id = picked || s.shownPresentationID, here = id === s.presentationID;
+      $('title').textContent = picked && !here ? (catalog?.presentations.find(p => p.id === picked)?.name || '') : s.presentation || (s.logo ? 'Logo' : 'Nothing is live'); $('count').textContent = here && s.slideNumber ? s.slideNumber + ' of ' + s.slideCount : '';
+      $('curK').textContent = s.group || 'Now'; $('nextK').textContent = s.nextGroup || 'Next'; $('cur').textContent = s.current; $('next').textContent = s.next;
+      const live = here ? s.slideIndex : -1, v = id + s.shownModified + s.arrangement;
+      if (id && v !== shown) { shown = v; await slides(id, live); } else if (!id && !$('tiles').childElementCount) $('tiles').append(el('p', 'dim', 'Pick something under Services.')); else mark(live);
+      if (s.lookID !== look) { look = s.lookID; for (const b of $('looks').children) b.classList.toggle('on2', b.dataset.id === look); }
+      const t = JSON.stringify(s.timers); if (t !== stamp) { stamp = t; const box = $('timers'); box.textContent = ''; for (const x of s.timers) { const r = el('div', 'row'); r.append(el('span', '', x.name)); const n = el('b', '', x.value); n.style.flex = 1; n.style.textAlign = 'right'; r.append(n, small(x.running ? 'Stop' : 'Start', 'timer ' + (x.running ? 'stop ' : 'start ') + x.id), small('Reset', 'timer reset ' + x.id)); box.append(r); } }
+      for (const b of $('clears').children) b.classList.toggle('lit', s.lit.includes(b.dataset.id)); for (const b of $('overlays').children) b.classList.toggle('on2', s.overlays.includes(b.dataset.id));
+      for (const b of $('list').querySelectorAll('[data-id]')) b.classList.toggle('on', b.dataset.id === s.presentationID);
+    } catch (x) { if (x !== 0) $('err').textContent = 'Not connected'; }
+    if (!locked) timer = setTimeout(poll, document.hidden ? 3000 : 500);
+  }
+  const small = (n, c) => { const b = button(n, c); b.style.width = 'auto'; return b; };
+  async function lists() {
+    try { catalog = await api('/api/catalog'); } catch { return; }
+    const fill = (id, l, c) => { const box = $(id); box.textContent = ''; for (const x of l) { const b = button(x.name, c + x.id); b.dataset.id = x.id; box.append(b); } if (!l.length) box.append(el('p', 'dim', 'None')); };
+    $('clears').textContent = ''; $('clears').append(button('Everything', 'clear all')); for (const l of catalog.layers) { const b = button(l.name, 'clear ' + l.id); b.dataset.id = l.id; $('clears').append(b); } $('clears').append(button('Logo', 'logo'));
+    fill('looks', catalog.looks, 'look '); fill('macros', catalog.macros, 'macro '); fill('overlays', catalog.overlays, 'overlay '); look = ''; list();
+  }
+  function list() {
+    if (!catalog) return; const q = $('find').value.trim().toLowerCase(), box = $('list'); box.textContent = '';
+    const line = (id, name) => { const b = el('button', '', name); b.dataset.id = id; b.onclick = () => open(id); box.append(b); };
+    if (q) { for (const p of catalog.presentations.filter(p => p.name.toLowerCase().includes(q)).slice(0, 60)) line(p.id, p.name); return; }
+    for (const s of catalog.services) { box.append(el('h2', '', s.name)); for (const i of s.items) if (i.id) line(i.id, i.name); else box.append(el('div', 'head', i.name)); }
+  }
+  $('find').oninput = list;
+  addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); cmd('next'); } if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); cmd('previous'); } });
+  tab('slides'); lists(); poll();
+})();
+</script></body></html>

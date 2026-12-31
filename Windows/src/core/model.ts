@@ -173,6 +173,10 @@ export interface Copyright { on: boolean; where: 'first' | 'last' | 'both' | 'ev
   words?: string; style?: TextStyle; box?: Box; fill?: RGBA }
 export const copyrightOf = (s: ShowConfig): Copyright => ({ on: false, where: 'first', license: '', size: 24, ...s.copyright });
 
+/** Music that plays one track after another. */
+export interface AudioPlaylist { id: string; name: string; tracks: MediaRef[]; shuffle: boolean; loop: boolean; crossfade: number }
+export const audioLists = (s: ShowConfig) => (Array.isArray(s.audioPlaylists) ? s.audioPlaylists : []) as AudioPlaylist[];
+
 /** One key, the action's name, holding its values: {"setLook": {"_0": id}}. */
 export type Action = Record<string, any>;
 
@@ -383,6 +387,7 @@ export function show(v: Raw): ShowConfig {
   s.timers = list(s.timers).map(x => under<TimerDef>({ id: uuid(), name: 'Timer', kind: 'countdown', duration: 300, target: isoDate(), allowsOverrun: true, cues: [] }, x));
   s.macros = list(s.macros).map(x => under<Macro>({ id: uuid(), name: 'Macro', color: REFRESH, actions: [], moment: false }, x));
   s.media = list(s.media).map(fillMedia).filter((m): m is MediaRef => !!m);
+  maybe(s, 'audioPlaylists', v => list(v).map(x => { const a = under<AudioPlaylist>({ id: uuid(), name: 'Music', tracks: [], shuffle: false, loop: true, crossfade: 3 }, x); a.tracks = list(a.tracks).map(fillMedia).filter((m): m is MediaRef => !!m); return a; }));
   s.lowerThirds = list(s.lowerThirds).map(lowerThird);
   s.serviceTimes = list(s.serviceTimes).map(x => under<ServiceTime>({ id: uuid(), weekday: 1, hour: 10, minute: 30 }, x));
   s.slideTransition = fillTransition(s.slideTransition); s.mediaTransition = fillTransition(s.mediaTransition);

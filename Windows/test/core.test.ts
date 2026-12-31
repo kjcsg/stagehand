@@ -311,3 +311,20 @@ test('versions, and media nothing uses', () => {
   const data = { a: [{ media: { path: 'D:\\Lib\\Media\\Sky.PNG', kind: 'image' } }], logoPath: '/x/logo.png' };
   assert.equal(mediaIn(data).length, 1); assert.deepEqual(unused(['sky.png', 'logo.png', 'old/spare.mp4'], data), ['old/spare.mp4']);
 });
+
+test('bibles from services: free downloads, ESV text and API.Bible pieces', async () => {
+  const { helloAO, bracketed, apiBible, Bible } = await import('../src/core/bible.ts');
+  const verse = (number: number, ...content: unknown[]) => ({ type: 'verse', number, content });
+  const b = new Bible(helloAO({ translation: { id: 'T', shortName: 'TST', language: 'eng', englishName: 'Test' }, books: [
+    { id: 'JHN', name: 'John', chapters: [{ chapter: { number: 1, content: [{ type: 'heading', content: ['x'] }, verse(1, 'In the', { text: 'beginning', poem: 1 }, { noteId: 0 }, ', yes.'), { type: 'line_break' }, verse(3, 'Third.')] } }] },
+    { id: 'TOB', name: 'Tobit', chapters: [] }] }));
+  assert.equal(b.data.books.length, 66);
+  assert.deepEqual(b.passages('Jn 1:1-3')[0].verses.map(v => [v.verse, v.text]), [[1, 'In the beginning, yes.'], [3, 'Third.']]);
+  assert.throws(() => b.passages('John 1:2'), /doesn't have that passage/);
+  const s = { book: 42, chapter: 3, from: 16, to: 17 };
+  assert.deepEqual(bracketed('  [16] For “God\n\n  so [17] loved.\n', s).map(v => [v.verse, v.text]), [[16, 'For “God so'], [17, 'loved.']]);
+  assert.deepEqual(bracketed('[3:36] a [4:1] b', { ...s, from: 36, to: undefined }).map(v => v.chapter), [3, 4]);
+  const text = (t: string, id?: string) => ({ type: 'text', text: t, attrs: id ? { verseId: id } : {} }), num = (n: number) => ({ name: 'verse', type: 'tag', attrs: { number: String(n), style: 'v' }, items: [text(String(n))] });
+  const got = apiBible([{ name: 'para', type: 'tag', attrs: { style: 's1' }, items: [text('Heading')] }, { name: 'para', type: 'tag', attrs: { style: 'q1' }, items: [num(16), text('For God', 'JHN.3.16')] }, { name: 'para', type: 'tag', attrs: { style: 'q2' }, items: [{ name: 'char', type: 'tag', items: [text('so loved', 'JHN.3.16')] }, text(',', 'JHN.3.16'), num(17), text('the world.')] }], s);
+  assert.deepEqual(got.map(v => [v.verse, v.text]), [[16, 'For God so loved,'], [17, 'the world.']]);
+});

@@ -19,6 +19,7 @@ import { nextName } from '../core/names.ts';
 import { Divider, useSizes } from './divider.tsx';
 import { StageEditor } from './stage.tsx';
 import { Looks as LooksWindow, Outputs } from './windows.tsx';
+import { openMIDI } from './midi.ts';
 import { Settings } from './settings.tsx';
 import { TransitionBar } from './transitions.tsx';
 import { slideForKey } from '../core/keys.ts';
@@ -41,7 +42,7 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
 function App() {
   const [s, setS] = useState<AppState>(), [place, setPlace] = useState<Place>({ folder: 'Songs' }), [sel, setSel] = useState<Sel>(), [modal, setModal] = useState<Modal>(), [find, setFind] = useState('');
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[] }>(), [toast, setToast] = useState(''), [size, setSize] = useState(() => Number(localStorage.getItem('thumb')) || 230);
-  const [loose, setLoose] = useState<Loose[]>([]), [preview, setPreview] = useState(() => localStorage.getItem('preview') ?? undefined), [view, setView] = useState<(typeof VIEWS)[number]>('Slides'), [ask, setAsk] = useState<{ title: string; start?: string; label?: string; ok: (v: string) => void }>(), [shut, setShut] = useState<string[]>([]);
+  const [page, setPage] = useState<string>(), [loose, setLoose] = useState<Loose[]>([]), [preview, setPreview] = useState(() => localStorage.getItem('preview') ?? undefined), [view, setView] = useState<(typeof VIEWS)[number]>('Slides'), [ask, setAsk] = useState<{ title: string; start?: string; label?: string; ok: (v: string) => void }>(), [shut, setShut] = useState<string[]>([]);
   const show = (w: Loose) => setLoose(l => (l.includes(w) ? l : [...l, w])), hide = (w: Loose) => setLoose(l => l.filter(x => x !== w));
   const state = useRef(s), said = useRef<ReturnType<typeof setTimeout>>(undefined), findBox = useRef<HTMLInputElement>(null);
   state.current = s;
@@ -51,7 +52,7 @@ function App() {
   const sizes = useSizes(), doMenu = useRef((_: string) => {}), jump = useRef((_: string): boolean => false), clip = useRef((_: 'c' | 'v'): boolean => false), copied = useRef<M.PlaylistItem>(undefined);
 
   useEffect(() => {
-    const off = bridge.onPatch(p => { if (p.menu) doMenu.current(p.menu); else setS(x => (x ? apply(x, p) : x)); });
+    const off = bridge.onPatch(p => { if (p.say) say(p.say); if (p.menu) doMenu.current(p.menu); else setS(x => (x ? apply(x, p) : x)); });
     void call('state').then(x => {
       setS(x);
       // Opens on the next service coming up, else the latest.
@@ -62,6 +63,8 @@ function App() {
     });
     return off;
   }, []);
+  const midi = s?.prefs.control?.midi;
+  useEffect(() => void openMIDI(!!midi?.on, midi?.skip ?? []), [!!midi?.on, midi?.skip?.join('|')]);
   useEffect(() => localStorage.setItem('thumb', String(size)), [size]);
   useEffect(() => { if (preview) localStorage.setItem('preview', preview); }, [preview]);
 
@@ -220,7 +223,7 @@ function App() {
     { title: 'Add an action', items: actionMenu(lib, a => oneSlide(p, x, { actions: [...sl.actions, a] })) },
     ...(sl.actions.length ? [{ title: `Actions here (${sl.actions.length})`, items: [...sl.actions.map((a, i) => ({ title: describe(a, lib), items: [{ title: 'Remove', danger: true, run: () => oneSlide(p, x, { actions: sl.actions.filter((_, k) => k !== i) }) }] })), { title: 'Edit them…', run: () => setModal({ slide: sl.id }) }, { title: 'Remove all', danger: true, run: () => oneSlide(p, x, { actions: [] }) }] }] : []),
     { title: 'Label', items: [{ title: 'None', on: !sl.label, run: () => oneSlide(p, x, { label: '' }) }, ...(lib.labels ?? []).map(l => ({ title: l.name, color: l.color, on: sl.label === l.name, run: () => oneSlide(p, x, { label: l.name }) })), { title: 'Other…', run: () => setAsk({ title: 'Label this slide', start: sl.label, ok: label => oneSlide(p, x, { label }) }) }] },
-    { title: 'Section', items: [{ title: 'Rename…', run: () => setAsk({ title: 'Rename section', start: x.group.name, ok: name => editGroup(p, x.group.id, { name }) }) }, { title: 'Color', items: colors(c => editGroup(p, x.group.id, { color: c ?? M.groupColor(x.group.name) }), x.group.color).slice(1) }] },
+    { title: 'Group', items: [{ title: 'Rename…', run: () => setAsk({ title: 'Rename group', start: x.group.name, ok: name => editGroup(p, x.group.id, { name }) }) }, { title: 'Color', items: colors(c => editGroup(p, x.group.id, { color: c ?? M.groupColor(x.group.name) }), x.group.color).slice(1) }] },
     ...(sl.media || sl.layerMedia ? [{ title: 'Take its media off', run: () => oneSlide(p, x, { media: undefined, layerMedia: undefined }) }] : []),
     { title: sl.enabled ? 'Skip this slide' : "Don't skip this slide", run: () => oneSlide(p, x, { enabled: !sl.enabled }) },
     { title: 'Add a blank slide after', run: () => editSlides(p, l => l.flatMap(y => (y.id === sl.id ? [y, M.slide({ label: 'Blank' })] : [y])), x.group.id) },
@@ -293,9 +296,9 @@ function App() {
     {s.test.on && s.test.pattern === 'sync' && <Clicks device={s.prefs.soundDevice} />}<Music m={s.live.audio} paused={s.live.audioPaused} level={s.prefs.musicVolume} device={s.prefs.soundDevice} />
     {loose.includes('screens') && <Outputs s={s} onClose={() => hide('screens')} looks={() => show('looks')} stage={stage => setModal({ stage })} />}
     {loose.includes('looks') && <LooksWindow s={s} onClose={() => hide('looks')} stage={stage => setModal({ stage })} />}
-    {loose.includes('settings') && <Settings s={s} say={say} importSongs={importSongs} importPro={() => setModal('pro')} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}
+    {loose.includes('settings') && <Settings key={page} start={page} s={s} say={say} importSongs={importSongs} importPro={() => setModal('pro')} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}
     {modal === 'new' && <NewSong folder={'folder' in place ? place.folder : undefined} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
-    {modal === 'bible' && <Scripture s={s} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
+    {modal === 'bible' && <Scripture s={s} more={() => { setPage('Bibles'); show('settings'); }} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
     {modal === 'themes' && <Themes s={s} onClose={() => setModal(undefined)} />}
     {modal === 'details' && p && <Details s={s} p={p} folders={folders} onClose={() => setModal(undefined)} />}
     {typeof modal === 'object' && 'stage' in modal && <StageEditor s={s} start={modal.stage} onClose={() => setModal(undefined)} />}{modal === 'pro' && <ProImport s={s} onClose={() => setModal(undefined)} />}

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Church Screens Stage</title>
+<style>
+* { box-sizing:border-box; } html,body { margin:0; height:100%; background:#000; color:#fff; font:700 16px/1.2 system-ui,"Segoe UI",sans-serif; overflow:hidden; } [hidden] { display:none !important; }
+body { display:flex; flex-direction:column; padding:2vmin; gap:2vmin; } .top { display:flex; gap:4vmin; font-size:5vmin; font-variant-numeric:tabular-nums; } .top span { color:#9aa; } #group { flex:1; color:#8fd0c0 !important; }
+.words { flex:3; min-height:0; white-space:pre-wrap; } #next { flex:1.4; color:#8b949c; } #msg { border:.8vmin solid #f0c050; border-radius:2vmin; padding:1.5vmin 2vmin; font-size:6vmin; color:#f0c050; }
+form { margin:auto; display:flex; gap:10px; } input,button { font:inherit; padding:12px; }
+</style></head><body><form id="lock" hidden><input id="pw" type="password" aria-label="Password" placeholder="Password" autocomplete="current-password"><button>Show</button></form>
+<div class="top"><span id="group"></span><span id="timers"></span><b id="clock"></b></div><div class="words" id="cur"></div><div class="words" id="next"></div><div id="msg" hidden></div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id); let pw = ''; try { pw = sessionStorage.getItem('pw') || ''; } catch {}
+  const fit = (e, most) => { let lo = 8, hi = most; for (let i = 0; i < 9; i++) { const n = (lo + hi) / 2; e.style.fontSize = n + 'px'; if (e.scrollHeight <= e.clientHeight + 1 && e.scrollWidth <= e.clientWidth + 1) lo = n; else hi = n; } e.style.fontSize = lo + 'px'; };
+  const put = (id, t, most) => { const e = $(id); if (e.textContent !== t) { e.textContent = t; fit(e, most); } };
+  $('lock').onsubmit = e => { e.preventDefault(); pw = $('pw').value; try { sessionStorage.setItem('pw', pw); } catch {} $('lock').hidden = true; poll(); };
+  addEventListener('resize', () => { fit($('cur'), innerHeight / 5); fit($('next'), innerHeight / 9); });
+  async function poll() {
+    try {
+      const r = await fetch('/api/status', { headers: pw ? { 'X-Password': encodeURIComponent(pw) } : {} });
+      if (r.status === 401 || r.status === 429) { $('lock').hidden = false; return; }
+      const s = await r.json(); put('cur', s.current, innerHeight / 5); put('next', s.next, innerHeight / 9); $('group').textContent = s.group; $('timers').textContent = s.timers.filter(t => t.running).map(t => t.value).join('  '); $('msg').hidden = !s.stageMessage; $('msg').textContent = s.stageMessage; document.body.style.opacity = 1;
+    } catch { document.body.style.opacity = .4; }
+    setTimeout(poll, 250);
+  }
+  const tick = () => { $('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); }; setInterval(tick, 250); tick(); poll();
+})();
+</script></body></html>

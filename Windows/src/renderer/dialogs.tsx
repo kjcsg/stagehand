@@ -3,7 +3,7 @@ import * as M from '../core/model.ts';
 import { parseLyrics } from '../core/lyrics.ts';
 import { KEYS, chartKey } from '../core/chords.ts';
 import { themeFor } from '../core/view.ts';
-import type { AppState } from '../core/api.ts';
+import type { AppState, BibleInfo } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { Canvas, Slide } from './slide.tsx';
 import { Arrange } from './arrange.tsx';
@@ -24,7 +24,7 @@ export function NewSong({ folder, onClose, onMade }: { folder?: string; onClose:
     <div className="row"><Field label="Name"><input autoFocus value={name} onChange={e => setName(e.target.value)} /></Field>
       <Field label="Type"><Pick label="Type" value={kind} set={setKind} options={M.KINDS} /></Field>
       <Field label="Lines on a slide"><Pick label="Lines on a slide" value={String(per)} set={v => setPer(Number(v))} options={[{ id: '0', title: 'As pasted' }, ...[1, 2, 3, 4].map(n => ({ id: String(n), title: String(n) }))]} /></Field></div>
-    <Field label="Words" hint="Start each section with its name, like Verse 1 or [Chorus]. A blank line starts a new slide."><textarea rows={16} value={text} onChange={e => setText(e.target.value)} /></Field>
+    <Field label="Words" hint="Start each group with its name, like Verse 1 or [Chorus]. A blank line starts a new slide."><textarea rows={16} value={text} onChange={e => setText(e.target.value)} /></Field>
   </Dialog>;
 }
 
@@ -47,23 +47,27 @@ export function Details({ s, p, folders, onClose }: { s: AppState; p: M.Presenta
   </Dialog>;
 }
 
-export function Scripture({ s, onClose, onMade }: { s: AppState; onClose: () => void; onMade: (id: string) => void }) {
-  const [ref, setRef] = useState(''), [numbers, setNumbers] = useState(false), [made, setMade] = useState<M.Presentation>(), [error, setError] = useState('');
+export function Scripture({ s, more, onClose, onMade }: { s: AppState; more: () => void; onClose: () => void; onMade: (id: string) => void }) {
+  const [ref, setRef] = useState(''), [numbers, setNumbers] = useState(false), [made, setMade] = useState<M.Presentation>(), [error, setError] = useState(''), [list, setList] = useState<BibleInfo[]>([]), [busy, setBusy] = useState(false);
+  const bible = list.find(b => b.id === s.prefs.bible) ?? list[0];
+  // Settings can add one while this is open.
+  useEffect(() => { const f = () => void call('bibles').then(setList); f(); addEventListener('focusin', f); return () => removeEventListener('focusin', f); }, []);
   useEffect(() => {
-    if (!ref.trim()) { setMade(undefined); setError(''); return; }
-    let live = true;
-    const t = setTimeout(() => call('scripture', ref, numbers).then(p => { if (live) { setMade(p); setError(''); } }, e => { if (live) { setMade(undefined); setError(message(e)); } }), 250);
+    if (!ref.trim() || !bible) { setMade(undefined); setError(''); setBusy(false); return; }
+    let live = true; setBusy(true);
+    // A service is asked once the typing stops, not at every letter.
+    const t = setTimeout(() => call('scripture', bible.id, ref, numbers).then(p => { if (live) { setMade(p); setError(''); } }, e => { if (live) { setMade(undefined); setError(message(e)); } }).finally(() => { if (live) setBusy(false); }), bible.from === 'online' ? 900 : 250);
     return () => { live = false; clearTimeout(t); };
-  }, [ref, numbers]);
-  const add = async () => { if (made) { await call('update', made); onMade(made.id); } };
-  return <Dialog title="Add scripture" size="wide" onClose={onClose} footer={<><span className="grow muted">King James Version</span><button onClick={onClose}>Cancel</button><button className="primary" disabled={!made} onClick={add}>Add slides</button></>}>
-    <Field label="Reference" hint="Several work too, with semicolons: Psalm 23; John 10:11-15"><input autoFocus value={ref} placeholder="John 3:16-18" onChange={e => setRef(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add(); }} /></Field>
+  }, [ref, numbers, bible?.id]);
+  const add = async () => { if (made && !busy) { await call('update', made); onMade(made.id); } };
+  return <Dialog title="Add scripture" size="wide" loose onClose={onClose} footer={<><span className="grow muted">{busy && bible?.from === 'online' ? `Asking for the ${bible.abbreviation}…` : bible?.name}</span><button onClick={onClose}>Cancel</button><button className="primary" disabled={!made || busy} onClick={add}>Add slides</button></>}>
+    <div className="row top-row"><Field label="Reference" hint="Several work too, with semicolons: Psalm 23; John 10:11-15"><input autoFocus value={ref} placeholder="John 3:16-18" onChange={e => setRef(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add(); }} /></Field>
+      <Field label="Bible"><Pick label="Bible" value={bible?.id ?? ''} set={id => (id === '+' ? more() : void call('setPrefs', { bible: id }))} options={[...list.map(b => ({ id: b.id, title: `${b.abbreviation}  ${b.name}` })), { id: '+', title: 'Get more Bibles…' }]} /></Field></div>
     <Check label="Show verse numbers" on={numbers} set={setNumbers} />
     {error && <p className="error" role="alert">{error}</p>}
     {made && <div className="grid small">{made.groups.flatMap(g => g.slides).slice(0, 12).map(x => <div key={x.id} className="thumb still"><Canvas background="#000"><Slide slide={x} theme={themeFor(s.show, made)} /></Canvas></div>)}</div>}
   </Dialog>;
 }
-
 
 export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
   const [list, setList] = useState(s.show.themes), [id, setID] = useState(list[0].id), [types, setTypes] = useState(s.show.typeThemes ?? {}), [folders, setFolders] = useState(s.show.themeFolders ?? []), [asking, setAsking] = useState(false), [pick, setPick] = useState<string | undefined>('words'), t = list.find(x => x.id === id) ?? list[0];

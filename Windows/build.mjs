@@ -13,6 +13,6 @@ for (const name of ['operator', 'output']) {
   fs.writeFileSync(`${out}/${name}.html`, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>Church Screens</title><link rel="stylesheet" href="${name}.css"></head><body class="${name}"><div id="root"></div><script src="${name}.js"></script></body></html>\n`);
 }
 fs.copyFileSync('../Resources/Bibles/KJV.json', `${out}/KJV.json`);
-fs.copyFileSync('assets/icon.png', `${out}/icon.png`);
+for (const f of ['icon.png', 'remote.html', 'stage.html']) fs.copyFileSync(`assets/${f}`, `${out}/${f}`);
 for (const f of ['LICENSE', 'NOTICE']) fs.copyFileSync(`../${f}`, `${out}/${f}`);
 fs.copyFileSync('node_modules/@fontsource-variable/figtree/LICENSE', `${out}/Figtree-LICENSE`);

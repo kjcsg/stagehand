@@ -12,7 +12,7 @@ export const message = (e: unknown) => String((e as Error).message ?? e).replace
 
 /** The library and live state with one change taken in. */
 export function apply(s: AppState, p: Patch): AppState {
-  const { presentation, deleted, menu: _, ...rest } = p;
+  const { presentation, deleted, menu: _, say: _s, ...rest } = p;
   let list = rest.presentations ?? s.presentations;
   if (presentation) list = [...list.filter(x => x.id !== presentation.id), presentation].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   if (deleted) list = list.filter(x => x.id !== deleted);

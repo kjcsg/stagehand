@@ -4,6 +4,7 @@ import type { WallView } from '../core/view.ts';
 interface Bridge {
   call(name: string, ...args: unknown[]): Promise<any>;
   onPatch(f: (p: Patch) => void): () => void; onView(f: (v: WallView) => void): () => void;
+  onMidi(f: (m: { port: string; bytes: number[] }) => void): () => void; midi(name: string, bytes: number[]): void;
   ready(): void; ended(kind: 'media' | 'audio', id: string): void; key(k: 'next' | 'previous'): void; pathFor(f: File): string;
 }
 export const bridge = (window as unknown as { screens: Bridge }).screens;

@@ -1,6 +1,7 @@
 // What the operator window can ask of the main process, and what it is sent.
 import type * as M from './model.ts';
 import type { Cue, LiveState } from './live.ts';
+import type { Trigger } from './commands.ts';
 
 export interface DisplayInfo { id: number; name: string; width: number; height: number; hz: number; primary: boolean; operator: boolean }
 export interface DisplayRef { id: number; name: string; width: number; height: number }
@@ -26,7 +27,27 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   /** How media starts out when it's added. */
   newVideo?: { end?: 'loop' | 'hold' | 'clear'; fit?: 'fill' | 'fit' | 'stretch'; muted?: boolean }; newImage?: { fit?: 'fill' | 'fit' | 'stretch' };
   copyFolder?: string; copiedAt?: number;
+  /** The Bible last used, and which of API.Bible's this church can and wants to use. */
+  bible?: string; onlineBibles?: OnlineBible[];
+  /** A number made up for this computer. It says nothing about whose it is. */
+  device?: string;
+  control?: Control;
 }
+export interface BibleInfo { id: string; abbreviation: string; name: string; from: 'built in' | 'downloaded' | 'online' }
+export interface OnlineBible { id: string; abbreviation: string; name: string }
+export interface ShopBible extends OnlineBible { language: string; license: string }
+
+/** The ways in from outside, each off until it is turned on, and the equipment this computer talks to. Kept on this computer. */
+export interface Control {
+  http?: Port; tcp?: Port; udp?: Port; osc?: Port; ross?: Port;
+  /** Other computers may use text, OSC and RossTalk; with `hosts`, only those. */
+  others?: boolean; hosts?: string[];
+  onyx?: { host: string; port: number };
+  /** `skip` are inputs that aren't listened to, by name. */
+  midi?: { on: boolean; skip?: string[] };
+}
+export interface Port { on: boolean; port?: number }
+export interface ControlState { notes: Partial<Record<'http' | 'tcp' | 'udp' | 'osc' | 'ross', string>>; recent: { at: number; source: string; text: string; ok: boolean }[]; addresses: string[]; host: string }
 /** A picture for lining up screens. It isn't saved. An empty screen means all of them. */
 export interface TestPicture { on: boolean; names: boolean; screen: string; pattern: 'grid' | 'bars' | 'gray' | 'focus' | 'words' | 'solid' | 'lines' | 'sweep' | 'logo' | 'sync'; color: string; back: string; spacing: number; speed: number; words: string }
 export const TEST_PICTURE: TestPicture = { on: false, names: false, screen: '', pattern: 'grid', color: '#8fd0c0', back: '#000000', spacing: 120, speed: 1, words: '' };
@@ -37,9 +58,10 @@ export interface AppState {
   show: M.ShowConfig; presentations: M.Presentation[]; live: LiveState;
   displays: DisplayInfo[]; surfaces: Surface[]; surfaceStates: SurfaceState[]; screensOff: string[]; outputsOn: boolean; audible: boolean; ndi: string; prefs: Prefs; test: TestPicture;
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
+  control: ControlState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger };
 }
 /** A change to part of the state; presentations come one at a time. */
-export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** How far an import has come. */ importing?: string };
+export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** How far an import has come. */ importing?: string; /** Something to tell the operator. */ say?: string };
 
 export type ProPart = 'presentations' | 'services' | 'themes' | 'stage' | 'timers' | 'messages' | 'overlays' | 'macros' | 'colors' | 'media' | 'license';
 /** What a ProPresenter library or export has in it. `whole` is a library folder rather than an export. */
@@ -92,7 +114,18 @@ export interface Commands {
   addMedia(): M.MediaRef[];
   /** Files dropped on the window. */
   addFiles(paths: string[]): { added: string[]; failed: string[]; media: M.MediaRef[] };
-  scripture(reference: string, numbers: boolean): M.Presentation;
+  scripture(bible: string, reference: string, numbers: boolean): M.Presentation;
+  bibles(): BibleInfo[];
+  /** Every Bible that can be downloaded free, and those the church's API.Bible key can use. */
+  bibleShop(): ShopBible[];
+  bibleOnline(): OnlineBible[];
+  bibleDownload(b: ShopBible): void;
+  bibleRemove(id: string): void;
+  /** Saves a key or password on this computer; empty forgets it. */
+  setKey(name: string, value: string): void;
+  /** Shows what comes in from controllers instead of doing it, to teach a control. */
+  learn(on: boolean): void;
+  onyxLists(): { lists: { n: number; name: string }[]; reply: string };
   chooseLibrary(): void;
   openLibraryFolder(): void;
 }

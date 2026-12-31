@@ -14,6 +14,8 @@ export interface LiveState {
   /** When the live slide moves on by itself. */
   slideTurn?: Turn; announceTurn?: Turn;
   audio?: M.MediaRef; audioPaused: boolean;
+  /** The list the music is coming from: the order it plays in, and how far along it is. */
+  music?: { list: string; order: string[]; at: number };
   props: string[]; message?: { id: string; text: string }; stageMessage?: string; logo: boolean;
   lastMacroID?: string; momentID?: string; stageLayouts: Record<string, string>; timers: Record<string, TimerRun>;
   slideTransition: M.Transition; mediaTransition: M.Transition; announceTransition: M.Transition;
@@ -42,6 +44,8 @@ export class Live {
   state: LiveState;
   /** Called after every change, for the windows. */
   onChange: () => void = () => {};
+  /** Something to send to other equipment. */
+  onSend: (a: M.Action) => void = () => {};
   private lib: Library;
   private now: () => number;
   private slideAdvance?: ReturnType<typeof setTimeout>;
@@ -100,7 +104,7 @@ export class Live {
       case 'clearAll':
         this.generation++;
         this.clearSlide(); this.clearAnnouncement(); this.stopMedia(true);
-        return this.set({ props: [], message: undefined, logo: false, audio: undefined, layers: {} });
+        return this.set({ props: [], message: undefined, logo: false, audio: undefined, music: undefined, layers: {} });
       case 'clear':
         clearTimeout(this.layerWaits.get(v._0));
         if (this.state.layers[v._0]) { const { [v._0 as string]: _, ...layers } = this.state.layers; this.set({ layers }); }
@@ -150,12 +154,13 @@ export class Live {
       case 'pauseMedia': this.playback({ paused: true }); return this.set({ audioPaused: true });
       case 'resumeMedia': this.playback({ paused: false }); return this.set({ audioPaused: false });
       case 'playAudioPlaylist': {
-        const pl = (show.audioPlaylists as any[] | undefined)?.find(x => x.id === v._0);
-        const first = pl?.tracks?.[0];
-        if (first) this.set({ audio: { ...first, loop: pl.tracks.length === 1 && pl.loop !== false }, audioPaused: false });
+        const l = M.audioLists(show).find(x => x.id === v._0);
+        if (l?.tracks.length) this.track(l, this.order(l), 0);
         return;
       }
-      case 'stopAudio': return this.set({ audio: undefined });
+      case 'nextTrack': return this.nextTrack(true);
+      case 'stopAudio': return this.set({ audio: undefined, music: undefined });
+      case 'sendMIDI': case 'sendTCP': case 'sendUDP': case 'sendOSC': case 'sendRossTalk': case 'http': this.onSend(a); return this.onChange();
       case 'wait': return;
       default:
         // A cue made on the Mac that this version can't do yet: say so where the operator can see it.
@@ -327,11 +332,11 @@ export class Live {
   // MARK: Media
 
   playMedia(m: M.MediaRef, transition?: M.Transition) {
-    if (m.kind === 'audio') return this.set({ audio: m, audioPaused: false });
+    if (m.kind === 'audio') return this.set({ audio: m, music: undefined, audioPaused: false });
     if (transition) this.state = { ...this.state, mediaTransition: transition };
     if (this.keeps(m, this.state.media, this.state.mediaStartedAt, this.state.mediaPausedAt)) { clearTimeout(this.mediaWait); return this.onChange(); }
-    if (m.kind === 'camera' || m.kind === 'ndi' || m.kind === 'window') {
-      this.log(`${m.kind} sources aren't in the Windows version yet, so "${M.mediaName(m)}" was skipped`);
+    if (m.kind === 'window') {
+      this.log(`Other programs' windows aren't in the Windows version yet, so "${M.mediaName(m)}" was skipped`);
       return this.onChange();
     }
     clearTimeout(this.mediaWait);
@@ -393,8 +398,30 @@ export class Live {
   audioEnded(id: string) {
     const was = this.state.audio;
     if (was?.id !== id) return;
+    if (this.state.music) return this.nextTrack(false);
     this.set({ audio: undefined });
     for (const w of this.waiting()) if (w.on === 'audio' && M.showsSame(w.s.audio, was)) this.goOn(w.announcements);
+  }
+
+  private order(l: M.AudioPlaylist) {
+    const ids = l.tracks.map(t => t.id);
+    if (l.shuffle) for (let i = ids.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [ids[i], ids[k]] = [ids[k], ids[i]]; }
+    return ids;
+  }
+  private plays = 0;
+  private track(l: M.AudioPlaylist, order: string[], at: number) {
+    const t = l.tracks.find(x => x.id === order[at]);
+    // Each playing has its own id, so one track on repeat still starts again.
+    if (t) this.set({ audio: { ...t, id: `${t.id}:${++this.plays}`, loop: false }, music: { list: l.id, order, at }, audioPaused: false });
+    else this.set({ audio: undefined, music: undefined });
+  }
+  /** On to the next track; at the end, round again if the list does. A track taken off the list is passed over. */
+  private nextTrack(asked: boolean) {
+    const m = this.state.music, l = M.audioLists(this.lib.show).find(x => x.id === m?.list);
+    if (!m || !l) return asked ? undefined : this.set({ audio: undefined, music: undefined });
+    for (let at = m.at + 1; at < m.order.length; at++) if (l.tracks.some(t => t.id === m.order[at])) return this.track(l, m.order, at);
+    if (l.loop && l.tracks.length) return this.track(l, this.order(l), 0);
+    this.set({ audio: undefined, music: undefined });
   }
 
   private toggleProp(id: string) {
