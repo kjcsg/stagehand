@@ -49,7 +49,7 @@ export function Check({ label, on, set, disabled }: { label: string; on: boolean
 }
 /** A number box that takes what is typed when it is left or Enter is pressed, within its limits. */
 /** The arrows, clicked or held, change things as they go. Typed digits wait for Enter or leaving the box, so 120 isn't 1 and 12 on the way. `late` waits until the arrows stop. */
-export function Num({ value, set, min = 0, max = 9999, step = 1, label, late }: { value: number; set: (v: number) => void; min?: number; max?: number; step?: number; label?: string; late?: boolean }) {
+export function Num({ value, set, min = 0, max = 9999, step = 1, label, late, disabled }: { disabled?: boolean; value: number; set: (v: number) => void; min?: number; max?: number; step?: number; label?: string; late?: boolean }) {
   const [t, setT] = useState(String(value)), wait = useRef<ReturnType<typeof setTimeout>>(undefined), latest = useRef({ value, set, t }), show = () => setT(String(Math.round(latest.current.value * 100) / 100));
   latest.current = { value, set, t };
   // While the arrows are held, what comes back is a step or two behind and would pull the number back.
@@ -61,7 +61,7 @@ export function Num({ value, set, min = 0, max = 9999, step = 1, label, late }: 
   };
   useEffect(() => () => { if (!wait.current) return; clearTimeout(wait.current); if (late) latest.current.set(parseFloat(latest.current.t)); }, []);
   const done = () => { clearTimeout(wait.current); wait.current = undefined; const n = parseFloat(t); if (Number.isFinite(n)) { const c = Math.min(max, Math.max(min, n)); setT(String(c)); if (c !== value) set(c); } else setT(String(value)); };
-  return <input type="number" aria-label={label} value={t} min={min} max={max} step={step} onChange={e => ((e.nativeEvent as InputEvent).inputType ? setT(e.target.value) : step1(e.target.value))} onBlur={done} onKeyDown={e => { if (e.key === 'Enter') done(); }} />;
+  return <input type="number" disabled={disabled} aria-label={label} value={t} min={min} max={max} step={step} onChange={e => ((e.nativeEvent as InputEvent).inputType ? setT(e.target.value) : step1(e.target.value))} onBlur={done} onKeyDown={e => { if (e.key === 'Enter') done(); }} />;
 }
 /** A time to the frame. The arrow keys go a frame at a time, or ten with Shift. */
 export function Time({ value, set, fps, label, max = Infinity, disabled }: { value: number; set: (v: number) => void; fps: number; label: string; max?: number; disabled?: boolean }) {

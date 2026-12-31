@@ -18,7 +18,7 @@ const OURS: Record<string, string[]> = {
 };
 const plain = (v: Any) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isMedia = (v: Any) => typeof v.path === 'string' && typeof v.kind === 'string', isStyle = (v: Any) => 'hAlign' in v && 'lineSpacing' in v;
-const ours = (v: Any, at: string) => [...(OURS[at] ?? []), ...(isMedia(v) ? MEDIA : []), ...(isStyle(v) ? ['underline', 'strike'] : [])];
+const ours = (v: Any, at: string) => [...(OURS[at] ?? []), ...(isMedia(v) ? MEDIA : []), ...(isStyle(v) ? ['underline', 'strike', 'fit', 'lineHeight', 'paragraphGap', 'justify', 'margins', 'lines', 'joiner', 'paint'] : [])];
 
 /** Whether anything here would be lost. */
 export function hasOurs(v: Any, at = ''): boolean {

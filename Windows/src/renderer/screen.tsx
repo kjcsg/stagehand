@@ -79,7 +79,7 @@ function LowerThird({ d, words, start }: { d: M.LowerThird; words: string; start
     }}>
       {d.accent && <div style={{ position: 'absolute', background: M.css(d.accent), ...(side ? { left: 0, top: 0, bottom: 0, width: d.accentSize } : { left: 0, right: 0, height: d.accentSize, [d.accentSide]: 0 }) }} />}
       {d.logoPath && <img src={mediaURL(d.logoPath)} style={{ height: d.height * 0.62 }} />}
-      <Fit on={d.line1.shrinkToFit} align="center" deps={[words, d]} style={{ flex: 1, minWidth: 0 }}>{line(l1, d.line1)}{l2 && <div style={{ marginTop: d.lineGap }}>{line(l2, d.line2)}</div>}</Fit>
+      <Fit fit={M.fitOf(d.line1)} align="center" deps={[words, d]} style={{ flex: 1, minWidth: 0 }}>{line(l1, d.line1)}{l2 && <div style={{ marginTop: d.lineGap }}>{line(l2, d.line2)}</div>}</Fit>
     </div>
   </div>;
 }
@@ -149,7 +149,7 @@ export function StageItem({ i, s, clock, now, sound }: { i: M.StageItem; s: Stag
   const mid = MID.has(i.kind), st = M.stageStyle(i), cased = (t: string) => M.cased(st, t);
   const box: CSSProperties = { position: 'absolute', inset: 0, background: i.fill && M.css(i.fill), borderRadius: i.cornerRadius ?? 0, padding: i.padding ?? 8, ...(i.borderColor ? { border: `${i.borderWidth ?? 2}px solid ${M.css(i.borderColor)}` } : {}) };
   const font: CSSProperties = { ...textCSS(st), ...(mid ? { fontVariantNumeric: 'tabular-nums' } : {}) };
-  const fit = (body: ReactNode, deps: unknown[], extra?: CSSProperties) => <div style={{ ...box, ...extra }}><Fit on={st.shrinkToFit} min={0.3} align={V[st.vAlign]} deps={[...deps, i]}><div style={font}>{body}</div></Fit></div>;
+  const fit = (body: ReactNode, deps: unknown[], extra?: CSSProperties) => <div style={{ ...box, ...extra }}><Fit fit={M.fitOf(st)} id={i.id} min={0.3} align={V[st.vAlign]} deps={[...deps, i]}><div style={font}>{body}</div></Fit></div>;
   const words = (t: string) => fit(cased(t), [mid ? digits(t) : t]);
   const lyrics = (ps?: M.PlaySlide) => {
     const c = i.showChords ? ps?.slide.chords : undefined;

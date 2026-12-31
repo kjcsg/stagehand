@@ -8,6 +8,9 @@
 ## Next
 
 - [ ] Updates from GitHub: needs a public repository, then a Windows build and installer made there
+- [ ] Formatting for part of the words in a box: bold, color, raised and lowered
+- [ ] ProPresenter text margins and line options: which side or choice each number means isn't known yet
+- [ ] Reversed and blurred letters appear only once a fade has ended
 - [ ] Click-by-click builds
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
 - [ ] DeckLink, streaming from the app, edge-blended canvases

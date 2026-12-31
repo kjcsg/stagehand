@@ -6,10 +6,13 @@ import { Board, Place, type Held } from './board.tsx';
 import { Check, ColorBox, Dialog, Field, MediaPicker, MenuButton, Num, Slider, type MenuItem } from './kit.tsx';
 import { Element } from './slide.tsx';
 import { TextStyleBox } from './style.tsx';
+import { Measure, useMeasured, type Measured } from './words.tsx';
 
 export const nameOf = (e: M.SlideElement) => e.name || (e.kind === 'text' ? e.text.split('\n')[0].slice(0, 34) || 'Empty text' : e.kind === 'shape' ? `Shape: ${e.shape}` : e.source?.media ? M.mediaName(e.source.media._0) : 'Picture or video');
 export const boxOf = (e: M.SlideElement, t?: M.Theme) => (t && e.kind === 'text' && M.isSafe(e.box) ? t.textBox : e.box);
-export const heldBy = (e: M.SlideElement, t?: M.Theme): Held => ({ id: e.id, box: boxOf(e, t), turn: e.rotation, locked: e.locked, keep: e.kind === 'media' || e.kind === 'image', hint: e.kind !== 'text' && e.kind !== 'shape' && !e.source?.media && !e.imagePath && !e.media ? 'Choose a picture or video' : undefined });
+/** The box as drawn: one that takes the height of its words is as high as they came out. */
+export const drawnBox = (e: M.SlideElement, t?: M.Theme, m?: Measured) => { const b = boxOf(e, t), st = e.style ?? t?.text, h = m?.[e.id]?.h; return e.kind === 'text' && st && !st.scroll && h !== undefined && M.fitOf(st) === 'box' ? M.tall(b, st.vAlign, h + (st.margins ? st.margins.t + st.margins.b : e.fill ? 32 : 0)) : b; };
+export const heldBy = (e: M.SlideElement, t?: M.Theme, m?: Measured): Held => ({ id: e.id, box: drawnBox(e, t, m), turn: e.rotation, locked: e.locked, keep: e.kind === 'media' || e.kind === 'image', hint: e.kind !== 'text' && e.kind !== 'shape' && !e.source?.media && !e.imagePath && !e.media ? 'Choose a picture or video' : undefined });
 
 const NEW: [string, () => Partial<M.SlideElement>][] = [
   ['Text', () => ({ text: 'New text', box: { x: 460, y: 440, w: 1000, h: 200 } })], ['Picture or video in a box', () => ({ kind: 'media', box: { x: 560, y: 240, w: 800, h: 450 } })],
@@ -18,13 +21,13 @@ const NEW: [string, () => Partial<M.SlideElement>][] = [
 export const newObjects = (add: (e: Partial<M.SlideElement>) => void): MenuItem[] => [...NEW.map(([title, make]) => ({ title, run: () => add(make()) })), { title: 'Shape', items: (['rectangle', 'ellipse', 'triangle', 'line'] as const).map(shape => ({ title: shape[0].toUpperCase() + shape.slice(1), run: () => add({ kind: 'shape', shape, box: { x: 760, y: 390, w: 400, h: 300 } }) })) }];
 
 /** Everything about a thing but its place. `theme` is what words without a style of their own follow. */
-export function ObjectLook({ el, set, show, theme, inspect, plain }: { el: M.SlideElement; set: (x: Partial<M.SlideElement>) => void; show: M.ShowConfig; theme?: M.Theme; inspect?: () => void; /** Leaves out the words themselves. */ plain?: boolean }) {
+export function ObjectLook({ el, set, show, theme, inspect, plain, drawn }: { el: M.SlideElement; set: (x: Partial<M.SlideElement>) => void; show: M.ShowConfig; theme?: M.Theme; inspect?: () => void; /** Leaves out the words themselves. */ plain?: boolean; /** How much bigger or smaller than set the words are drawn. */ drawn?: number }) {
   const style = M.styleOf(el, (theme ?? show.themes[0]).text);
   return <>
     {el.kind === 'text' && !plain && <Field label="Words"><textarea rows={3} value={el.text} onChange={e => set({ text: e.target.value, spans: undefined })} /></Field>}
     {el.kind !== 'text' && el.kind !== 'shape' && <div className="row end"><Field label="Shows"><MediaPicker show={show} value={el.source?.media?._0} set={m => set({ source: m && { media: { _0: m } } })} /></Field>{inspect && el.source?.media && <button title="Media settings" onClick={inspect}>⚙</button>}</div>}
     {el.kind === 'text' && <><h3>Text</h3>{theme && <Check label="Follow Presentation Theme" on={!el.style} set={v => set({ style: v ? undefined : structuredClone(theme.text) })} />}{theme && !el.style && <small className="muted">The theme is “{theme.name}”.</small>}
-      {(!theme || el.style) && <TextStyleBox t={style} set={v => set({ style: { ...structuredClone(style), ...v } })} />}</>}
+      {(!theme || el.style) && <TextStyleBox t={style} drawn={drawn} show={show} set={v => set({ style: { ...structuredClone(style), ...v }, ...(v.paint?.kind === 'cut' && !el.fill && !el.source ? { fill: M.BLACK } : style.paint?.kind === 'cut' && 'paint' in v && v.paint?.kind !== 'cut' && el.fill && M.css(el.fill) === M.css(M.BLACK) ? { fill: undefined } : {}) })} />}</>}
     <h3>{el.kind === 'text' ? 'Its box' : 'Look'}</h3>
     <Slider label="Opacity" value={el.opacity} set={opacity => set({ opacity })} min={0} max={1} reset={1} unit="%" /><Slider label="Turn" value={el.rotation} set={rotation => set({ rotation })} min={-180} max={180} step={1} reset={0} unit="°" />
     <Slider label="Round corners" value={el.cornerRadius} set={cornerRadius => set({ cornerRadius })} min={0} max={300} step={1} reset={0} /><Slider label="Soft edges" value={el.feather} set={feather => set({ feather })} min={0} max={200} step={1} reset={0} />
@@ -48,19 +51,19 @@ export function useNudge(b: M.Box | undefined, move: (b: M.Box) => void, remove?
 
 /** Arranges a few things on a screen: an overlay, a message, or the copyright line. `one` is for something that is always a single text. */
 export function Designer({ title, name, items: given, show, one, words, onSave, onDelete, onClose }: { title: string; name?: string; items: M.SlideElement[]; show: M.ShowConfig; one?: boolean; /** Help with what can go in the words, and what they come out as. */ words?: { note: string; drawn: (t: string) => string }; onSave: (items: M.SlideElement[], name: string) => void; onDelete?: () => void; onClose: () => void }) {
-  const [items, setItems] = useState(given), [called, setCalled] = useState(name ?? ''), [pick, setPick] = useState<string | undefined>(given[0]?.id), el = items.find(e => e.id === pick) ?? (one ? items[0] : undefined);
+  const [items, setItems] = useState(given), [called, setCalled] = useState(name ?? ''), [pick, setPick] = useState<string | undefined>(given[0]?.id), el = items.find(e => e.id === pick) ?? (one ? items[0] : undefined), [measured, measure] = useMeasured();
   const change = (id: string, x: Partial<M.SlideElement>) => setItems(l => l.map(e => (e.id === id ? { ...e, ...x } : e))), save = () => { if (items !== given || called !== name) onSave(items, called.trim() || name || 'Untitled'); onClose(); };
   const remove = () => { if (el && !one) { setItems(l => l.filter(e => e !== el)); setPick(undefined); } }, add = (x: Partial<M.SlideElement>) => { const e = M.element(x.kind === 'shape' || x.kind === 'media' ? x : { ...x, style: M.textStyle() }); setItems(l => [...l, e]); setPick(e.id); };
   const undoing = useUndo({ items, called }, x => { setItems(x.items); setCalled(x.called); });
-  useNudge(el && !el.locked ? el.box : undefined, box => change(el!.id, { box }), one ? undefined : remove);
+  useNudge(el && !el.locked ? drawnBox(el, undefined, measured) : undefined, box => change(el!.id, { box }), one ? undefined : remove);
   return <Dialog title={title} size="full" onClose={save} footer={<>{onDelete && <button className="danger" onClick={() => { onDelete(); onClose(); }}>Delete</button>}{undoing}<span className="grow muted">Drag to move, pull a corner to resize. Hold Alt to turn snapping off. Arrow keys nudge.</span><button onClick={() => { if (items === given || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className={`editor ${one ? 'two' : 'three'}`}>
       {!one && <div className="layers">{name !== undefined && <Field label="Name"><input value={called} onChange={e => setCalled(e.target.value)} /></Field>}<div className="row"><h3 className="grow">On it, front to back</h3><MenuButton className="quiet" label="+" title="Add something" items={() => newObjects(add)} /></div>{[...items].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={e.id === pick} onClick={() => setPick(e.id)}>{nameOf(e)}</button>)}{!items.length && <p className="muted">Nothing yet. Use + to add text, a picture or a shape.</p>}</div>}
-      <div className="stage-side"><Board items={items.map(e => heldBy(e))} pick={el?.id} setPick={setPick} move={(id, box) => change(id, { box })}>{items.map(e => <Element key={e.id} e={words ? { ...e, text: words.drawn(e.text) } : e} theme={show.themes[0]} themeBox={false} live={false} />)}</Board></div>
+      <div className="stage-side"><Measure value={measure}><Board items={items.map(e => heldBy(e, undefined, measured))} pick={el?.id} setPick={setPick} move={(id, box) => change(id, { box })}>{items.map(e => <Element key={e.id} e={words ? { ...e, text: words.drawn(e.text) } : e} theme={show.themes[0]} themeBox={false} live={false} />)}</Board></Measure></div>
       <div className="props">{!el ? <p className="muted">Click something to change it.</p> : <>
         {one && name !== undefined && <Field label="Name"><input value={called} onChange={e => setCalled(e.target.value)} /></Field>}
         {words && <p className="muted">{words.note}</p>}
-        <ObjectLook el={el} show={show} set={x => change(el.id, x)} /><h3>Place</h3><Place b={el.box} set={box => change(el.id, { box })} />
+        <ObjectLook el={el} show={show} drawn={measured[el.id]?.k} set={x => change(el.id, x)} /><h3>Place</h3><Place b={drawnBox(el, undefined, measured)} set={box => change(el.id, { box })} />
         {!one && <div className="row"><button onClick={() => setItems(l => [...l.filter(e => e !== el), el])}>To front</button><button onClick={() => setItems(l => [el, ...l.filter(e => e !== el)])}>To back</button><button onClick={() => add({ ...structuredClone(el), id: M.uuid(), box: { ...el.box, x: el.box.x + 40, y: el.box.y + 40 } })}>Duplicate</button><button className="danger" onClick={remove}>Delete</button></div>}</>}</div>
     </div></Dialog>;
 }

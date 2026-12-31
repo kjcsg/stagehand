@@ -7,6 +7,9 @@ import zlib from 'node:zlib';
 import { starterShow } from '../src/core/defaults.ts';
 import { bring, look, openFile, openFolder } from '../src/main/pro.ts';
 import { Store } from '../src/main/store.ts';
+import * as M from '../src/core/model.ts';
+import { PB } from '../src/core/protobuf.ts';
+import { things } from '../src/core/propresenter.ts';
 
 // A small writer for the kind of file ProPresenter keeps: [field, value] pairs, nested lists being messages.
 type V = number | bigint | string | Buffer | F[] | { d: number } | { f: number };
@@ -23,7 +26,7 @@ const pb = (fs: F[]): Buffer => Buffer.concat(fs.map(([n, v]) => {
 const id = (n: number) => `0000000${n}-1111-4222-8333-444444444444`, uid = (n: number): F => [1, [[1, id(n)]]];
 const color = (r: number, g: number, b: number): F[] => [[1, { f: r }], [2, { f: g }], [3, { f: b }], [4, { f: 1 }]];
 const box = (x: number, y: number, w: number, h: number): F => [3, [[1, [[1, { d: x }], [2, { d: y }]]], [2, [[1, { d: w }], [2, { d: h }]]]]];
-const words = (t: string): F => [13, [[3, [[1, [[1, 'Georgia'], [2, { d: 100 }], [9, 'Georgia']]], [2, 1]]], [5, `{\\rtf1\\ansi{\\fonttbl\\f0 Georgia;}\\f0\\fs200 ${t}}`], [6, 1]]];
+const words = (t: string, fit?: number, high = 1): F => [13, [...(fit ? [[7, fit] as F] : []), [3, [[1, [[1, 'Georgia'], [2, { d: 100 }], [9, 'Georgia']]], [2, 1], [6, [[5, { d: high }]]]]], [5, `{\\rtf1\\ansi{\\fonttbl\\f0 Georgia;}\\f0\\fs200 ${t}}`], [6, 1]]];
 const picture = (file: string): F => [5, [[2, [[1, `file:///C:/Users/someone/${encodeURIComponent(file)}`], [4, [[2, `Media/Assets/${file}`]]]]]]];
 const fill = (file: string): F => [9, [[3, (picture(file)[1] as F[])], [4, 1]]];
 const canvas = (els: F[][], w = 1920, h = 1080): F[] => [...els.map((e): F => [1, e]), [6, [[1, { d: w }], [2, { d: h }]]], [7, [[1, id(9)]]]];
@@ -104,4 +107,9 @@ test('an exported service brings its songs and pictures out of the one file', as
 test('a file that is not a zip, or a folder that is not a library, says so', async () => {
   const f = path.join(temp(), 'x.proTheme'); fs.writeFileSync(f, 'nope');
   await assert.rejects(() => openFile(f), /damaged/); await assert.rejects(() => openFolder(temp()), /ProPresenter library/);
+});
+
+test('how words fit their box comes over', () => {
+  const read = (fit?: number, high?: number) => things(new PB(pb(canvas([[[1, [uid(1), box(0, 0, 800, 400), [5, { d: 1 }], words('Hi', fit, high)]]]]))), () => undefined).things[0].el.style!;
+  assert.deepEqual([undefined, 1, 2, 3, 4].map(n => M.fitOf(read(n))), ['off', 'box', 'down', 'up', 'both']); assert.equal(read(2, 0.8).lineHeight, 0.8); assert.equal(read(2).lineHeight, undefined);
 });

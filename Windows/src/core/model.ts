@@ -32,7 +32,22 @@ export interface TextStyle {
   scroll?: { direction?: string; speed?: number; gap?: number };
   /** Only this version draws these. */
   underline?: boolean; strike?: boolean;
+  /** How the words and their box suit each other, where `shrinkToFit` can't say it. Read it with `fitOf`. */
+  fit?: 'clip' | 'up' | 'both' | 'box';
+  /** Times the usual height of a line, and points between paragraphs. */
+  lineHeight?: number; paragraphGap?: number; justify?: boolean;
+  /** Points kept clear inside the box. */
+  margins?: { l: number; t: number; r: number; b: number };
+  /** Line breaks taken out, replaced with `joiner`, or put after each word or letter. The words themselves stay as typed. */
+  lines?: 'join' | 'replace' | 'word' | 'letter'; joiner?: string;
+  /** What fills the letters instead of a color. `cut` is a hole through the box behind them. */
+  paint?: { kind: 'cut' | 'media' | 'invert' | 'blur'; media?: MediaRef; amount?: number };
 }
+export type TextFit = 'off' | 'clip' | 'down' | 'up' | 'both' | 'box';
+const SHRINKS: Record<string, boolean> = { clip: false, up: false, both: true, box: false };
+/** When the Mac app changed `shrinkToFit`, that is what counts. */
+export const fitOf = (s: TextStyle): TextFit => (s.fit && SHRINKS[s.fit] === s.shrinkToFit ? s.fit : s.shrinkToFit ? 'down' : 'off');
+export const withFit = (fit: TextFit): Pick<TextStyle, 'fit' | 'shrinkToFit'> => (fit === 'off' || fit === 'down' ? { fit: undefined, shrinkToFit: fit === 'down' } : { fit, shrinkToFit: SHRINKS[fit] });
 
 export type MediaKind = 'image' | 'video' | 'audio' | 'color' | 'camera' | 'ndi' | 'window';
 export interface MediaAdjust {
@@ -245,6 +260,8 @@ export function textStyle(v: Raw = {}): TextStyle {
   maybe(s, 'gradient', x => under({ color: REFRESH, angle: 90 }, x));
   maybe(s, 'lineBox', x => under({ color: rgba(0, 0, 0, 0.7), padding: 18, radius: 8 }, x));
   maybe(s, 'animation', fillAnimation);
+  maybe(s, 'margins', x => under({ l: 0, t: 0, r: 0, b: 0 }, x));
+  if (s.paint) { s.paint = { ...s.paint }; maybeMedia(s.paint, 'media'); }
   return s;
 }
 
@@ -436,6 +453,27 @@ export function cased(style: TextStyle, s: string): string {
     default: return s;
   }
 }
+
+/** Line breaks as the style wants them. The pieces may be parts of a line, so what ended the last one matters. */
+export function lined<T extends { text: string }>(s: TextStyle, runs: T[]): T[] {
+  if (!s.lines) return runs;
+  const all = runs.map(r => r.text).join(''), end = all.trimEnd().length; let at = 0, broken = true;
+  return runs.map(r => {
+    const t = r.text.slice(0, Math.max(0, end - at)); at += r.text.length;
+    if (s.lines === 'join' || s.lines === 'replace') return { ...r, text: t.replace(/[ \t]*\n\s*/g, s.lines === 'join' ? ' ' : (s.joiner ?? '  •  ')) };
+    let out = '';
+    // A blank line stays between words written a letter at a time.
+    for (const x of s.lines === 'word' ? t.split(/(\s+)/) : [...new Intl.Segmenter().segment(t)].map(g => g.segment)) {
+      if (!x) continue;
+      if (/^\s+$/.test(x)) { if (!broken) out += s.lines === 'word' ? '\n' : '\n\n'; broken = true; continue; }
+      if (s.lines === 'letter' && !broken) out += '\n';
+      out += x; broken = false;
+    }
+    return { ...r, text: out };
+  });
+}
+/** Where a box ends up that takes the height of its words: it grows away from the side they are lined up to. */
+export const tall = (b: Box, v: VAlign, h: number): Box => ({ ...b, h, y: v === 'top' ? b.y : v === 'middle' ? b.y + (b.h - h) / 2 : b.y + b.h - h });
 
 /** The style a text box draws with: its own or the theme's, with its build on top. */
 export function styleOf(e: SlideElement, themeText: TextStyle): TextStyle {

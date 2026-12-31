@@ -6,6 +6,7 @@ import { soundKey } from './mix.ts';
 import { bridge, mediaURL } from './bridge.ts';
 import { Deck, type Sound } from './deck.ts';
 import { Camera, NDI } from './feeds.tsx';
+import { Stenciled, stencil } from './paint.tsx';
 import { Fit, Scrolling, V, Words, type Clock } from './words.tsx';
 
 export { mediaURL };
@@ -101,8 +102,17 @@ function Shape({ e }: { e: M.SlideElement }) {
 
 export function Element({ e, theme, themeBox = true, live, start, clock }: { e: M.SlideElement; theme: M.Theme; themeBox?: boolean; live: boolean; start?: number; clock?: Clock }) {
   // Words in the usual box follow the theme's, so a lower third theme moves them down.
-  const b = themeBox && e.kind === 'text' && M.isSafe(e.box) ? theme.textBox : e.box, st = M.styleOf(e, theme.text), r = Math.min(e.cornerRadius, b.w / 2, b.h / 2);
+  const st = M.styleOf(e, theme.text), fit = M.fitOf(st), [high, setHigh] = useState<number>(), set = themeBox && e.kind === 'text' && M.isSafe(e.box) ? theme.textBox : e.box;
+  const m = st.margins, pad = e.kind !== 'text' || st.scroll ? undefined : m ? `${m.t}px ${m.r}px ${m.b}px ${m.l}px` : e.fill ? '16px' : '0';
+  const b = e.kind === 'text' && !st.scroll && fit === 'box' && high !== undefined ? M.tall(set, st.vAlign, high) : set, r = Math.min(e.cornerRadius, b.w / 2, b.h / 2);
   const src = e.source?.media?._0, ds = e.dropShadow, soft = e.feather * 2;
+  const paint = e.kind === 'text' && !st.scroll && st.paint && (st.paint.kind !== 'media' || st.paint.media) ? st.paint : undefined;
+  const words = (s: M.TextStyle, main = false) => <Fit fit={fit} id={main ? e.id : undefined} onHeight={main && fit === 'box' ? h => setHigh(h + (m ? m.t + m.b : e.fill ? 32 : 0)) : undefined} align={V[s.vAlign]} deps={[e.text, e.spans, st, b.w, b.h, pad]}><Words text={e.text} spans={e.spans} style={s} clock={clock} start={live && main ? start : undefined} /></Fit>;
+  // Words cut out of it leave the box to be drawn by them.
+  const behind = (cut?: CSSProperties) => paint?.kind === 'cut' && !cut ? null : <div className="fill" style={cut}>
+    {e.fill && <div className="fill" style={{ background: M.css(e.fill), borderRadius: r }} />}
+    {src && <div className="fill" style={{ borderRadius: r, overflow: 'hidden' }}><Media m={src} live={live} startedAt={start} /></div>}
+    {e.stroke && e.strokeWidth > 0 && <div className="fill" style={{ border: `${e.strokeWidth}px solid ${M.css(e.stroke)}`, borderRadius: r }} />}</div>;
   const fade = (d: string) => `linear-gradient(to ${d}, transparent, #000 ${soft}px, #000 calc(100% - ${soft}px), transparent)`;
   const turn = [e.rotation && `rotate(${e.rotation}deg)`, (e.flipX || e.flipY) && `scale(${e.flipX ? -1 : 1}, ${e.flipY ? -1 : 1})`];
   return <div style={{
@@ -110,13 +120,12 @@ export function Element({ e, theme, themeBox = true, live, start, clock }: { e: 
     filter: ds ? `drop-shadow(${ds.x ?? 0}px ${ds.y ?? 4}px ${ds.blur ?? 10}px ${M.css(ds.color ?? M.BLACK)})` : undefined,
     ...(soft > 0 ? { maskImage: `${fade('right')}, ${fade('bottom')}`, maskComposite: 'intersect' } : {}),
   }}>
-    {e.kind === 'shape' ? <Shape e={e} /> : <>
-      {e.fill && <div className="fill" style={{ background: M.css(e.fill), borderRadius: r }} />}
-      {src && <div className="fill" style={{ borderRadius: r, overflow: 'hidden' }}><Media m={src} live={live} startedAt={start} /></div>}
-      {e.stroke && e.strokeWidth > 0 && <div className="fill" style={{ border: `${e.strokeWidth}px solid ${M.css(e.stroke)}`, borderRadius: r }} />}
-    </>}
+    {e.kind === 'shape' ? <Shape e={e} /> : behind()}
     {e.kind === 'text' && (st.scroll ? <Scrolling text={e.text} style={st} w={b.w} h={b.h} live={live} />
-      : <div className="fill" style={{ padding: e.fill ? 16 : 0 }}><Fit on={st.shrinkToFit} align={V[st.vAlign]} deps={[e.text, e.spans, st, b.w, b.h]}><Words text={e.text} spans={e.spans} style={st} clock={clock} start={live ? start : undefined} /></Fit></div>)}
+      : <><div className="fill" style={{ padding: pad, visibility: paint && paint.kind !== 'media' ? 'hidden' : undefined }}>{words(paint ? { ...st, color: M.CLEAR, gradient: undefined, underline: undefined, strike: undefined } : st, true)}</div>
+        {paint && <Stenciled deps={[e.text, e.spans, st, b.w, b.h, pad]} words={<div className="fill" style={{ padding: pad }}>{words({ ...st, color: M.WHITE, shadow: false, glow: undefined, gradient: undefined, lineBox: undefined, outline: 0, animation: undefined })}</div>}>
+          {url => (!url ? null : paint.kind === 'cut' ? behind(stencil(url, true)) : paint.kind === 'media' ? <div className="fill" style={stencil(url)}><Media m={paint.media!} live={live} startedAt={start} /></div>
+            : <div className="fill" style={{ ...stencil(url), backdropFilter: paint.kind === 'invert' ? 'invert(1)' : `blur(${paint.amount ?? 20}px)` }} />)}</Stenciled>}</>)}
     {e.kind === 'image' && e.imagePath && <img src={mediaURL(e.imagePath)} className="fill" style={{ objectFit: 'contain' }} draggable={false} />}
     {e.kind === 'media' && e.media && <div className="fill" style={{ borderRadius: r, overflow: 'hidden' }}><Media m={e.media} live={live} startedAt={start} /></div>}
   </div>;

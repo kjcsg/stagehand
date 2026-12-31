@@ -18,6 +18,8 @@ const mediaOf = (m: PB | undefined, find: FindMedia): M.MediaRef | undefined => 
 /** The id a presentation file carries. */
 export const presentationID = (data: Uint8Array) => idOf(new PB(data).message(2)?.string(1));
 
+const lineHeight = (n?: number) => (n !== undefined && n !== 1 && n >= 0.3 && n <= 4 ? { lineHeight: n } : {});
+
 // MARK: Things on a canvas
 
 export interface Thing { el: M.SlideElement; words: boolean; /** The box had words in it, if only as an example. */ sample: string; links: PB[]; fillsAll: boolean }
@@ -38,7 +40,8 @@ export function things(base: PB | undefined, find: FindMedia): { things: Thing[]
       id: ownID(g), name: g.string(2) ?? '', kind: words ? 'text' : picture ? 'media' : 'shape', shape, opacity: g.double(5) ?? 1, text: r?.text ?? '', box: { x: Math.round(x * k + ox), y: Math.round(y * k + oy), w: Math.round(bw * k), h: Math.round(bh * k) },
       ...(color ? { fill: color } : !words && !picture ? { fill: M.CLEAR } : {}), ...(picture ? { source: { media: { _0: picture } } } : {}), ...(line ? { stroke: solid(stroke?.message(3)) ?? M.WHITE, strokeWidth: Math.max(1, Math.round((stroke?.double(2) ?? 1) * k)) } : {}),
       ...(words ? { style: M.textStyle({ font: font?.string(9) || fontName.replace(/-.*$/, '') || 'Figtree', weight: l?.bold ? 700 : weightNamed(fontName), italic: l?.italic ?? font?.bool(4) ?? false, size: Math.max(8, Math.round((l?.size ?? font?.double(2) ?? 88) * k)), color: l?.color ?? solid(a?.message(3)) ?? M.WHITE,
-        hAlign: l?.align ?? 'center', vAlign: (['top', 'middle', 'bottom'] as const)[t?.int(6) ?? 0] ?? 'middle', uppercase: a?.int(2) === 1, shadow: false }) } : {}),
+        hAlign: l?.align ?? 'center', vAlign: (['top', 'middle', 'bottom'] as const)[t?.int(6) ?? 0] ?? 'middle', uppercase: a?.int(2) === 1, shadow: false,
+        ...M.withFit((['off', 'box', 'down', 'up', 'both'] as const)[t?.int(7) ?? 0] ?? 'down'), ...lineHeight(a?.message(6)?.double(5)) }) } : {}),
     });
     return [{ el, words, sample: r?.text ?? '', links, fillsAll: x <= 1 && y <= 1 && bw >= w - 2 && bh >= h - 2 }];
   });
@@ -169,7 +172,7 @@ export function readStage(data: Uint8Array, screens: { id: string; name: string 
   const layouts = new PB(data).messages(2).map((l): M.StageLayout => {
     const { things: all, background, size } = things(l.message(3), () => undefined), items: M.StageItem[] = [], extras: M.SlideElement[] = [];
     for (const { el, links } of [...all].reverse()) {
-      const st = el.style, put = (kind: string, x: Partial<M.StageItem> = {}) => { let i = M.stageItem({ id: el.id, kind, box: el.box, size: st?.size ?? 80, color: st?.color ?? M.WHITE, ...(el.fill ? { fill: el.fill } : {}), ...(el.stroke ? { borderColor: el.stroke, borderWidth: el.strokeWidth } : {}), ...x }); if (st) i = M.withStageStyle(i, { font: st.font, weight: st.weight, italic: st.italic, hAlign: st.hAlign, vAlign: st.vAlign, uppercase: st.uppercase }); items.push(i); };
+      const st = el.style, put = (kind: string, x: Partial<M.StageItem> = {}) => { let i = M.stageItem({ id: el.id, kind, box: el.box, size: st?.size ?? 80, color: st?.color ?? M.WHITE, ...(el.fill ? { fill: el.fill } : {}), ...(el.stroke ? { borderColor: el.stroke, borderWidth: el.strokeWidth } : {}), ...x }); if (st) i = M.withStageStyle(i, { font: st.font, weight: st.weight, italic: st.italic, hAlign: st.hAlign, vAlign: st.vAlign, uppercase: st.uppercase, lineHeight: st.lineHeight, ...(M.fitOf(st) === 'box' ? M.withFit('down') : { fit: st.fit, shrinkToFit: st.shrinkToFit }) }); items.push(i); };
       const k = links[0];
       if (!k) { extras.push(el); continue; }
       if (k.has(10)) { const s = k.message(10)!; put(s.int(2) ? 'notes' : s.int(1) ? 'nextText' : 'currentText', { showChords: false }); }

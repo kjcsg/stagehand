@@ -1,5 +1,5 @@
 // Words on a slide: styled, formatted, shrunk to fit, filled in when live, and built on as the slide goes live.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { fillWords, formatTime, hasLiveWords, timerValue } from '../core/live.ts';
 import type { TimerInfo } from '../core/view.ts';
@@ -28,18 +28,30 @@ export function useFonts(): number {
   return n;
 }
 
-/** Shrinks its words (to a quarter at most) until they fit the box. Sizes inside use --k. */
-export function Fit({ on, min = 0.25, align, style, children, deps }: { on: boolean; min?: number; align: string; style?: CSSProperties; children: ReactNode; deps: unknown[] }) {
-  const outer = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), fonts = useFonts();
+/** In an editor: told how much bigger or smaller than set the words of a thing came out, and how high they are. */
+export const Measure = createContext<((id: string, k: number, h: number) => void) | undefined>(undefined);
+export type Measured = Record<string, { k: number; h: number } | undefined>;
+export function useMeasured(): [Measured, (id: string, k: number, h: number) => void] {
+  const [m, set] = useState<Measured>({});
+  return [m, useCallback((id, k, h) => set(o => (o[id] && Math.abs(o[id].k - k) < 0.001 && o[id].h === h ? o : { ...o, [id]: { k, h } })), [])];
+}
+
+/** Makes its words smaller (to a quarter at most) or larger until they suit the box. Sizes inside use --k. */
+export function Fit({ fit, min = 0.25, align, style, children, deps, id, onHeight }: { fit: M.TextFit; min?: number; align: string; style?: CSSProperties; children: ReactNode; deps: unknown[]; id?: string; onHeight?: (h: number) => void }) {
+  const outer = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null), fonts = useFonts(), told = useContext(Measure);
   useLayoutEffect(() => {
-    const o = outer.current!, i = inner.current!;
-    const fits = (k: number) => { i.style.setProperty('--k', String(k)); return i.offsetHeight <= o.clientHeight + 1 && i.scrollWidth <= o.clientWidth + 1; };
-    if (fits(1) || !on) return;
-    let lo = min, hi = 1;
-    for (let n = 0; n < 7; n++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
-    fits(lo);
-  }, [on, min, fonts, ...deps]);
-  return <div ref={outer} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: align, ...style }}><div ref={inner} style={{ width: '100%' }}>{children}</div></div>;
+    const o = outer.current!, i = inner.current!, less = fit === 'down' || fit === 'both', more = fit === 'up' || fit === 'both'; let k = 1;
+    const wrap = (inWords: boolean) => i.style.setProperty('--wrap', inWords ? 'break-word' : 'normal');
+    const fits = (n: number) => { k = n; i.style.setProperty('--k', String(n)); return i.offsetHeight <= o.clientHeight + 1 && i.scrollWidth <= o.clientWidth + 1; };
+    const between = (lo: number, hi: number) => { for (let n = 0; n < 9; n++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; } fits(lo); };
+    // A long word gets smaller before it is broken in two.
+    wrap(!less && !more);
+    if (fits(1)) { if (more && i.textContent?.trim()) { let hi = 1; while (hi < 32 && fits(hi * 2)) hi *= 2; between(hi, hi * 2); } }
+    else if (less) { if (!fits(min)) wrap(true); between(min, 1); }
+    else wrap(true);
+    onHeight?.(i.offsetHeight); if (id) told?.(id, k, i.offsetHeight);
+  }, [fit, min, fonts, told, id, ...deps]);
+  return <div ref={outer} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: align, overflow: fit === 'clip' || fit === 'up' ? 'hidden' : undefined, ...style }}><div ref={inner} style={{ width: '100%', flexShrink: 0 }}>{children}</div></div>;
 }
 export const V = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }, H = { leading: 'left', center: 'center', trailing: 'right' } as const;
 
@@ -86,9 +98,9 @@ export function textCSS(st: M.TextStyle): CSSProperties {
   if (st.glow) falls.push(`0 0 ${st.glow.radius}px ${M.css(st.glow.color)}`, `0 0 ${st.glow.radius * 2}px ${M.css(st.glow.color)}`);
   return {
     fontFamily: family(st.font), fontWeight: st.weight, fontStyle: st.italic ? 'italic' : undefined, fontSize: `calc(${st.size}px * var(--k, 1))`,
-    lineHeight: `calc(1.2em + ${st.lineSpacing}px * var(--k, 1))`, letterSpacing: st.tracking ? `calc(${st.tracking}px * var(--k, 1))` : undefined,
+    lineHeight: `calc(${1.2 * (st.lineHeight ?? 1)}em + ${st.lineSpacing}px * var(--k, 1))`, letterSpacing: st.tracking ? `calc(${st.tracking}px * var(--k, 1))` : undefined,
     ...(st.underline || st.strike ? { textDecoration: [st.underline && 'underline', st.strike && 'line-through'].filter(Boolean).join(' '), textDecorationSkipInk: 'none' } : {}),
-    textAlign: H[st.hAlign], whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
+    textAlign: st.justify ? 'justify' : H[st.hAlign], whiteSpace: 'pre-wrap', overflowWrap: 'var(--wrap, break-word)' as 'break-word',
     ...(st.outline > 0 ? { WebkitTextStroke: `calc(${st.outline * 2}px * var(--k, 1)) ${M.css(st.outlineColor)}`, paintOrder: 'stroke fill', strokeLinejoin: 'round' } : {}),
     ...(st.gradient
       ? { backgroundImage: `linear-gradient(${st.gradient.angle + 90}deg, ${M.css(st.color)}, ${M.css(st.gradient.color)})`, WebkitBackgroundClip: 'text', color: 'transparent', filter: falls.map(f => `drop-shadow(${f})`).join(' ') || undefined }
@@ -98,12 +110,14 @@ export function textCSS(st: M.TextStyle): CSSProperties {
 
 const MARKER: Record<string, (i: number) => string> = { bullet: () => '•  ', dash: () => '–  ', number: i => `${i + 1}.  `, letter: i => `${String.fromCharCode(97 + (i % 26))}.  ` };
 
+interface Run extends M.TextSpan { /** The first of a paragraph after another. */ gap?: boolean }
 /** `start` is when the words went live; without it they are drawn finished. */
 export function Words({ text, spans, style, clock = NO_CLOCK, start }: { text: string; spans?: M.TextSpan[]; style: M.TextStyle; clock?: Clock; start?: number }) {
   const live = hasLiveWords(text), now = useNow(live && clock !== NO_CLOCK);
   // Formatting belongs to the words it was made for; when they were changed elsewhere it is left off.
-  let runs: M.TextSpan[] = spans?.length && spans.map(s => s.text).join('') === text ? spans : [{ text }];
+  let runs: Run[] = spans?.length && spans.map(s => s.text).join('') === text ? spans : [{ text }];
   runs = runs.map(r => ({ ...r, text: M.cased(style, live ? fillWords(r.text, now, timerNamed(clock, now)) : r.text) }));
+  runs = M.lined(style, runs);
   const mark = MARKER[style.list];
   if (mark) {
     let atStart = true, n = 0;
@@ -113,20 +127,24 @@ export function Words({ text, spans, style, clock = NO_CLOCK, start }: { text: s
       return out;
     }));
   }
-  const a = style.animation, plain = () => runs.map((r, i) => <span key={i} style={spanCSS(r, style)}>{r.text}</span>);
+  const space = style.paragraphGap;
+  if (space) { let after = false; runs = runs.flatMap(r => r.text.split(/(?<=\n)/).map(t => { const gap = after; after = t.endsWith('\n'); return { ...r, text: t, gap }; })); }
+  // Something with no width, as high as the line and the space above it.
+  const above = <i style={{ display: 'inline-block', width: 0, verticalAlign: 'bottom', height: `calc(${1.2 * (style.lineHeight ?? 1)}em + ${style.lineSpacing + (space ?? 0)}px * var(--k, 1))` }} />;
+  const a = style.animation, plain = () => runs.map((r, i) => <span key={i} style={spanCSS(r, style)}>{r.gap && above}{r.text}</span>);
   let body: ReactNode = plain();
   if (a && start && !live && a.start === 'withSlide') {
     const unit = style.gradient ? 'all' : a.unit;
     if (unit === 'all') body = <Built a={a} order={0} start={start} block>{plain()}</Built>;
     else {
-      const pieces = runs.flatMap(r => r.text.split(unit === 'line' ? /(?<=\n)/ : /(\s+)/).filter(Boolean).map(t => ({ r, t })));
+      const pieces = runs.flatMap(r => r.text.split(unit === 'line' ? /(?<=\n)/ : /(\s+)/).filter(Boolean).map((t, k) => ({ r, t, gap: r.gap && !k })));
       const moving = pieces.filter(p => p.t.trim()), total = unit === 'character' ? moving.reduce((n, p) => n + [...p.t].length, 0) : moving.length;
       let n = 0;
       const next = () => place(n++, total, a.order);
       body = pieces.map((p, i) => {
-        if (!p.t.trim()) return <span key={i}>{p.t}</span>;
-        if (unit === 'character') return <span key={i} style={{ ...spanCSS(p.r, style), whiteSpace: 'nowrap' }}>{[...p.t].map((c, k) => <Built key={k} a={a} order={next()} start={start}>{c}</Built>)}</span>;
-        return <Built key={i} a={a} order={next()} start={start} block={unit === 'line'}><span style={spanCSS(p.r, style)}>{p.t.replace(/\n$/, '')}</span></Built>;
+        if (!p.t.trim()) return <span key={i}>{p.gap && above}{p.t}</span>;
+        if (unit === 'character') return <span key={i} style={{ ...spanCSS(p.r, style), whiteSpace: 'nowrap' }}>{p.gap && above}{[...p.t].map((c, k) => <Built key={k} a={a} order={next()} start={start}>{c}</Built>)}</span>;
+        return <Built key={i} a={a} order={next()} start={start} block={unit === 'line'}><span style={spanCSS(p.r, style)}>{p.gap && above}{p.t.replace(/\n$/, '')}</span></Built>;
       });
     }
   }

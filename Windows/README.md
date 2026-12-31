@@ -24,6 +24,7 @@ The Mac app leaves out what it doesn't know when it saves. So whatever only this
 - A remote for phones and tablets, MIDI, OSC, and commands to Obsidian Onyx. All off until turned on in Settings
 - Cameras, capture cards and NDI as inputs, playlists of music, sound routing and delay, and corner pin and color for each output
 - Syncing between computers through a shared folder. When two change the same thing, both are kept
+- Words that shrink, grow or stay as set, or a box that takes their height; margins, line height and paragraph spacing; lines joined or split; letters filled with a picture or video, cut out, or showing what is behind them reversed or blurred
 - Undo and redo in every editor, daily backups and restore
 
 ## Outputs and timing
