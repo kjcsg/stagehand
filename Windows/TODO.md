@@ -13,6 +13,7 @@
 - [ ] Song and song details import from the internet and MultiTracks
 - [ ] Syncing, remote control, MIDI, OSC, Obsidian Onyx
 - [ ] Sound over NDI, sound delay, channel routing
+- [ ] Choosing hardware or software decoding for one video (the player picks by itself now)
 - [ ] Video inputs: cameras, capture cards, NDI
 - [ ] Corner pin and color for each output
 - [ ] Planning Center, SongSelect

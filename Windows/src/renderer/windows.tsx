@@ -3,6 +3,7 @@ import { useState } from 'react';
 import * as M from '../core/model.ts';
 import type { AppState, DisplayRef, Region, Surface } from '../core/api.ts';
 import { call } from './bridge.ts';
+import { nextName } from '../core/names.ts';
 import { Check, Dialog, editShow, Field, MenuButton, Name, Num, Pick, ThemePicker } from './kit.tsx';
 
 const RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
@@ -12,7 +13,7 @@ export function Screens({ s, onClose, looks }: { s: AppState; onClose: () => voi
   const show = s.show, surfaces = s.surfaces, setAll = (l: Surface[]) => void call('setSurfaces', l), one = (id: string, x: Partial<Surface>) => setAll(surfaces.map(y => (y.id === id ? { ...y, ...x } : y)));
   const screens = (l: M.ScreenConfig[]) => editShow({ screens: l }), screen = (id: string, x: Partial<M.ScreenConfig>) => screens(show.screens.map(y => (y.id === id ? { ...y, ...x } : y)));
   const fresh = (name: string, width = 1920, height = 1080): M.ScreenConfig => ({ id: M.uuid(), name, role: 'audience', output: { none: {} }, width, height, enabled: true });
-  const add = (kind: Surface['kind']) => { const c = show.screens.find(x => !surfaces.some(o => o.regions.some(r => r.screenID === x.id))) ?? show.screens[0]; setAll([...surfaces, { id: M.uuid(), name: kind === 'ndi' ? `Church Screens ${c.name}` : c.name, kind, on: true, width: c.width, height: c.height, fps: 60, keying: 'none', regions: [{ screenID: c.id, x: 0, y: 0, w: c.width, h: c.height }] }]); };
+  const add = (kind: Surface['kind']) => { const c = show.screens.find(x => !surfaces.some(o => o.regions.some(r => r.screenID === x.id))) ?? show.screens[0]; setAll([...surfaces, { id: M.uuid(), name: nextName({ display: 'New Display', ndi: 'New NDI', window: 'New Test Window' }[kind], surfaces.map(o => o.name)), kind, on: true, width: c.width, height: c.height, fps: 60, keying: 'none', regions: [{ screenID: c.id, x: 0, y: 0, w: c.width, h: c.height }] }]); };
   const ref = (v: string): DisplayRef | undefined => { const d = s.displays.find(x => String(x.id) === v); return d && { id: d.id, name: d.name, width: d.width, height: d.height }; };
   const rate = (o: Surface) => (o.kind === 'display' ? s.displays.find(d => d.id === o.display?.id)?.hz : o.fps) || 60;
   const resize = (o: Surface, w: number, h: number): Partial<Surface> => ({ width: w, height: h, regions: o.regions.map(r => ({ ...r, x: Math.round((r.x * w) / o.width), y: Math.round((r.y * h) / o.height), w: Math.round((r.w * w) / o.width), h: Math.round((r.h * h) / o.height) })) });

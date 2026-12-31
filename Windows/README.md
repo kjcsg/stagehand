@@ -14,6 +14,7 @@ A library that uses the parts only this version has (your own layers, screens on
 - Layers you name and order, media and words on any layer from one slide, a slide editor, a words tab and a chords tab
 - Outputs: displays, key and fill on two displays, NDI (with transparency), and test windows. One output can be split into several screens
 - Transitions with previews and favorites: the usual ones under the slides, and each song's or slide's own
+- Video trimmed to the frame, with loops by count or time, soft loops, a delay, cropping and a choice of what follows the end
 - Pictures, video and music with trims, speed, effects and markers
 - A lower third and stage displays
 - Import of ProPresenter 7 files, and the other formats in `src/core/import.ts`

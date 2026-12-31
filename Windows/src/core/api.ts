@@ -59,6 +59,8 @@ export interface Commands {
   /** Puts a backup's songs, services and settings in place of the library's, after backing those up. */
   restore(name: string): void;
   showFile(path: string): void;
+  /** Frames a second of a video file, if it says. */
+  frameRate(path: string): number | undefined;
   setTest(t: TestPicture): void;
   checkUpdates(): UpdateNews;
   openRelease(page: string): void;

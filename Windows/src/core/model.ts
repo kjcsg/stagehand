@@ -38,7 +38,14 @@ export interface MediaAdjust {
   brightness: number; contrast: number; saturation: number; blur: number; inPoint: number; outPoint?: number;
   speed: number; volume: number; end?: 'loop' | 'hold' | 'clear';
   /** Only this version writes these. */
-  alignX: number; alignY: number; rotation: 0 | 90 | 180 | 270; hue: number; grayscale: number; sepia: number; invert: number; opacity: number; tint?: RGBA; retrigger?: 'keep' | 'restart';
+  alignX: number; alignY: number; rotation: 0 | 90 | 180 | 270; hue: number; grayscale: number; sepia: number; invert: number; opacity: number; tint?: RGBA;
+  /** auto, the usual, starts a video again only if it had ended. */
+  retrigger?: 'keep' | 'restart' | 'auto';
+  playback?: 'stop' | 'loop' | 'count' | 'time'; playCount?: number; playTime?: number; after?: 'hold' | 'black' | 'clear' | 'fadeBlack' | 'fadeClear';
+  /** Seconds the end fades into the start; seconds it waits before it goes up. */
+  softLoop?: number; delay?: number;
+  /** Parts cut off each side, from 0 to 1; the bars around a picture that doesn't fill are filled with a blurred copy. */
+  crop?: { l: number; t: number; r: number; b: number }; blurFill?: boolean;
 }
 /** Runs its actions as a video passes a moment. */
 export interface Marker { id: string; at: number; name: string; color: RGBA; actions: Action[] }

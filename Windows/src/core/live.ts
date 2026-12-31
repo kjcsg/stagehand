@@ -1,6 +1,7 @@
 // What is on the screens right now, and every way of changing it. Buttons, keys, slides and macros all end in
 // `perform`. Nothing here touches a window or a file, so it runs the same in tests.
 import * as M from './model.ts';
+import { afterOf, where } from './playing.ts';
 
 export interface Cue { presentationID: string; index: number; playlistID?: string; itemIndex?: number }
 export interface TimerRun { running: boolean; startedAt?: number; banked: number; target?: number }
@@ -95,6 +96,7 @@ export class Live {
         this.clearSlide(); this.clearAnnouncement(); this.stopMedia(true);
         return this.set({ props: [], message: undefined, logo: false, audio: undefined, layers: {} });
       case 'clear':
+        clearTimeout(this.layerWaits.get(v._0));
         if (this.state.layers[v._0]) { const { [v._0 as string]: _, ...layers } = this.state.layers; this.set({ layers }); }
         if (v._0 === M.mainLayer(show)) return this.clearSlide();
         if (v._0 === M.mainMediaLayer(show)) return this.stopMedia(true);
@@ -210,7 +212,14 @@ export class Live {
     const show = this.lib.show, main = this.pres(cue.presentationID)?.kind === 'announcement' ? 'announcements' : M.mainLayer(show), layers: Record<string, LayerLive> = {};
     for (const l of M.layersOf(show)) {
       const was = this.state.layers[l.id], own = l.id !== main && s.elements.some(e => e.layerID === l.id), m = l.id !== M.mainMediaLayer(show) ? s.layerMedia?.[l.id] : undefined;
-      const next: LayerLive = { at: own && !(edit && was?.cue) ? now : was?.at ?? 0, mediaAt: m && !same(m, was?.media) ? now : was?.mediaAt ?? 0, cue: own ? cue : l.keeps ? was?.cue : undefined, media: m ?? was?.media };
+      const next: LayerLive = { at: own && !(edit && was?.cue) ? now : was?.at ?? 0, mediaAt: m && !this.keeps(m, was?.media, was?.mediaAt ?? 0) ? now : was?.mediaAt ?? 0, cue: own ? cue : l.keeps ? was?.cue : undefined, media: m ?? was?.media };
+      clearTimeout(this.layerWaits.get(l.id));
+      if (m?.adjust?.delay && next.mediaAt === now) {
+        // What was on this layer stays on while the next one waits.
+        const gen = this.generation;
+        next.media = was?.media; next.mediaAt = was?.mediaAt ?? 0;
+        this.layerWaits.set(l.id, setTimeout(() => { if (gen === this.generation) this.set({ layers: { ...this.state.layers, [l.id]: { ...(this.state.layers[l.id] ?? { at: now }), media: m, mediaAt: this.now() } } }); }, m.adjust.delay * 1000));
+      }
       if (next.cue || next.media) layers[l.id] = next;
     }
     this.state = { ...this.state, layers };
@@ -281,16 +290,35 @@ export class Live {
   playMedia(m: M.MediaRef, transition?: M.Transition) {
     if (m.kind === 'audio') return this.set({ audio: m, audioPaused: false });
     if (transition) this.state = { ...this.state, mediaTransition: transition };
-    if (same(m, this.state.media)) return this.onChange();
+    if (this.keeps(m, this.state.media, this.state.mediaStartedAt, this.state.mediaPausedAt)) { clearTimeout(this.mediaWait); return this.onChange(); }
     if (m.kind === 'camera' || m.kind === 'ndi' || m.kind === 'window') {
       this.log(`${m.kind} sources aren't in the Windows version yet, so "${M.mediaName(m)}" was skipped`);
       return this.onChange();
     }
-    this.set({ media: m, mediaStartedAt: this.now(), mediaPausedAt: undefined });
+    clearTimeout(this.mediaWait);
+    const up = () => this.set({ media: m, mediaStartedAt: this.now(), mediaPausedAt: undefined }), wait = m.adjust?.delay ?? 0, t = this.state.mediaTransition;
+    // What was on stays on while the next one waits.
+    if (wait > 0) { this.mediaWait = setTimeout(() => { this.state = { ...this.state, mediaTransition: t }; up(); }, wait * 1000); this.onChange(); } else up();
+  }
+  private layerWaits = new Map<string, ReturnType<typeof setTimeout>>();
+  private mediaWait?: ReturnType<typeof setTimeout>;
+
+  /** Whether playing something that is already on leaves it as it is. */
+  private keeps(m: M.MediaRef, was: M.MediaRef | undefined, startedAt: number, pausedAt?: number) {
+    const again = m.adjust?.retrigger ?? 'auto';
+    if (!M.showsSame(m, was) || again === 'restart') return false;
+    return again === 'keep' || m.kind !== 'video' || !m.duration || !where(m, ((pausedAt ?? this.now()) - startedAt) / 1000, m.duration).done;
+  }
+
+  /** The list's own copy of what is on was edited: the screens follow without starting over. */
+  mediaEdited(l: M.MediaRef[]) {
+    const m = l.find(x => x.id === this.state.media?.id && x.path === this.state.media.path);
+    if (m && m !== this.state.media) this.set({ media: m });
   }
 
   /** Clearing media always fades it, at least half a second, whatever brings media in. */
   private stopMedia(fade = false) {
+    clearTimeout(this.mediaWait);
     const t = this.lib.show.mediaTransition;
     this.set({
       media: undefined, mediaPausedAt: undefined,
@@ -298,8 +326,20 @@ export class Live {
     });
   }
 
-  /** A video set to clear itself reached its end on a screen. */
-  mediaEnded(id: string) { if (this.state.media?.id === id && endOf(this.state.media) === 'clear') this.stopMedia(true); }
+  /** A video reached its end on a screen. */
+  mediaEnded(id: string) {
+    const black = (m: M.MediaRef): M.MediaRef => ({ id: m.id + ':end', path: '#000000', kind: 'color', loop: false, muted: true, name: 'Black' }), on = this.state.media;
+    if (on?.id === id && on.kind === 'video') {
+      const after = afterOf(on), t = this.lib.show.mediaTransition, fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.5, seconds(t)), direction: 'left' };
+      if (after === 'fadeClear') this.stopMedia(true);
+      if (after === 'clear') { this.state = { ...this.state, mediaTransition: CUT }; this.stopMedia(); }
+      if (after === 'black' || after === 'fadeBlack') this.set({ media: black(on), mediaTransition: after === 'black' ? CUT : fade });
+    }
+    for (const [k, l] of Object.entries(this.state.layers)) if (l.media?.id === id && l.media.kind === 'video' && afterOf(l.media) !== 'hold') {
+      const { [k]: _, ...rest } = this.state.layers, media = afterOf(l.media).toLowerCase().includes('black') ? black(l.media) : undefined;
+      this.set({ layers: media || l.cue ? { ...this.state.layers, [k]: { ...l, media } } : rest });
+    }
+  }
   audioEnded(id: string) { if (this.state.audio?.id === id) this.set({ audio: undefined }); }
 
   private toggleProp(id: string) {
@@ -348,8 +388,7 @@ export class Live {
   private markers(now: number) {
     const m = this.state.media, a = m?.adjust ?? {};
     if (!m?.markers?.length || this.state.mediaPausedAt) { if (!m) this.lastMark = undefined; return; }
-    const from = a.inPoint ?? 0, long = (a.outPoint ?? m.duration ?? Infinity) - from, gone = ((now - this.state.mediaStartedAt) / 1000) * (a.speed ?? 1);
-    const pos = from + (endOf(m) === 'loop' && Number.isFinite(long) && long > 0 ? gone % long : Math.min(gone, long)), last = this.lastMark;
+    const from = a.inPoint ?? 0, pos = where(m, (now - this.state.mediaStartedAt) / 1000, m.duration ?? 0).at, last = this.lastMark;
     const was = last?.id === m.id && last.startedAt === this.state.mediaStartedAt ? last.pos : from - 0.001;
     this.lastMark = { id: m.id, startedAt: this.state.mediaStartedAt, pos };
     for (const k of m.markers) if (pos >= was ? k.at > was && k.at <= pos : k.at > was || k.at <= pos) void this.run(k.actions);
@@ -427,8 +466,6 @@ function neighbourItem(lib: Lib, plid: string, from: number, dir: number, atEnd:
   return undefined;
 }
 
-const same = (m: M.MediaRef, was?: M.MediaRef) => M.showsSame(m, was) && m.adjust?.retrigger !== 'restart';
-export const endOf = (m: M.MediaRef) => m.adjust?.end ?? (m.loop ? 'loop' : 'hold');
 
 /** The start of the next service. One that began in the last 20 minutes still counts, so a late countdown runs past zero. */
 export function nextService(now: number, times: M.ServiceTime[]): number | undefined {

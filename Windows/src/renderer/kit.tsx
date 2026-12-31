@@ -1,6 +1,7 @@
 // Small pieces the operator window is made of.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
+import { onFrame, readTime, timecode } from '../core/timecode.ts';
 import type { AppState, Patch } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { Canvas, Slide } from './slide.tsx';
@@ -52,6 +53,15 @@ export function Num({ value, set, min = 0, max = 9999, step = 1, label }: { valu
   useEffect(() => setT(String(Math.round(value * 100) / 100)), [value]);
   const done = () => { const n = parseFloat(t); if (Number.isFinite(n)) { const c = Math.min(max, Math.max(min, n)); setT(String(c)); if (c !== value) set(c); } else setT(String(value)); };
   return <input type="number" aria-label={label} value={t} min={min} max={max} step={step} onChange={e => setT(e.target.value)} onBlur={done} onKeyDown={e => { if (e.key === 'Enter') done(); }} />;
+}
+/** A time to the frame. The arrow keys go a frame at a time, or ten with Shift. */
+export function Time({ value, set, fps, label, max = Infinity, disabled }: { value: number; set: (v: number) => void; fps: number; label: string; max?: number; disabled?: boolean }) {
+  const shown = timecode(value, fps), [t, setT] = useState(shown);
+  useEffect(() => setT(shown), [shown]);
+  const put = (v: number) => { const n = Math.min(max, Math.max(0, v)); setT(timecode(n, fps)); if (Math.abs(n - value) > 0.0005) set(n); };
+  const done = () => { if (t === shown) return; const v = readTime(t, fps); if (v === undefined) setT(shown); else put(v); };
+  return <input className="time" aria-label={label} title="Hours, minutes, seconds and frames. You can also type seconds, like 5.5" disabled={disabled} value={t} onFocus={e => e.target.select()} onChange={e => setT(e.target.value)} onBlur={done}
+    onKeyDown={e => { if (e.key === 'Enter') done(); if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); put(onFrame((readTime(t, fps) ?? value) + ((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)) / fps, fps)); } }} />;
 }
 /** A text box that saves when it is left or Enter is pressed. An empty name goes back to what it was. */
 export function Name({ value, set, label, className }: { value: string; set: (v: string) => void; label: string; className?: string }) {

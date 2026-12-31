@@ -8,3 +8,4 @@ interface Bridge {
 }
 export const bridge = (window as unknown as { screens: Bridge }).screens;
 export const call = <K extends CommandName>(name: K, ...args: Parameters<Commands[K]>): Promise<ReturnType<Commands[K]>> => bridge.call(name, ...args);
+export const mediaURL = (path: string) => `media://file/${encodeURIComponent(path)}`;

@@ -1,0 +1,147 @@
+// Plays one video for everything that shows it: the screens, the operator's preview and the inspector. It keeps to
+// the in and out points by the frame, goes round as often as asked, and fades the end into the start for a soft loop.
+import type * as M from '../core/model.ts';
+import { courseOf, where } from '../core/playing.ts';
+import { mediaURL } from './bridge.ts';
+
+export type Sound = { volume: number; device?: string };
+const NO_COURSE = { from: 0, to: Infinity, long: Infinity, speed: 1, loops: false, rounds: 1, time: Infinity, soft: 0 };
+
+export class Deck {
+  readonly v0: HTMLVideoElement;
+  private v: HTMLVideoElement; private spare?: HTMLVideoElement;
+  private users = new Set<HTMLCanvasElement>(); private c = NO_COURSE; private rules = '';
+  private m: M.MediaRef; private on = false; private round = 0; private began = 0; private last = -1; private dt = 1 / 30; private over = false; private wanted?: number;
+  private at?: { startedAt?: number; pausedAt?: number }; private sound?: Sound; private off: (() => void)[] = [];
+  /** The video reached its end. */
+  onEnd = () => {};
+  /** The time or what it is doing changed. */
+  onTime = () => {};
+  onError = () => {};
+
+  /** With a video element of its own on the page it plays there; otherwise it draws on the canvases given to it. */
+  constructor(m: M.MediaRef, v?: HTMLVideoElement) { this.m = m; this.v0 = this.v = v ?? this.make(); this.wire(this.v); this.set(m); }
+
+  private make() { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = mediaURL(this.m.path); return v; }
+  private wire(v: HTMLVideoElement) {
+    let gone = false;
+    const hear = (n: string, f: () => void) => { v.addEventListener(n, f); this.off.push(() => v.removeEventListener(n, f)); };
+    const frame = (_: number, meta: VideoFrameCallbackMetadata) => { if (gone) return; if (v === this.v) this.step(meta.mediaTime); this.draw(); v.requestVideoFrameCallback(frame); };
+    v.requestVideoFrameCallback(frame); this.off.push(() => { gone = true; });
+    hear('loadedmetadata', () => { this.course(); if (v === this.v && this.at) this.place(); else if (v !== this.v) v.currentTime = this.c.from; this.onTime(); });
+    hear('ended', () => { if (v === this.v && this.on) this.next(); });
+    hear('timeupdate', () => { if (v === this.v && !v.videoWidth) this.step(v.currentTime); });
+    hear('error', () => this.onError()); hear('loadeddata', () => this.draw());
+    hear('seeked', () => { if (v === this.v && this.wanted !== undefined) { const t = this.wanted; this.wanted = undefined; v.currentTime = t; } this.draw(); });
+  }
+
+  get duration() { return Number.isFinite(this.v.duration) ? this.v.duration : 0; }
+  get size() { return { w: this.v.videoWidth, h: this.v.videoHeight }; }
+  get empty() { return !this.users.size; }
+  get playing() { return this.on; }
+  get failed() { return !!this.v.error; }
+  /** The moment on show. */
+  get time() { return this.last >= 0 ? this.last : this.v.currentTime; }
+
+  private course() {
+    this.c = courseOf(this.m, this.duration);
+    const c = this.c;
+    if (c.soft > 0 && !this.spare) { this.spare = this.make(); this.wire(this.spare); this.hear(this.sound); }
+    if (!c.soft && this.spare) { this.drop(this.spare); this.spare = undefined; }
+    // The player's own loop has no gap, but it only knows whole files.
+    this.v.loop = c.rounds === Infinity && c.loops && !c.soft && !c.from && this.m.adjust?.outPoint === undefined;
+    for (const v of [this.v, this.spare]) if (v) v.playbackRate = c.speed;
+  }
+  /** Takes what was edited, without starting over. */
+  set(m: M.MediaRef) {
+    this.m = m; this.course(); this.hear(this.sound);
+    const a = m.adjust ?? {}, rules = JSON.stringify([a.inPoint, a.outPoint, a.speed, a.playback, a.playCount, a.playTime, a.softLoop, a.end, m.loop]), changed = !!this.rules && rules !== this.rules;
+    this.rules = rules;
+    if (changed && this.at?.startedAt) this.place(); else if (changed && this.on && this.time >= this.c.to) this.seek(this.c.from);
+  }
+  /** Follows the clock, so every screen shows the same moment. */
+  follow(startedAt?: number, pausedAt?: number) { this.at = { startedAt, pausedAt }; if (this.v.readyState >= 1) this.place(); }
+  private place() {
+    const { startedAt, pausedAt } = this.at!, gone = startedAt ? Math.max(0, (pausedAt ?? Date.now()) - startedAt) / 1000 : 0, w = where(this.m, gone, this.duration);
+    this.round = w.round; this.began = startedAt ?? Date.now(); this.over = w.done;
+    const to = w.done ? Math.max(this.c.from, Math.min(w.at, this.c.to - this.dt / 2)) : w.at;
+    this.rest();
+    if (Math.abs(this.v.currentTime - to) > (pausedAt || w.done ? 0.02 : 0.35)) this.jump(to);
+    if (pausedAt || w.done) { this.on = false; this.v.pause(); } else { this.on = true; void this.v.play().catch(() => {}); }
+  }
+
+  // Controls, for the inspector.
+  play() {
+    const t = this.time;
+    if (this.over || t < this.c.from - 0.001 || t >= this.c.to - this.dt * 1.5) this.seek(this.c.from);
+    this.over = false; this.round = 0; this.began = Date.now(); this.on = true; void this.v.play().catch(() => {}); this.onTime();
+  }
+  pause() { this.on = false; this.v.pause(); this.spare?.pause(); this.onTime(); }
+  seek(t: number) { this.over = false; this.rest(); this.jump(Math.max(0, Math.min(t, this.duration || t))); this.onTime(); }
+  private jump(t: number) { this.last = t; if (this.v.seeking) this.wanted = t; else this.v.currentTime = t; }
+  private rest() { if (this.spare) { this.spare.pause(); if (this.spare.readyState >= 1) this.spare.currentTime = this.c.from; } }
+
+  private step(t: number) {
+    // A frame from before a jump says nothing about where it is now.
+    if (this.v.seeking) return;
+    const d = t - this.last;
+    if (d > 0.001 && d < 0.2) this.dt = d;
+    this.last = t;
+    if (this.on) {
+      const c = this.c, more = c.loops && this.round + 1 < c.rounds;
+      if (Date.now() - this.began >= c.time * 1000) this.finish();
+      else {
+        if (c.soft && more && t >= c.to - c.soft && this.spare?.paused) { this.spare.playbackRate = c.speed; void this.spare.play().catch(() => {}); }
+        // This is the last frame before the end point; the next would be one too many.
+        if ((c.soft && more || this.m.adjust?.outPoint !== undefined) && t + this.dt * 1.25 >= c.to) this.next();
+      }
+    }
+    this.onTime();
+  }
+  private next() {
+    const c = this.c;
+    if (!c.loops || this.round + 1 >= c.rounds) return this.finish();
+    this.round++;
+    if (c.soft && this.spare) {
+      const old = this.v; this.v = this.spare; this.spare = old; this.last = this.v.currentTime;
+      if (this.v.paused) void this.v.play().catch(() => {});
+      this.v.loop = false; this.rest();
+    } else { this.v.currentTime = c.from; this.last = c.from; void this.v.play().catch(() => {}); }
+    this.level(1);
+  }
+  private finish() { this.on = false; this.over = true; this.v.pause(); this.spare?.pause(); this.onTime(); this.onEnd(); }
+
+  /** How far the next time round has faded in. */
+  private get mix() { const { soft, to } = this.c, s = this.spare; return s && soft && this.round + 1 < this.c.rounds && this.last >= to - soft && s.readyState >= 2 && (!s.paused || !this.on) && s.currentTime > this.c.from ? Math.min(1, (this.last - to + soft) / soft) : 0; }
+  private draw() {
+    const v = this.v, k = this.mix;
+    this.level(1 - k);
+    if (v.readyState < 2 || !v.videoWidth) return;
+    for (const c of this.users) this.paint(c, v, k);
+  }
+  private paint(c: HTMLCanvasElement, v: HTMLVideoElement, k: number) {
+    // The blurred copy behind a picture needs few pixels.
+    const small = c.dataset.small ? Math.min(1, 240 / v.videoWidth) : 1, w = Math.round(v.videoWidth * small), h = Math.round(v.videoHeight * small);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext('2d')!;
+    g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; g.drawImage(v, 0, 0, w, h); g.globalCompositeOperation = 'source-over';
+    if (k > 0) { g.globalAlpha = k; g.drawImage(this.spare!, 0, 0, w, h); }
+  }
+  show(c: HTMLCanvasElement) { this.users.add(c); if (this.v.readyState >= 2 && this.v.videoWidth) this.paint(c, this.v, this.mix); }
+  /** Stops drawing there. When nothing is left it lets go of the video. */
+  hide(c: HTMLCanvasElement) { this.users.delete(c); return !this.users.size; }
+
+  hear(sound?: Sound) {
+    this.sound = sound;
+    for (const v of [this.v, this.spare]) if (v) {
+      v.muted = !sound || this.m.muted;
+      // A sound device that was unplugged leaves the sound on the computer's own.
+      if (sound) void (v as any).setSinkId?.(sound.device ?? '').catch(() => (v as any).setSinkId('').catch(() => {}));
+    }
+    this.level(1 - this.mix);
+  }
+  private level(k: number) { const full = Math.min(1, Math.max(0, (this.m.adjust?.volume ?? 1) * (this.sound?.volume ?? 1))); this.v.volume = full * k; if (this.spare) this.spare.volume = full * (1 - k); }
+
+  private drop(v: HTMLVideoElement) { v.pause(); v.removeAttribute('src'); v.load(); }
+  release(keep = false) { this.off.forEach(f => f()); this.on = false; this.onEnd = this.onTime = this.onError = () => {}; if (this.spare) this.drop(this.spare); if (!keep) this.drop(this.v); }
+}

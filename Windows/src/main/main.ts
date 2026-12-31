@@ -10,6 +10,7 @@ import type { AppState, CommandName, Commands, Patch, Prefs, Surface } from '../
 import { LOCK, otherHolder, Store, writeWhole } from './store.ts';
 import { Outputs } from './outputs.ts';
 import { TEST_PICTURE, type TestPicture } from '../core/api.ts';
+import { frameRate } from '../core/framerate.ts';
 import { mediaIn, unused } from '../core/files.ts';
 import { copyLibrary, copyTarget } from './copy.ts';
 import { checkUpdates, releasePage } from './updates.ts';
@@ -113,6 +114,7 @@ async function start() {
     else {
       M.useSections(c.show.sections);
       if (c.old.playlists !== c.show.playlists) live.playlistsChanged(c.old.playlists, c.show.playlists);
+      if (c.old.media !== c.show.media) live.mediaEdited(c.show.media);
       if (c.old.screens !== c.show.screens) outputs.sync();
       push({ show: c.show });
     }
@@ -309,6 +311,12 @@ function handleCommands() {
     setTest: t => { test = t; outputs.send(); push({}); },
     checkUpdates: () => checkUpdates(!!settings.prefs.testVersions),
     openRelease: p => { const u = releasePage(p); if (u) void shell.openExternal(u); },
+    frameRate: async p => {
+      const file = find(p);
+      if (!file) return undefined;
+      const f = await fs.promises.open(file);
+      try { return await frameRate(async (at, n) => { const b = Buffer.alloc(n), r = await f.read(b, 0, n, at); return b.subarray(0, r.bytesRead); }, (await f.stat()).size); } catch { return undefined; } finally { await f.close(); }
+    },
     missingMedia: () => { extra = undefined; return [...new Set(mediaIn(everything()).map(m => m.path))].filter(p => !find(p)).sort(); },
     addSearchFolder: async () => {
       const r = await dialog.showOpenDialog(win!, { title: 'Choose a folder to look for media in', properties: ['openDirectory'] });
