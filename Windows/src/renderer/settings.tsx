@@ -9,6 +9,7 @@ import type { Route } from '../core/mix.ts';
 import { copyrightBox, copyrightWords } from '../core/view.ts';
 import { Designer } from './object.tsx';
 import { Pattern } from './patterns.tsx';
+import { AIPage } from './ai.tsx';
 import { Card, Row, Secret, Switch } from './card.tsx';
 import { Devices, Inputs, Network } from './reach.tsx';
 import { BiblePage } from './bibles.tsx';
@@ -26,6 +27,7 @@ const PAGES: { id: string; icon: string; color: string; words: string; gap?: boo
   { id: 'Import', icon: '↓', color: '#3d9a7c', words: 'propresenter songs folder' },
   { id: 'Bibles', icon: '✝', color: '#8d56bd', words: 'translations scripture esv niv nlt csb amp download' },
   { id: 'Integrations', icon: '✦', color: '#8d56bd', words: 'multitracks planning center songselect ccli songs services' },
+  { id: 'AI', icon: '✧', color: '#8d56bd', words: 'claude code assistant chat model key openai gemini ollama help' },
   { id: 'Sync', icon: '↻', color: '#8d56bd', words: 'computers share library shared folder merge copy' },
   { id: 'Groups', icon: '☰', color: '#3b8fb5', words: 'sections verse chorus bridge colors', gap: true },
   { id: 'Slide labels', icon: '⌂', color: '#3b8fb5', words: 'names colors' },
@@ -61,6 +63,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
         <Card title="New videos"><Row title="Fit"><Pick label="New videos fit" value={video.fit ?? 'fill'} set={fit => set({ newVideo: { ...video, fit } })} options={FITS} /></Row><Row title="At the end"><Pick label="New videos end" value={video.end ?? 'loop'} set={end => set({ newVideo: { ...video, end } })} options={[{ id: 'loop', title: 'Loop' }, { id: 'hold', title: 'Stop on the last frame' }, { id: 'clear', title: 'Clear itself' }]} /></Row><Switch title="Start muted" on={!!video.muted} set={muted => set({ newVideo: { ...video, muted } })} /></Card>
         <p className="muted">You can also drop files, or a whole ProPresenter library folder, onto the main window.</p><div className="row"><button className="primary" onClick={importSongs}>Import songs…</button><button onClick={importPro}>Import from ProPresenter…</button></div></>}
       {page === 'Integrations' && <Integrations s={s} plan={plan} bibles={() => setPage('Bibles')} />}
+      {page === 'AI' && <AIPage s={s} />}
       {page === 'Sync' && <SyncPage s={s} run={run} set={set}><Card title="A copy of everything"><Row title={prefs.copyFolder ?? 'Nowhere chosen yet'} note={prefs.copiedAt ? `Last copied ${new Date(prefs.copiedAt).toLocaleString()}` : 'The whole library and its media, on another drive or a share.'}><button onClick={() => copyNow(true)}>Choose…</button><button className="primary" disabled={copying} onClick={() => copyNow(false)}>{copying ? 'Copying…' : 'Copy now'}</button></Row><p className="muted">This goes one way. Only new and changed files are copied, and nothing is ever deleted from the copy. To use it, open its folder with Change… in General.</p></Card></SyncPage>}
       {page === 'Groups' && <Kinds title="Group" note="Colors for new groups, by how their name starts. Groups already in your songs keep theirs. A key jumps to the group with exactly that name in the open song, and pressing it again goes to the next one." keys from={() => { const l = [...(show.sections ?? M.SECTIONS)]; for (const g of s.presentations.filter(p => p.kind === 'song').flatMap(p => p.groups)) { const n = g.name.trim(), at = l.findIndex(x => x.name.toLowerCase() === n.toLowerCase()); if (n && at < 0) l.push({ name: n, color: g.color }); } editShow({ sections: l }); }} value={show.sections ?? M.SECTIONS} set={sections => editShow({ sections })} usual={() => editShow({ sections: undefined })} />}
       {page === 'Slide labels' && <Kinds title="Label" note="Right-click a slide and choose Label to use one." from={() => { const l = [...(show.labels ?? [])]; for (const x of s.presentations.flatMap(p => p.groups.flatMap(g => g.slides))) if (x.label.trim() && !l.some(y => y.name === x.label)) l.push({ name: x.label, color: M.hex('#6B747D')! }); editShow({ labels: l }); }} value={show.labels ?? []} set={labels => editShow({ labels })} />}

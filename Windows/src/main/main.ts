@@ -24,7 +24,9 @@ import { Feeds } from './feeds.ts';
 import { Sync, hubIn } from './sync.ts';
 import { swap } from '../core/merge.ts';
 import { Reach } from './reach.ts';
-import { secretsSet, setSecret, type SecretName } from './secrets.ts';
+import { AI, folderFor } from './ai/ai.ts';
+import { wordsOf, WORD_FILES } from './words.ts';
+import { secret, secretsSet, setSecret, type SecretName } from './secrets.ts';
 
 interface Settings { library?: string; surfaces: Surface[]; screensOff: string[]; prefs: Prefs; outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean }
 
@@ -40,7 +42,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
 const feeds = new Feeds();
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, synced = false, quitting = false, test: TestPicture = TEST_PICTURE;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, synced = false, quitting = false, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -141,7 +143,7 @@ async function start() {
       if (c.old.screens !== c.show.screens && !arranging) { arrange(); outputs.sync(); }
       push({ show: c.show });
     }
-    outputs.send();
+    outputs.send(); ai?.libraryChanged();
   };
   store.onProblem = () => push({});
   setInterval(() => live.tick(), 200);
@@ -152,6 +154,10 @@ async function start() {
     busy: () => { const l = live.state; return outputs.states().some(o => o.open) && !!(l.slide || l.media || l.announcement || l.audio); },
     done: at => { if (settings.prefs.sync) { settings.prefs = { ...settings.prefs, sync: { ...settings.prefs.sync, at } }; saveSettings(); } },
     rename: ids => { live.setFocus(undefined); settings.surfaces = swap(settings.surfaces, ids); settings.screensOff = swap(settings.screensOff, ids); saveSettings(); },
+  });
+  ai = new AI({
+    store, live, prefs: () => settings.prefs.ai ?? {}, secret, folder: folderFor(app.getPath('userData')), version: app.getVersion(), bin: f => shell.trashItem(f), changed: s => push({ ai: s }),
+    scripture: (id, ref) => bibles.scripture(id ?? settings.prefs.bible ?? 'KJV', ref, false), bibles: () => bibles.list(),
   });
   handleCommands();
   openOperator();
@@ -228,14 +234,14 @@ function openOperator() {
 }
 app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { reach?.server.stop(); store?.close(); });
+app.on('will-quit', () => { ai?.close(); reach?.server.stop(); store?.close(); });
 
 function menu() {
   const send = (what: string) => () => win?.webContents.send('patch', { menu: what });
   const bar = Menu.buildFromTemplate([
     { label: '&File', submenu: [
       { label: 'New Song…', accelerator: 'Ctrl+N', click: send('new') }, { label: 'Import Songs…', accelerator: 'Ctrl+I', click: send('import') }, { label: 'Import from ProPresenter…', click: send('pro') }, { label: 'Add Scripture…', accelerator: 'Ctrl+B', click: send('bible') },
-      { type: 'separator' }, { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') }, { label: 'Change Library Folder…', click: () => void chooseLibrary() }, { label: 'Show Library Folder', click: () => void shell.openPath(store.root) },
+      { type: 'separator' }, { label: 'AI…', click: send('ai') }, { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') }, { label: 'Change Library Folder…', click: () => void chooseLibrary() }, { label: 'Show Library Folder', click: () => void shell.openPath(store.root) },
       { type: 'separator' }, { role: 'quit', label: 'Exit' }] },
     { label: '&Edit', submenu: [
       // In a text box these undo typing; elsewhere they undo changes to the library. The window decides.
@@ -355,7 +361,7 @@ function addPaths(paths: string[]) {
 function handleCommands() {
   const mine = (wc: Electron.WebContents) => wc === win?.webContents;
   const c: { [K in CommandName]: (...a: Parameters<Commands[K]>) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
-    state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ...around() }) as AppState,
+    state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ai: ai.state, ...around() }) as AppState,
     perform: a => live.perform(a),
     focus: f => live.setFocus(f),
     update: p => { store.update(p); live.edited(p.id); },
@@ -453,6 +459,8 @@ function handleCommands() {
     bibles: () => bibles.list(), bibleShop: () => bibles.shop(), bibleOnline: () => bibles.online(), bibleDownload: b => bibles.download(b), bibleRemove: id => bibles.remove(id),
     setKey: (k, v) => { setSecret(k as SecretName, v); reach.server.apply(); push({}); },
     learn: on => { reach.learning = on; reach.heard = undefined; push({}); },
+    aiSay: (t, f, s) => ai.say(t, f, s), aiStop: () => ai.stop(), aiNew: () => ai.fresh(), aiAnswer: (id, yes) => ai.answer(id, yes), aiUndo: () => ai.undo(), aiReady: () => ai.ready(), aiModels: () => ai.models(), aiSignIn: () => ai.signIn(),
+    aiFiles: async () => { const r = await dialog.showOpenDialog(win!, { title: 'Attach notes', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Documents', extensions: WORD_FILES }] }); return r.canceled ? [] : r.filePaths.map(wordsOf); },
     onyxLists: () => reach.onyxLists(),
     chooseLibrary: () => void chooseLibrary(),
     openLibraryFolder: () => void shell.openPath(store.root),

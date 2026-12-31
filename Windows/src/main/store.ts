@@ -216,9 +216,15 @@ export class Store {
 
   // MARK: Undo
 
+  /** While this is set, all that is changed belongs to one step, however long it takes. */
+  private step?: string;
+  /** Runs `f`, whose changes are undone together with others made under the same name, if nothing came in between. */
+  within<T>(name: string, f: () => T): T { const was = this.step; this.step = name; try { return f(); } finally { this.step = was; } }
+  get lastStep() { return this.undoStack.at(-1)?.key; }
   private remember(key: string) {
     const last = this.undoStack[this.undoStack.length - 1], now = Date.now();
     this.redoStack = [];
+    if (this.step) { if (last?.key === this.step) { last.at = now; return; } key = this.step; }
     // A burst of changes to one thing (typing, a drag) is one step.
     if (last?.key === key && now - last.at < 800) { last.at = now; return; }
     this.undoStack.push({ key, at: now, before: { show: this.show, presentations: this.presentations } });

@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { writeWhole } from './store.ts';
 
-export type SecretName = 'esv' | 'apibible' | 'pcoID' | 'pcoSecret' | 'remote';
-export const SECRETS: SecretName[] = ['esv', 'apibible', 'pcoID', 'pcoSecret', 'remote'];
+export type SecretName = 'esv' | 'apibible' | 'pcoID' | 'pcoSecret' | 'remote' | 'anthropic' | 'othermodel';
+export const SECRETS: SecretName[] = ['esv', 'apibible', 'pcoID', 'pcoSecret', 'remote', 'anthropic', 'othermodel'];
 let all: Partial<Record<SecretName, string>> | undefined;
 const file = () => path.join(app.getPath('userData'), 'keys.json');
 

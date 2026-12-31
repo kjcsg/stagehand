@@ -13,6 +13,7 @@ import { Block, dark, type BlockActions } from './block.tsx';
 import { ChordsTab } from './chords.tsx';
 import { Details, NewSong, Scripture, Themes } from './dialogs.tsx';
 import { Editor } from './editor.tsx';
+import { AIWindow } from './ai.tsx';
 import { WordsTab } from './flow.tsx';
 import { apply, Ask, editShow, Menu, message, Name, perform, Tabs, themeFolders, type MenuItem } from './kit.tsx';
 import { Clears, Looks, Monitor, Clicks, Music, OutputsMenu, Tools } from './panels.tsx';
@@ -28,7 +29,7 @@ import { TransitionBar } from './transitions.tsx';
 import { slideForKey } from '../core/keys.ts';
 
 type Modal = 'new' | 'plan' | 'bible' | 'details' | 'themes' | 'pro' | { slide: string } | { stage?: string };
-type Loose = 'screens' | 'looks' | 'settings';
+type Loose = 'screens' | 'looks' | 'settings' | 'ai';
 /** What the lower left lists: a folder of the library or a service. */
 type Place = { folder: string } | { service: string };
 const VIEWS = ['Slides', 'Words', 'Chords'] as const;
@@ -106,12 +107,14 @@ function App() {
     const n = r.added.length, parts = [n && `Added ${n} presentation${n === 1 ? '' : 's'}.`, r.failed.length && `${r.failed.length} couldn't be added: ${r.failed.slice(0, 3).join('; ')}`];
     if (parts.some(Boolean)) say(parts.filter(Boolean).join(' '));
   };
+  // A question from the AI is never left behind a closed window.
+  const asked = s?.ai.ask?.id; useEffect(() => { if (asked) show('ai'); }, [asked]);
   doMenu.current = what => {
     if (what === 'close') dispatchEvent(new Event('close-menus'));
     else if (what === 'stage') setModal({ stage: undefined });
     else if (what === 'import') void importSongs();
     else if (what === 'undo' || what === 'redo') { const el = document.activeElement; if (typesItself(el) || (typing(el) && !el?.closest('dialog'))) document.execCommand(what); else undoHere(what, el); }
-    else if (what === 'screens' || what === 'looks' || what === 'settings') show(what);
+    else if (what === 'screens' || what === 'looks' || what === 'settings' || what === 'ai') show(what);
     else setModal(what as Modal);
   };
 
@@ -256,7 +259,7 @@ function App() {
     void call('addFiles', [...e.dataTransfer.files].map(f => bridge.pathFor(f))).then(report, x => say(message(x)));
   }}>
     <header className="top"><strong>Church Screens</strong>
-      <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }, { title: 'From Planning Center…', run: () => setModal('plan') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button>
+      <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }, { title: 'From Planning Center…', run: () => setModal('plan') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button><button className={s.ai.busy ? 'busy' : ''} onClick={() => show('ai')}>AI</button>
       <span className="grow" />
       <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button onClick={() => show('settings')}>Settings</button>
       <OutputsMenu s={s} outputs={() => show('screens')} looks={() => show('looks')} stage={() => setModal({ stage: undefined })} /></header>
@@ -299,6 +302,7 @@ function App() {
 
     <aside className="right"><Monitor s={s} shows={preview} setShows={setPreview} edit={stage => setModal({ stage })} /><Clears s={s} /><Looks s={s} /><Divider of="picture" name="Preview height" measure=".monitor-picture" set={sizes.set} /><Tools s={s} menu={popup} toast={say} inputs={() => { setPage('Inputs'); show('settings'); }} /><Divider of="right" name="Preview and media width" measure=".right" back set={sizes.set} /></aside>
     {s.test.on && s.test.pattern === 'sync' && <Clicks device={s.prefs.soundDevice} />}<Music m={s.live.audio} paused={s.live.audioPaused} level={s.prefs.musicVolume} device={s.prefs.soundDevice} mix={mixOf(s.prefs, s.surfaces, s.outputsOn, 'music')} />
+    {loose.includes('ai') && <AIWindow s={s} seeing={{ presentation: sel?.pid, service: sel?.playlist ?? ('service' in place ? place.service : undefined) }} settings={() => { setPage('AI'); show('settings'); }} onClose={() => hide('ai')} />}
     {loose.includes('screens') && <Outputs s={s} onClose={() => hide('screens')} looks={() => show('looks')} stage={stage => setModal({ stage })} />}
     {loose.includes('looks') && <LooksWindow s={s} onClose={() => hide('looks')} stage={stage => setModal({ stage })} />}
     {loose.includes('settings') && <Settings key={page} start={page} s={s} say={say} importSongs={importSongs} importPro={() => setModal('pro')} plan={() => setModal('plan')} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}

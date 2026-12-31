@@ -41,9 +41,16 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   routes?: { video?: Route; music?: Route };
   /** The folder this computer keeps in step with. */
   sync?: { folder: string; auto: boolean; at?: number };
+  /** The AI: which way it is reached, which model, and whether it may run the screens. */
+  ai?: AIPrefs;
   /** What works video out. It counts from the next start. */
   decode?: 'auto' | 'processor';
 }
+export type AIEngine = 'claude-code' | 'claude' | 'other';
+export interface AIPrefs { engine?: AIEngine; /** By engine; none is the usual one. */ models?: Partial<Record<AIEngine, string>>; /** Where another model is asked. */ url?: string; live?: 'no' | 'ask' | 'yes' }
+export interface AITurn { who: 'you' | 'ai'; text: string; /** What it did on the way, and what failed. */ steps?: { text: string; kind: 'did' | 'looked' | 'failed' }[]; files?: string[]; error?: string }
+export interface AIState { busy: boolean; turns: AITurn[]; ask?: { id: string; kind: 'live' | 'delete' | 'send'; what: string }; /** Its last changes are still the latest, so they can be taken back together. */ undo: boolean }
+export interface AIReady { ok: boolean; /** What is there, or what to do about it. */ note: string; /** Claude Code is here and not signed in. */ signIn?: boolean }
 export interface BibleInfo { id: string; abbreviation: string; name: string; from: 'built in' | 'downloaded' | 'online' }
 export interface OnlineBible { id: string; abbreviation: string; name: string }
 export interface ShopBible extends OnlineBible { language: string; license: string }
@@ -69,7 +76,7 @@ export interface AppState {
   show: M.ShowConfig; presentations: M.Presentation[]; live: LiveState;
   displays: DisplayInfo[]; surfaces: Surface[]; surfaceStates: SurfaceState[]; screensOff: string[]; outputsOn: boolean; audible: boolean; ndi: string; prefs: Prefs; test: TestPicture;
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
-  control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger };
+  control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState;
 }
 /** A change to part of the state; presentations come one at a time. */
 export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** How far an import has come. */ importing?: string; /** Something to tell the operator. */ say?: string };
@@ -156,6 +163,12 @@ export interface Commands {
   setKey(name: string, value: string): void;
   /** Shows what comes in from controllers instead of doing it, to teach a control. */
   learn(on: boolean): void;
+  /** Says something to the AI. `seeing` is what is open in the window, by id. */
+  aiSay(text: string, files: { name: string; text: string }[], seeing: { presentation?: string; service?: string }): void;
+  aiStop(): void; aiNew(): void; aiAnswer(id: string, yes: boolean): void; aiUndo(): void;
+  aiReady(): AIReady; aiModels(): { id: string; title: string }[]; aiSignIn(): void;
+  /** Asks for documents and gives their words. */
+  aiFiles(): { name: string; text: string }[];
   onyxLists(): { lists: { n: number; name: string }[]; reply: string };
   chooseLibrary(): void;
   openLibraryFolder(): void;

@@ -26,6 +26,7 @@ The Mac app leaves out what it doesn't know when it saves. So whatever only this
 - Syncing between computers through a shared folder. When two change the same thing, both are kept
 - Words that shrink, grow or stay as set, or a box that takes their height; margins, line height and paragraph spacing; lines joined or split; letters filled with a picture or video, cut out, or showing what is behind them reversed or blurred
 - Timers that change color at times you set, and stop at zero or keep counting
+- An AI window that finds, writes and changes songs, slides, services, macros, timers and more, answers questions about the app, and runs the screens when it is allowed to. It uses the Claude Code installed on the computer, Claude with a key, or another model at an OpenAI-style address. The app works the same without it (`src/core/aitools.ts`, `src/main/ai`)
 - Undo and redo in every editor, daily backups and restore
 
 ## Outputs and timing
@@ -36,7 +37,7 @@ NDI needs the free NDI Tools installed on the computer. Sound can be sent with i
 
 ## Not here yet
 
-DeckLink cards, streaming from the app itself, click-by-click builds, edge-blended canvases and the Claude connector. ProRes video and HEIC pictures don't play. HEVC depends on the computer's graphics. SongSelect and MultiTracks have no open way in for other programs, so the app opens their site and takes what you copy or download.
+DeckLink cards, streaming from the app itself, click-by-click builds and edge-blended canvases. ProRes video and HEIC pictures don't play. HEVC depends on the computer's graphics. SongSelect and MultiTracks have no open way in for other programs, so the app opens their site and takes what you copy or download.
 
 ## Building
 

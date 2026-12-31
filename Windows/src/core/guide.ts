@@ -1,0 +1,47 @@
+// How the app is used, for the AI to answer questions from. Keep it in step with the app.
+export const GUIDE = `## Main window
+Library folders and services are at the left, with the open service's items under them. The slides are in the middle, and what is live, the clears, the looks and the tabs (Media, Music, Macros, Timers, Messages, Overlays) are at the right. The dividers between them can be dragged. Right-clicking almost anything gives more.
+Clicking a slide puts it live. Space, Right or Page Down goes to the next, Left or Page Up to the one before. Ctrl+Down and Ctrl+Up go to the next or previous item. F1 clears everything, F2 media, F3 the slide, F4 announcements, F5 overlays, F6 messages. A letter or number jumps to the group that has it as its key (Settings, Groups). Ctrl+F finds songs by name or words. Ctrl+Z undoes and Ctrl+Y does it again, in every editor too.
+## Songs and slides
+New adds a song from pasted words: a line like [Verse 1] starts a group and a blank line starts a slide. Import brings in files, a whole ProPresenter folder, or a Planning Center plan. Dropping files on the window works too. The Words button above a presentation edits its words as text, and Chords its chords. Edit slides opens the slide editor, with its tabs Object, Slide, Actions and Chords. Details has the title, folder, theme and copyright. Arrangement puts groups in another order. Slideshow moves on by itself after a time. Transition gives a presentation its own.
+## Services
+The + beside Services makes one, or a folder for them. Drag presentations and media in, or use the + above the items, which also adds headings. Drag items to move them, and hold Ctrl to copy.
+## Actions on slides
+Things that happen when a slide goes live are on the Actions tab of the slide editor, or under Add an action when right-clicking a slide. Dragging a macro onto a slide adds it. A slide's clears run before the slide goes up, so clearing everything gives a clean slate and the slide stays. In a slideshow that comes round, they run once unless the box to run them each time is ticked.
+## Macros
+In the Macros tab at the right: New macro, then right-click and Edit. A macro does several things in order, and can wait between them. One that clears everything and puts nothing up leaves the screens blank when it is clicked by itself.
+## Timers
+In the Timers tab. A timer counts down from a length, down to a time of day, up, or to the next service time. Options has Keep counting past zero, and Add a color change for the time to turn a color at so much left. {timer:Name} in any words shows a timer there. A stage layout's own Color past zero counts where the timer has no color for zero or below.
+## Looks and layers
+Outputs, Looks and layers. A look says which layers each output shows, and which theme its words use there. Follow Presentation Theme leaves that to the presentation. Layers can be added, named and put in order.
+## Outputs
+Outputs, at the top right, then Set up outputs. An output is a display, an NDI feed or a test window, and can be split into parts that each have their own picture. Keying sends key and fill to two displays, or transparency over NDI. Corners and color, under each output, squares up a projector that isn't straight on and sets its brightness, contrast, gamma and saturation. Delay lines it up with slower ones. Test pictures are in Settings, Outputs.
+## Stage displays
+Stage, at the top, edits the layouts: words, next words, clocks, timers, notes, chords, pictures of other outputs, and any words or shapes. An output is made a stage display under Shows in Set up outputs. The multiview at the top right of the main window is a stage layout too, and Edit beside it changes it.
+## Themes
+Themes, at the top. A theme has a text style, a text box, a background and any shapes or pictures. A presentation gets one in Details, and a slide its own by right-clicking it.
+## Text sizing
+In any text's options: stay as set, cut off, shrink to fit, grow to fit, both, or a box that takes the height of its words. Line height, spacing, margins and line options are there too, and letters can be filled with a picture or video, or cut out.
+## Media and music
+Media tab, Add. Right-click for its settings: how it fits, trims, speed, loops, what happens at the end, effects and markers. Dragged onto a slide it becomes that slide's background, or its music. Music lists play one track after another.
+## Overlays and messages
+Overlays stay on top of the slides until they are taken off: right-click one to edit it. Messages have fields to fill in, like a child's number, in the Messages tab.
+## Scripture
+Scripture, at the top, or Ctrl+B. King James is built in. Free Bibles can be downloaded, and ESV and API.Bible used with the church's own key, in Settings, Bibles.
+## Importing from ProPresenter
+Import, From ProPresenter. Choose the whole folder or a backup. Songs are saved at the very end, so let it finish. Importing again skips what is there already and doesn't copy media twice. A checkbox there brings text sizing to what was imported before 0.6.0.
+## Syncing
+Settings, Sync. Every computer keeps its own library, and they stay in step through one shared folder. Changes in different places are put together. When the same thing was changed in two places both versions are kept, and an edit wins over a deletion. Outputs aren't synced.
+## Backups
+Settings, Backups. One is made each day before the first change and kept for two weeks. Media isn't in them.
+## Remote, MIDI, OSC and lights
+Settings, Network has a remote for phones and tablets, a stage view in a browser, and text and OSC commands for programs like Companion. Settings, Devices has MIDI, teaching a pedal or key what to do, and Obsidian Onyx. All are off until turned on.
+## Cameras and NDI in
+Settings, Inputs shows cameras, capture cards and NDI sources, and puts them in the media list.
+## Sound
+Settings, Audio chooses the sound device, levels, where each kind goes, and delay.
+## The AI
+AI, at the top. It can look through the library, write and edit songs, slides, services, macros, timers, themes and more, and run the screens if it is allowed to. Undo changes takes back everything from its last answer. Which model it uses, and whether it may run the screens, are in Settings, AI. It needs the internet, except with a model that runs on this network. Everything else in the app works without it.
+## Not in the app
+DeckLink cards, streaming from the app (use the switcher), builds that show one part of a slide at each click, and songs straight from SongSelect or MultiTracks: the app opens their site and takes what is copied or downloaded.
+`;
