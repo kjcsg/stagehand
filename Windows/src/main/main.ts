@@ -436,10 +436,10 @@ function handleCommands() {
       pro = await (what === 'folder' ? openFolder(r.filePaths[0]) : openFile(r.filePaths[0]));
       return look(pro);
     },
-    proImport: async (parts, copy) => {
+    proImport: async (parts, copy, sizing) => {
       if (!pro) throw new Error('Choose what to import first.');
       if (store.readOnly) throw new Error("This library was opened without saving, so nothing can be added to it.");
-      try { return await bring(pro, parts, copy, store, importing => push({ importing })); } finally { push({ importing: '' }); }
+      try { return await bring(pro, parts, copy, store, importing => push({ importing }), sizing); } finally { push({ importing: '' }); }
     },
     addFiles: paths => addPaths(paths),
     chooseLogo: async () => {

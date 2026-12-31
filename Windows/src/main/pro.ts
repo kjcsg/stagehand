@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate as rest } from 'node:timers/promises';
+import * as Catch from '../core/catchup.ts';
 import type { ProFound, ProPart, ProResult } from '../core/api.ts';
 import { mediaIn } from '../core/files.ts';
 import { importFile, type FindMedia } from '../core/import.ts';
@@ -92,11 +93,13 @@ const fresh = <T extends { id: string }>(now: T[], more: T[]) => { const ids = n
 const named = (now: M.NamedColor[], more: M.NamedColor[]) => { const have = new Set(now.map(x => x.name.toLowerCase())); return [...now, ...more.filter(x => !have.has(x.name.toLowerCase()) && have.add(x.name.toLowerCase()))]; };
 
 /** Adds the chosen parts to the library. What is in it already, by ProPresenter's own id, is left as it is. */
-export async function bring(s: ProSource, parts: ProPart[], copy: boolean, store: Store, say: (what: string) => void): Promise<ProResult> {
+export async function bring(s: ProSource, parts: ProPart[], copy: boolean, store: Store, say: (what: string) => void, sizing = false): Promise<ProResult> {
+  /** What is here already, as it is in the files, for its text sizing. */
+  const seen = { presentations: new Map<string, M.Presentation>(), themes: new Map<string, M.Theme>(), props: new Map<string, M.Prop>(), stageLayouts: new Map<string, M.StageLayout>() };
   const on = (p: ProPart) => parts.includes(p), show = store.show, patch: Partial<M.ShowConfig> = {}, notes: string[] = [], added: ProResult['added'] = {}, lost = new Set<string>(), missing = new Set<string>(), waiting = new Set<string>();
   const find: FindMedia = c => { const hit = s.find(c); if (!hit && (c.absolute || c.relative)) missing.add(last(plain(c.absolute || c.relative!))); return hit; };
   const read = async <T>(name: string, f: (d: Uint8Array) => T, or: T): Promise<T> => { try { const d = await one(s, name); return d ? f(d) : or; } catch (e) { notes.push(`${last(name)} couldn't be read (${(e as Error).message}).`); return or; } };
-  const add = <K extends 'themes' | 'playlists' | 'stageLayouts' | 'props' | 'messages' | 'timers' | 'macros'>(key: K, part: ProPart, more: M.ShowConfig[K]) => { const now = show[key] as { id: string }[], n = fresh(now, more as { id: string }[]); if (n.length) { (patch as Record<string, unknown>)[key] = [...now, ...n]; added[part] = n.length; } };
+  const add = <K extends 'themes' | 'playlists' | 'stageLayouts' | 'props' | 'messages' | 'timers' | 'macros'>(key: K, part: ProPart, more: M.ShowConfig[K]) => { if (sizing && key in seen) for (const x of more as { id: string }[]) (seen as Record<string, Map<string, unknown>>)[key].set(x.id, x); const now = show[key] as { id: string }[], n = fresh(now, more as { id: string }[]); if (n.length) { (patch as Record<string, unknown>)[key] = [...now, ...n]; added[part] = n.length; } };
   const folders = (key: 'folders' | 'serviceFolders' | 'mediaFolders' | 'themeFolders' | 'stageFolders', names: (string | undefined)[]) => { const now = show[key] ?? [], n = [...new Set(names)].filter((f): f is string => !!f && !now.includes(f)); if (n.length) patch[key] = [...now, ...n]; };
   say('Reading…');
 
@@ -146,7 +149,7 @@ export async function bring(s: ProSource, parts: ProPart[], copy: boolean, store
     if (i % 16 === 0) { say(`Reading presentation ${i + 1} of ${files.length}…`); await rest(); ahead = files.slice(i, i + 16).map(x => x.read()); for (const a of ahead) a.catch(() => {}); }
     try {
       const data = await ahead[i % 16], id = P.presentationID(data), had = id ? here.get(id) : undefined;
-      if (had) { byPath.set(short(f.name), had); continue; }
+      if (had) { byPath.set(short(f.name), had); if (sizing) seen.presentations.set(had.id, importFile(last(f.name), data, '', () => undefined)); continue; }
       const folder = f.name.split('/').length > 2 ? f.name.split('/').at(-2)! : '', p = importFile(last(f.name), data, folder, find, a => P.readAction(a, slideActions));
       if (!p.groups.some(g => g.slides.length)) { notes.push(`${last(f.name)} has no slides, so it was left out.`); continue; }
       if (id) { p.id = id; here.set(id, p); }
@@ -186,8 +189,14 @@ export async function bring(s: ProSource, parts: ProPart[], copy: boolean, store
   // Services were edited here while media was copying? They are added to what is there now.
   for (const k of ['themes', 'playlists', 'stageLayouts', 'props', 'messages', 'timers', 'macros', 'media', 'looks', 'audioPlaylists'] as const) if (patch[k]) { const now = (store.show[k] ?? []) as { id: string }[], was = new Set(((show[k] ?? []) as { id: string }[]).map(x => x.id)); (patch as Record<string, unknown>)[k] = [...now, ...(patch[k] as { id: string }[]).filter(x => !was.has(x.id))]; }
   for (const k of ['folders', 'serviceFolders', 'mediaFolders', 'themeFolders', 'stageFolders'] as const) if (patch[k]) patch[k] = [...new Set([...(store.show[k] ?? []), ...patch[k]!])];
-  store.addAll(keep, patch);
-  return { added, copied, notes };
+  // Taken from the library as it is by now, and never from what this import has just added.
+  const catchUp = <T extends { id: string }>(l: T[], from: Map<string, T>, f: (now: T, was: T) => T) => l.flatMap(x => { const w = from.get(x.id), n = w ? f(x, w) : x; return n === x ? [] : [n]; });
+  const songsNow = catchUp(store.presentations, seen.presentations, Catch.presentation); let sized = songsNow.length;
+  const put = <K extends 'themes' | 'props' | 'stageLayouts'>(k: K, n: { id: string }[]) => { if (!n.length) return; const to = new Map(n.map(x => [x.id, x])); sized += n.length; (patch as Record<string, unknown>)[k] = ((patch[k] ?? store.show[k]) as { id: string }[]).map(x => to.get(x.id) ?? x); };
+  put('themes', catchUp(store.show.themes, seen.themes, Catch.theme)); put('props', catchUp(store.show.props, seen.props, Catch.overlay)); put('stageLayouts', catchUp(store.show.stageLayouts, seen.stageLayouts, Catch.stage));
+  // With nothing to add there is no step to undo.
+  if (keep.length || songsNow.length || Object.keys(patch).length) store.addAll([...keep, ...songsNow], patch);
+  return { added, copied, notes, sized };
 }
 
 /** Copies a file into the library's media, unless one like it is there. */

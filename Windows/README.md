@@ -17,7 +17,7 @@ The Mac app leaves out what it doesn't know when it saves. So whatever only this
 - Video trimmed to the frame, with loops by count or time, soft loops, a delay, cropping and a choice of what follows the end
 - Pictures, video and music with trims, speed, effects and markers
 - A lower third and stage displays
-- Import of ProPresenter 7 songs, and of a whole ProPresenter folder or its `.proPlaylist`, `.proTheme` and `.probundle` exports: services, themes, stage layouts, timers, messages, props, macros, colors and media (`src/core/propresenter.ts`, `src/main/pro.ts`); and the other formats in `src/core/import.ts`
+- Import of ProPresenter 7 songs, and of a whole ProPresenter folder or its `.proPlaylist`, `.proTheme` and `.probundle` exports: services, themes, stage layouts, timers, messages, props, macros, colors and media (`src/core/propresenter.ts`, `src/main/pro.ts`). Importing again can add text sizing to what an early version brought; and the other formats in `src/core/import.ts`
 - A settings window with test pictures, a copyright line, section colors and keys, slide labels, missing and unused media, and a copy of the whole library
 - Bibles: King James inside, free ones to download, and ESV and API.Bible with your own key
 - Songs pasted or dropped in as a lyrics sheet, and services from Planning Center with your own token

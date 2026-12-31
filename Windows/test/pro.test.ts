@@ -94,6 +94,24 @@ test('a ProPresenter library comes over whole, and only once', async () => {
   s.close();
 });
 
+test('importing again can bring text sizing, and leaves everything else and what was changed here', async () => {
+  const dir = folder(), parts = ['presentations', 'themes', 'stage'] as const, fitted = canvas([[[1, [uid(1), box(0, 0, 1920, 1080), [5, { d: 1 }], words('Hello', 2, 0.8)]]], shape]);
+  let src = await openFolder(dir); const s = empty(); await bring(src, [...parts], false, s, () => {});
+  // As an early version left it.
+  const old = (x: M.TextStyle) => ({ ...x, fit: undefined, shrinkToFit: true, lineHeight: undefined }), p = () => s.presentations.find(x => x.id === id(1))!, el = () => p().groups[0].slides[0].elements.find(e => e.style)!;
+  s.update({ ...p(), name: 'Renamed', groups: p().groups.map(g => ({ ...g, slides: g.slides.map(x => ({ ...x, elements: x.elements.map(e => (e.style ? { ...e, text: 'Mine', style: { ...old(e.style), size: 40 } } : e)) })) })) });
+  s.editShow({ themes: s.show.themes.map(t => ({ ...t, text: old(t.text) })), stageLayouts: s.show.stageLayouts.map(l => ({ ...l, items: l.items.map(i => M.withStageStyle(i, { fit: undefined, shrinkToFit: true })) })) });
+  fs.writeFileSync(path.join(dir, 'Libraries/Songs/Test Song.pro'), song(1, 'Test Song', fitted)); src = await openFolder(dir);
+  assert.equal((await bring(src, [...parts], false, s, () => {})).sized, 0); assert.equal(el().style!.lineHeight, undefined);
+  const r = await bring(src, [...parts], false, s, () => {}, true);
+  assert.deepEqual(r.added, {}); assert.equal(r.sized, 3); assert.deepEqual([p().name, el().text, el().style!.size, el().style!.lineHeight, M.fitOf(el().style!)], ['Renamed', 'Mine', 40, 0.8, 'down']);
+  assert.equal(M.fitOf(s.show.themes[0].text), 'off'); assert.equal(M.fitOf(M.stageStyle(s.show.stageLayouts[0].items[0])), 'off');
+  // One that was set here stays, and a second time finds nothing to do.
+  s.editShow({ themes: s.show.themes.map(t => ({ ...t, text: { ...t.text, ...M.withFit('up') } })) });
+  assert.equal((await bring(src, [...parts], false, s, () => {}, true)).sized, 0); assert.equal(M.fitOf(s.show.themes[0].text), 'up');
+  s.undo(); s.undo(); assert.equal(el().style!.lineHeight, undefined); s.close();
+});
+
 test('an exported service brings its songs and pictures out of the one file', async () => {
   const src = await openFile(zip({ data: list, 'Test Song.pro': files['Libraries/Songs/Test Song.pro'], 'Church/Theme': theme, 'Church/Assets/back.png': Buffer.from('a picture') })), s = empty();
   assert.deepEqual((await look(src)).parts.map(([p]) => p), ['presentations', 'services', 'themes']);

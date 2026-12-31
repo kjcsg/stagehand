@@ -77,7 +77,7 @@ export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?:
 export type ProPart = 'presentations' | 'services' | 'themes' | 'stage' | 'timers' | 'messages' | 'overlays' | 'macros' | 'colors' | 'media' | 'music' | 'license';
 /** What a ProPresenter library or export has in it. `whole` is a library folder rather than an export. */
 export interface ProFound { name: string; whole: boolean; parts: [ProPart, number][] }
-export interface ProResult { added: Partial<Record<ProPart, number>>; copied: number; notes: string[] }
+export interface ProResult { added: Partial<Record<ProPart, number>>; copied: number; notes: string[]; /** How many things already here got their text sizing. */ sized: number }
 
 export interface PlanType { id: string; name: string }
 export interface PlanInfo { id: string; title: string; dates: string; date?: string }
@@ -139,7 +139,7 @@ export interface Commands {
   /** Asks for a ProPresenter library folder or a file it exported, and says what is in it. */
   proOpen(what: 'folder' | 'file'): ProFound | undefined;
   /** Brings over the chosen parts of what was opened. */
-  proImport(parts: ProPart[], copy: boolean): ProResult;
+  proImport(parts: ProPart[], copy: boolean, sizing: boolean): ProResult;
   addMedia(): M.MediaRef[];
   /** Files dropped on the window. */
   addFiles(paths: string[]): { added: string[]; failed: string[]; media: M.MediaRef[] };

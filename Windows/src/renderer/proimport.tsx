@@ -13,9 +13,9 @@ const NAMES: Record<ProPart, [string, string, string?]> = {
 const amount = (p: ProPart, n: number) => (p === 'license' ? NAMES[p][0] : `${n.toLocaleString()} ${NAMES[p][n === 1 ? 0 : 1]}`);
 
 export function ProImport({ s, onClose }: { s: AppState & { importing?: string }; onClose: () => void }) {
-  const [found, setFound] = useState<ProFound>(), [on, setOn] = useState<ProPart[]>([]), [copy, setCopy] = useState(true), [busy, setBusy] = useState(''), [error, setError] = useState(''), [done, setDone] = useState<ProResult>();
+  const [found, setFound] = useState<ProFound>(), [on, setOn] = useState<ProPart[]>([]), [copy, setCopy] = useState(true), [sizing, setSizing] = useState(false), [busy, setBusy] = useState(''), [error, setError] = useState(''), [done, setDone] = useState<ProResult>();
   const open = async (what: 'folder' | 'file') => { setError(''); setBusy('Looking through it…'); try { const f = await call('proOpen', what); if (f) { setFound(f); setDone(undefined); setOn(f.parts.map(([p]) => p)); } } catch (e) { setError(message(e)); } finally { setBusy(''); } };
-  const bring = async () => { setError(''); setBusy('Reading…'); try { setDone(await call('proImport', on, copy)); } catch (e) { setError(message(e)); } finally { setBusy(''); } };
+  const bring = async () => { setError(''); setBusy('Reading…'); try { setDone(await call('proImport', on, copy, sizing)); } catch (e) { setError(message(e)); } finally { setBusy(''); } };
   const came = done && (Object.entries(done.added) as [ProPart, number][]);
   return <Dialog title="Import from ProPresenter" onClose={() => { if (!busy) onClose(); }} footer={done ? <><button onClick={() => { setFound(undefined); setDone(undefined); }}>Import more</button><button className="primary" onClick={onClose}>Done</button></> : <><button disabled={!!busy} onClick={onClose}>Cancel</button><button className="primary" disabled={!found || !on.length || !!busy} onClick={() => void bring()}>Import</button></>}>
     <div className="pro-import">
@@ -25,9 +25,10 @@ export function ProImport({ s, onClose }: { s: AppState & { importing?: string }
         {found.parts.map(([p, n]) => <div key={p} className="part"><Check label={amount(p, n)} on={on.includes(p)} set={v => setOn(v ? [...on, p] : on.filter(x => x !== p))} />{NAMES[p][2] && <small className="muted">{NAMES[p][2]}</small>}</div>)}
         {!found.parts.length && <p>There is nothing in it this app can use.</p>}
         {found.whole && <div className="part copy"><Check label="Copy the pictures and videos they use into this library" on={copy} set={setCopy} /><small className="muted">Leave this on if the folder is a backup, or on a drive that may not always be there</small></div>}
-        <p className="muted">Anything imported before is left as it is now, so your changes here are safe. Undo takes the whole import back out.</p></>}
+        <div className="part copy"><Check label="Bring text sizing to what was imported before" on={sizing} set={setSizing} /><small className="muted">For songs, themes, stage layouts and overlays imported before version 0.6.0. Only how text fits its box and its line height, and only where you haven't changed those</small></div>
+        <p className="muted">{sizing ? 'Everything else imported before' : 'Anything imported before'} is left as it is now, so your changes here are safe. Undo takes the whole import back out.</p></>}
       {busy && <p role="status" className="busy">{s.importing || busy}</p>}{error && <p className="error">{error}</p>}
-      {came && <><h3>{came.length ? 'Imported' : 'Nothing new to import'}</h3>{came.length ? <ul>{came.map(([p, n]) => <li key={p}>{amount(p, n)}</li>)}{done.copied > 0 && <li>{done.copied.toLocaleString()} media files copied</li>}</ul> : <p>Everything you picked is already in this library.</p>}
+      {came && <>{done.sized > 0 && <p>Text sizing was brought to {done.sized.toLocaleString()} {done.sized === 1 ? 'thing' : 'things'} already here.</p>}<h3>{came.length ? 'Imported' : 'Nothing new to import'}</h3>{came.length ? <ul>{came.map(([p, n]) => <li key={p}>{amount(p, n)}</li>)}{done.copied > 0 && <li>{done.copied.toLocaleString()} media files copied</li>}</ul> : <p>Everything you picked is already in this library.</p>}
         {done.notes.length > 0 && <><h3>Worth knowing</h3><ul className="notes">{done.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></>}</>}
     </div>
   </Dialog>;

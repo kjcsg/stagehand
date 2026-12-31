@@ -13,7 +13,8 @@
 - [ ] Reversed and blurred letters appear only once a fade has ended
 - [ ] Click-by-click builds
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
-- [ ] DeckLink, streaming from the app, edge-blended canvases
+- [ ] DeckLink, edge-blended canvases (streaming isn't needed: the ATEM does it)
+- [ ] Find the smoothest way to bring songs in from MultiTracks and SongSelect
 - [ ] Choosing hardware or software decoding for one video: the player gives no such choice
 
 ## To check on real equipment and accounts
