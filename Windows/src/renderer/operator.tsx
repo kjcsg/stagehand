@@ -1,4 +1,5 @@
 // The operator's window: services and library on the left, slides in the middle, what is live on the right.
+import { usePlugins } from '../core/plugins.ts';
 import { command, copies, CTRL, MAC } from '../core/platform.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -10,7 +11,7 @@ import type { AppState, Patch } from '../core/api.ts';
 import { actionMenu, describe } from './actions.tsx';
 import { typesItself, undoHere } from './undo.tsx';
 import { mixOf } from '../core/mix.ts';
-import { bridge, call } from './bridge.ts';
+import { bridge, call, turnedNow } from './bridge.ts';
 import { moved, pasted, taken, type SlideRef, type Spot } from '../core/slides.ts';
 import { easeOff, lookAgain, prepare, useReady } from './ready.ts';
 import { Block, dark, LostMark, sideOf, type BlockActions } from './block.tsx';
@@ -64,9 +65,9 @@ function App() {
   const sizes = useSizes(), doMenu = useRef((_: string) => {}), jump = useRef((_: string): boolean => false), clip = useRef((_: 'c' | 'v'): boolean => false), copied = useRef<M.PlaylistItem>(undefined), copiedSlides = useRef<M.Slide[]>(undefined), [chosen, setChosen] = useState<SlideRef[]>([]), lastPick = useRef<SlideRef>(undefined);
 
   useEffect(() => {
-    const off = bridge.onPatch(p => { if (p.say) say(p.say); if (p.menu) doMenu.current(p.menu); else setS(x => (x ? apply(x, p) : x)); });
+    const off = bridge.onPatch(p => { if (p.say) say(p.say); if (p.menu) doMenu.current(p.menu); else setS(x => (x ? apply(x, p) : x)); if (p.plugins) usePlugins(p.plugins); });
     void call('state').then(x => {
-      setS(x);
+      setS(x); usePlugins(x.plugins);
       // Opens where it was left. The first time, on the next service coming up, else the latest.
       const was = lastPlace(); if (was && ('service' in was ? x.show.playlists.some(p => p.id === was.service) : x.presentations.some(p => M.folderOf(p) === was.folder) || x.show.folders?.includes(was.folder))) return setPlace(was);
       const day = new Date(); day.setHours(0, 0, 0, 0);
@@ -123,6 +124,7 @@ function App() {
   const openList = s && 'service' in place ? s.show.playlists.find(q => q.id === place.service) : undefined;
   useEffect(() => { if (!s) return; const t = setTimeout(() => prepare(s.show, s.presentations, openList), 1500); return () => clearTimeout(t); }, [s?.show, s?.presentations, openList?.id]);
   const playing = !!s && ([s.live.media, s.live.slide, s.live.announcement].some(Boolean)); useEffect(() => easeOff(playing), [playing]);
+  useEffect(() => { if (s?.turning?.made.length) { turnedNow(s.turning.made); lookAgain(); } }, [s?.turning?.made.length]);
   useEffect(() => { let last = 0; const f = () => { if (Date.now() - last > 10_000) { last = Date.now(); lookAgain(); } }; addEventListener('focus', f); return () => removeEventListener('focus', f); }, []);
   // A question from the AI is never left behind a closed window.
   const asked = s?.ai.ask?.id; useEffect(() => { if (asked) show('ai'); }, [asked]);
@@ -303,7 +305,7 @@ function App() {
     <header className="top"><strong>Stagehand</strong>
       {s.rooms.list.length > 0 && <button className="room" title="Room" onClick={e => popup(e, [...s.rooms.list.map(r => ({ title: r.name, on: r.id === s.rooms.now, run: () => { if (r.id !== s.rooms.now) { say(`Opening ${r.name}…`); void call('roomOpen', r.id); } } })), { title: 'Rooms…', run: () => { setPage('Rooms'); show('settings'); } }])}>{s.rooms.list.find(r => r.id === s.rooms.now)?.name} ▾</button>}
       <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }, { title: 'From Planning Center…', run: () => setModal('plan') }, { title: 'From SongSelect…', run: () => void call('songWindow', 'songselect') }, { title: 'From MultiTracks…', run: () => void call('songWindow', 'multitracks') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button><button className={s.ai.busy ? 'busy' : ''} onClick={() => show('ai')}>AI</button>
-      <span className="grow" /><Prepared open={() => { setPage('Media'); show('settings'); }} />
+      <span className="grow" /><Prepared turning={s.turning} open={() => { setPage('Media'); show('settings'); }} />
       <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button onClick={() => show('settings')}>Settings</button>
       <OutputsMenu s={s} outputs={() => show('screens')} looks={() => show('looks')} stage={() => setModal({ stage: undefined })} /></header>
     {(s.library.readOnly || problem) && <div className={s.library.readOnly ? 'banner bad' : 'banner'} role="status">{s.library.readOnly && 'Changes are not being saved: this library was opened without saving. '}{problem}</div>}
@@ -363,10 +365,11 @@ function App() {
 }
 
 /** How far the slide pictures have got, as they are made ready, and afterwards what is missing. */
-function Prepared({ open }: { open: () => void }) {
+function Prepared({ open, turning: t }: { open: () => void; turning: AppState['turning'] }) {
   const r = useReady(), gone = r.missing.size, n = gone + r.bad.size, [done, setDone] = useState(false), was = useRef(false);
   useEffect(() => { if (r.busy) { was.current = true; return; } if (!was.current) return; was.current = false; setDone(true); const t = setTimeout(() => setDone(false), 5000); return () => clearTimeout(t); }, [r.busy]);
   if (r.busy) return <button className="quiet ready" role="status" title="Small copies of every picture and video are being made, so that any service opens at once" onClick={open}><progress max={r.total} value={r.done} />Preparing slides {r.done.toLocaleString()} of {r.total.toLocaleString()}</button>;
+  if (t?.left) return <button className="quiet ready" role="status" title="Some videos are in a format that can't be played here, such as QuickTime Animation or ProRes. Copies that can be are being made on this computer, and the files stay as they are" onClick={open}><progress max={t.of} value={t.done} />Making videos playable {t.done + 1} of {t.of}</button>;
   return <>{done && !n && <span className="ready" role="status">✓ All slides ready</span>}{n > 0 && <button className="quiet ready gone" title="Show which" onClick={open}><span className="lost-mark">!</span>{n} media file{n === 1 ? '' : 's'} {!gone ? "can't be shown" : r.bad.size ? "missing or can't be shown" : 'missing'}</button>}</>;
 }
 createRoot(document.getElementById('root')!).render(<App />);

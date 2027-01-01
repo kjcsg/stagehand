@@ -23,6 +23,7 @@ import { checkUpdates, releasePage } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
 import { openZip } from './zip.ts';
 import { Stills } from './stills.ts';
+import { Turner } from './turn.ts';
 import { endLog, note, startLog } from './log.ts';
 import { SongWindow } from './songsites.ts';
 import { bringPlan, plans, planTypes } from './planning.ts';
@@ -33,8 +34,11 @@ import { Sync, hubIn } from './sync.ts';
 import { sameFolder, SYNC_MARK, wasFor } from './history.ts';
 import { swap } from '../core/merge.ts';
 import { addRoom, enter, fitting, lookFor, nameOf, openRoom, roomFolder, startFrom, withLibrary, withShared, type Rooms } from './rooms.ts';
+import { Plugins, question, type Offer } from './plugins.ts';
+import { catalog, status } from '../core/status.ts';
 import { Reach } from './reach.ts';
 import { AI, folderFor } from './ai/ai.ts';
+import { filesFor, seeOutput, seeWindow, useWindow } from './ai/full.ts';
 import { wordsOf, WORD_FILES } from './words.ts';
 import { secret, secretsSet, setSecret, type SecretName } from './secrets.ts';
 
@@ -55,7 +59,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
 const feeds = new Feeds();
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, stills: Stills, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, stills: Stills, turner: Turner, plugins: Plugins, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -135,7 +139,10 @@ async function start() {
   });
   session.defaultSession.setPermissionCheckHandler((_, what) => may(what));
   stills = new Stills(path.join(app.getPath('userData'), 'stills'), find);
-  serveMedia(find, id => stills.file(id));
+  turner = new Turner({ dir: path.join(app.getPath('userData'), 'playable'), page: path.join(__dirname, 'turn.html'), preload: path.join(__dirname, 'preload.cjs'), find, told: turning => { const n = now?.made.length; now = turning; if (turning.made.length !== (n ?? 0)) outputs.send(); push({ turning }); } });
+  let now: AppState['turning']; turnings = () => now;
+  serveMedia(find, f => turner.copyOf(f), id => stills.file(id));
+  setTimeout(lookForTurns, 4000);
   M.useSections(store.show.sections);
 
   live = new Live({
@@ -146,7 +153,7 @@ async function start() {
   outputs = new Outputs({
     preload: path.join(__dirname, 'preload.cjs'), page: path.join(__dirname, 'output.html'), operator: () => (win?.isDestroyed() ? undefined : win),
     surfaces: () => settings.surfaces, screenOff: id => settings.screensOff.includes(id), view: (id, clear) => screenView(store, live.state, id, clear), sound, changed: () => push({}),
-    test: () => test, frameRate: () => !!settings.prefs.frameRate, logo: () => store.show.logo?.path,
+    test: () => test, frameRate: () => !!settings.prefs.frameRate, logo: () => store.show.logo?.path, turned: () => turnings()?.made ?? [],
   });
   outputs.on = settings.prefs.outputsAtLaunch !== false;
   if (!settings.prefs.device) { settings.prefs.device = M.uuid(); saveSettings(); }
@@ -155,12 +162,18 @@ async function start() {
     store, live, control: () => settings.prefs.control ?? {}, page: n => fs.readFileSync(path.join(__dirname, `${n}.html`), 'utf8'), changed: () => push({}), say: t => push({ say: t }),
     scripture: ref => bibles.scripture(settings.prefs.bible ?? 'KJV', ref, false),
     midi: (port, bytes) => { if (!settings.prefs.control?.midi?.on || !win || win.isDestroyed()) return false; win.webContents.send('midi', { port, bytes }); return true; },
+    plugin: (id, action, values) => plugins.act(id, action, values),
+  });
+  plugins = new Plugins({
+    folder: path.join(app.getPath('userData'), 'plugins'), pages: __dirname, live: () => status(store, live.state, Date.now()), library: () => catalog(store, Date.now()),
+    run: words => reach.run(words, 'Plugin'), say: t => push({ say: t }), changed: () => push({ plugins: plugins.list() }),
   });
 
   // Many changes in one action are sent once.
   let waiting = false;
-  live.onChange = () => { if (waiting) return; waiting = true; setImmediate(() => { waiting = false; outputs.send(); push({ live: live.state }); }); };
+  live.onChange = () => { if (waiting) return; waiting = true; setImmediate(() => { waiting = false; outputs.send(); plugins.live(); push({ live: live.state }); }); };
   store.onChange = c => {
+    clearTimeout(later); later = setTimeout(lookForTurns, 3000);
     if ('presentation' in c) { if (c.old) live.presentationChanged(c.old, c.presentation); push({ presentation: c.presentation }); }
     else if ('all' in c) push({ presentations: store.presentations });
     else if ('deleted' in c) { if (live.state.focus?.presentationID === c.deleted) live.setFocus(undefined); push({ deleted: c.deleted }); }
@@ -185,7 +198,13 @@ async function start() {
   });
   ai = new AI({
     store, live, prefs: () => settings.prefs.ai ?? {}, secret, folder: folderFor(app.getPath('userData')), version: app.getVersion(), bin: f => shell.trashItem(f), changed: s => push({ ai: s }),
-    scripture: (id, ref) => bibles.scripture(id ?? settings.prefs.bible ?? 'KJV', ref, false), bibles: () => bibles.list(),
+    scripture: (id, ref) => bibles.scripture(id ?? settings.prefs.bible ?? 'KJV', ref, false), bibles: () => bibles.list(), full: (stop, within) => ({
+      state: () => commands.state() as AppState, commands: Object.keys(commands), types: () => fs.readFileSync(path.join(__dirname, 'types.txt'), 'utf8'),
+      // What a command changes in the library is one step to undo, with the rest of the answer.
+      command: (name, args) => within(() => (commands[name as CommandName] as (...a: unknown[]) => unknown)(...args)),
+      see: id => (id ? seeOutput(outputs.page(id)) : seeWindow(win!)), use: steps => useWindow(win!, steps, stop()),
+      files: filesFor({ settings: app.getPath('userData'), library: () => store.root, media: () => store.mediaDir, trash: f => shell.trashItem(f), stop }),
+    }),
   });
   handleCommands();
   openOperator();
@@ -247,7 +266,7 @@ function openOperator() {
   });
   menu();
   const w = win;
-  w.once('ready-to-show', () => { if (settings.maximized) w.maximize(); w.show(); outputs.sync(); push({}); });
+  w.once('ready-to-show', () => { if (settings.maximized) w.maximize(); w.show(); outputs.sync(); push({}); plugins.start(); });
   w.on('moved', () => { outputs.sync(); push({}); });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', e => e.preventDefault());
@@ -272,7 +291,7 @@ function openOperator() {
     }
     quitting = true;
   });
-  w.on('closed', () => { if (goingTo) { settings.open = goingTo; saveSettings(); app.relaunch(); } win = undefined; outputs.closeAll(); app.quit(); });
+  w.on('closed', () => { if (goingTo) { settings.open = goingTo; saveSettings(); app.relaunch(); } win = undefined; outputs.closeAll(); plugins.close(); app.quit(); });
   void w.loadFile(path.join(__dirname, 'operator.html'));
 }
 app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
@@ -287,7 +306,7 @@ function opened() {
   void app.whenReady().then(() => app.getGPUInfo('basic')).then(g => note(`Graphics: ${JSON.stringify((g as { gpuDevice?: unknown }).gpuDevice)}`), () => {});
 }
 app.on('before-quit', e => { if (!quitting && win && !win.isDestroyed() && outputs?.states().some(o => o.open)) { e.preventDefault(); win.close(); } });
-app.on('will-quit', () => { ai?.close(); feeds.close(); reach?.server.stop(); store?.close(); endLog(); });
+app.on('will-quit', () => { ai?.close(); turner?.close(); feeds.close(); reach?.server.stop(); store?.close(); endLog(); });
 
 function menu() {
   const send = (what: string) => () => win?.webContents.send('patch', { menu: what });
@@ -382,6 +401,8 @@ async function far() {
 /** A Mac leaves a hidden twin (._name) beside each file it puts on a share or a drive that isn't its own kind. */
 const hidden = (f: string) => path.basename(f).startsWith('.');
 const key = (name: string) => name.normalize('NFC').toLowerCase();
+let later: NodeJS.Timeout | undefined, turnings: () => AppState['turning'] = () => undefined;
+const lookForTurns = () => { if (!quitting) turner.look(filesIn(everything())); };
 const everything = () => [store.show, store.presentations];
 function spare() {
   // A song that couldn't be read may use anything, so nothing is called unused until it can be.
@@ -448,12 +469,22 @@ async function takeSong(file: string): Promise<string> {
   return `Added ${added.slice(0, 3).map(p => p.name).join(', ')}${added.length > 3 ? ` and ${added.length - 3} more` : ''} to the library.`;
 }
 async function fromBundle(file: string) { const s = await openFile(file); try { await bring(s, ['presentations'], true, store, () => {}); } finally { s.close(); } }
+/** Adds a plugin once the person has read what it may do and agreed. */
+async function addPlugin(o: Offer, listed: boolean, folder = false) {
+  try {
+    const q = question(o, listed);
+    if (q && (await dialog.showMessageBox(win!, { type: 'question', message: q.message, detail: q.detail, buttons: [q.button, 'Cancel'], defaultId: 1, cancelId: 1, noLink: true })).response) return undefined;
+    plugins.take(o, folder); return o.spec.name;
+  } finally { o.done(); }
+}
 const songWindow = new SongWindow(takeSong);
 
+type Table = { [K in CommandName]: (...a: Parameters<Commands[K]>) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> };
+let commands: Table;
 function handleCommands() {
   const mine = (wc: Electron.WebContents) => wc === win?.webContents;
-  const c: { [K in CommandName]: (...a: Parameters<Commands[K]>) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
-    state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ai: ai.state, ...around() }) as AppState,
+  const c: Table = {
+    state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ai: ai.state, turning: turnings(), plugins: plugins.list(), ...around() }) as AppState,
     perform: a => live.perform(a),
     focus: f => live.setFocus(f),
     update: p => { store.update(p); live.edited(p.id); },
@@ -578,6 +609,12 @@ function handleCommands() {
     learn: on => { reach.learning = on; reach.heard = undefined; push({}); },
     aiSay: (t, f, s) => ai.say(t, f, s), aiStop: () => ai.stop(), aiNew: () => ai.fresh(), aiAnswer: (id, yes) => ai.answer(id, yes), aiUndo: () => ai.undo(), aiReady: () => ai.ready(), aiModels: () => ai.models(), aiSignIn: () => ai.signIn(),
     aiFiles: async () => { const r = await dialog.showOpenDialog(win!, { ...asks('Attach notes'), properties: ['openFile', 'multiSelections'], filters: [{ name: 'Documents', extensions: WORD_FILES }] }); return r.canceled ? [] : r.filePaths.map(wordsOf); },
+    pluginAdd: async folder => {
+      const r = await dialog.showOpenDialog(win!, folder ? { ...asks("Choose the plugin's folder"), properties: ['openDirectory'] } : { ...asks('Choose a plugin'), properties: ['openFile'], filters: [{ name: 'Plugins', extensions: ['zip'] }] });
+      return r.canceled ? undefined : addPlugin(folder ? plugins.fromFolder(r.filePaths[0]) : await plugins.fromZip(r.filePaths[0]), false, folder);
+    },
+    pluginShop: () => plugins.shop(), pluginGet: async id => addPlugin(await plugins.fromShop(id), true),
+    pluginOn: (id, on) => plugins.setOn(id, on), pluginSet: (id, v) => plugins.setValues(id, v), pluginPress: (id, button, value) => plugins.press(id, button, value), pluginRestart: id => plugins.restart(id), pluginRemove: id => plugins.remove(id),
     onyxLists: () => reach.onyxLists(),
     roomOpen: id => goTo(id),
     roomNew: name => change(() => { const n = name.trim(); if (!n) throw new Error('Type a name for the room.'); addRoom(settings, n, { library: roomFolder(app.getPath('documents'), n) }); }),
@@ -606,6 +643,7 @@ function handleCommands() {
     openLogFolder: () => void shell.openPath(LOGS),
     openLibraryFolder: () => void shell.openPath(store.root),
   };
+  commands = c;
   ipcMain.handle('command', async (e, name: CommandName, args: unknown[]) => {
     if (!mine(e.sender) || !Object.hasOwn(c, name)) throw new Error('Not allowed');
     return (c[name] as (...a: unknown[]) => unknown)(...args);

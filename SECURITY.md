@@ -23,5 +23,9 @@ Include what you found, how to reproduce it, and the version, which is at the bo
   they should only be used on a network you trust.
 - The AI asks before it deletes something or sends to other equipment. Running the screens asks each time unless that
   is changed in Settings.
+- A plugin runs in a sandboxed page of its own, with no files, no Node and no network but what the app passes on. It
+  can connect only to the addresses typed into its settings and the names it asked for when it was added, and sees or
+  runs the screens only if it asked for that. Adding one always asks, and the AI can't add one or turn one on. A plugin
+  can still misuse what it was allowed, so only add those whose maker you trust.
 - Keys and passwords are locked to the computer's user account by Windows or macOS. They are never in the library, the
   shared folder or this source.

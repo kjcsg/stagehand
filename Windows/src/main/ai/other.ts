@@ -19,8 +19,10 @@ async function ask(url: string, key: string | undefined, body?: object, signal?:
 }
 export async function models(url: string | undefined, key?: string) { const j: Any = await (await ask(where(url, '/models'), key, undefined, AbortSignal.timeout(15_000))).json(); return ((j.data ?? []) as Any[]).map(m => ({ id: String(m.id), title: String(m.name ?? m.id) })).sort((a, b) => a.title.localeCompare(b.title)); }
 
+const isPicture = (m: Any) => m.role === 'user' && Array.isArray(m.content);
+
 export class Other implements Engine {
-  private said: Any[] = []; private to: () => { url?: string; key?: string };
+  private said: Any[] = []; private blind = false; private to: () => { url?: string; key?: string };
   constructor(to: Other['to']) { this.to = to; }
 
   async answer(t: Turn) {
@@ -31,7 +33,9 @@ export class Other implements Engine {
     try {
       for (let round = 0; ; round++) {
         if (round > 80) throw new Error('This took too many steps, so it was stopped. Ask for it in smaller parts.');
-        const r = await ask(address, key, { model: t.model, stream: true, messages: [{ role: 'system', content: t.system }, ...this.said], tools }, t.stop);
+        const go = () => ask(address, key, { model: t.model, stream: true, messages: [{ role: 'system', content: t.system }, ...this.said], tools }, t.stop);
+        // Some models can't take pictures. They go on with the words alone.
+        const r = await go().catch(e => { const n = this.said.length; this.said = this.said.filter(m => !isPicture(m)); if (t.stop.aborted || n === this.said.length) throw e; this.blind = true; return go(); });
         let text = '', why = '', done = false; const calls: Any[] = [];
         for await (const l of lines(r.body as Any)) {
           if (!l.startsWith('data:')) continue;
@@ -53,11 +57,14 @@ export class Other implements Engine {
         if (!text && !use.length) throw new Error("The model answered with nothing. It may be too small for this, or have too little room: it needs one that can use tools.");
         this.said.push({ role: 'assistant', content: text || null, ...(use.length ? { tool_calls: use } : {}) });
         if (!use.length) return;
+        const seen: string[] = [];
         for (const x of use) {
           let input: unknown, bad = false; try { input = JSON.parse(x.function.arguments || '{}'); } catch { bad = true; }
-          const back = bad ? { text: "That wasn't valid JSON. Send it again." } : await t.run(x.function.name, input);
+          const back = bad ? { text: "That wasn't valid JSON. Send it again.", picture: undefined } : await t.run(x.function.name, input);
           this.said.push({ role: 'tool', tool_call_id: x.id, content: back.text });
+          if (back.picture) seen.push(back.picture);
         }
+        if (seen.length && !this.blind) this.said.push({ role: 'user', content: [{ type: 'text', text: 'From the app: the picture that was asked for.' }, ...seen.map(p => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${p}` } }))] });
         if (t.stop.aborted) throw new Error('stopped');
       }
     } catch (e) { this.said.length = at; if (t.stop.aborted) return; throw e; }

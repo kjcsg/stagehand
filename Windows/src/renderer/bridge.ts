@@ -10,4 +10,8 @@ interface Bridge {
 }
 export const bridge = (window as unknown as { screens: Bridge }).screens;
 export const call = <K extends CommandName>(name: K, ...args: Parameters<Commands[K]>): Promise<ReturnType<Commands[K]>> => bridge.call(name, ...args);
-export const mediaURL = (path: string) => `media://file/${encodeURIComponent(path)}`;
+/** Files that couldn't be played when the app opened and now can. Their address changes, as what was there is remembered. */
+let turned: string[] = []; const hear = new Set<() => void>();
+export const turnedNow = (l: string[] = []) => { if (l.length === turned.length) return; turned = l; hear.forEach(f => f()); };
+export const onTurned = (f: () => void) => { hear.add(f); return () => void hear.delete(f); }, turnedBy = () => turned.length;
+export const mediaURL = (path: string) => `media://file/${encodeURIComponent(path)}${turned.includes(path) ? '?turned' : ''}`;

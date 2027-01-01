@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import './canvas.css';
 import type { ScreenView, ShownSlide, Sound, SurfaceView, WallView } from '../core/view.ts';
 import { pin, plain } from '../core/mix.ts';
-import { bridge } from './bridge.ts';
+import { bridge, turnedNow } from './bridge.ts';
 import { Screen } from './screen.tsx';
 import { SharedVideo } from './slide.tsx';
 import { FrameRate, Pattern, ScreenName } from './patterns.tsx';
@@ -59,7 +59,7 @@ function Part({ part, sound, size, n, logo }: { part: SurfaceView; sound: Sound;
 
 function Output() {
   const [v, set] = useState<WallView>(), [size, setSize] = useState({ w: innerWidth, h: innerHeight });
-  useEffect(() => { const off = bridge.onView(set), f = () => setSize({ w: innerWidth, h: innerHeight }); addEventListener('resize', f); bridge.ready(); return () => { off(); removeEventListener('resize', f); }; }, []);
+  useEffect(() => { const off = bridge.onView(v => { turnedNow(v.turned); set(v); }), f = () => setSize({ w: innerWidth, h: innerHeight }); addEventListener('resize', f); bridge.ready(); return () => { off(); removeEventListener('resize', f); }; }, []);
   const many = useMemo(() => (v ? v.parts.reduce((n, p) => n + p.regions.length, 0) > 1 : false), [v]);
   const by = v?.shape ? Math.min(size.w, size.h * v.shape) : 0, at = v?.shape ? { w: Math.round(by), h: Math.round(by / v.shape) } : size;
   return v ? <SharedVideo value={many}><div data-picture style={{ position: 'absolute', left: Math.floor((size.w - at.w) / 2), top: Math.floor((size.h - at.h) / 2), width: at.w, height: at.h, background: v.shape ? '#000' : undefined }}>{v.parts.map((p, i) => <Part key={p.id} part={p} sound={v.sound} logo={v.logo} size={at} n={i} />)}</div>{v.frameRate && <FrameRate />}</SharedVideo> : null;

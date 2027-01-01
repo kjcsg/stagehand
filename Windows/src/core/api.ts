@@ -4,6 +4,7 @@ import type * as M from './model.ts';
 import type { Moved } from './slides.ts';
 import type { Cue, LiveState } from './live.ts';
 import type { Trigger } from './commands.ts';
+import type { PluginInfo, ShopPlugin, Values } from './plugins.ts';
 import type { Corners, Route, Tint } from './mix.ts';
 
 export interface DisplayInfo { id: number; name: string; width: number; height: number; hz: number; primary: boolean; operator: boolean }
@@ -53,7 +54,7 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   decode?: 'auto' | 'processor';
 }
 export type AIEngine = 'claude-code' | 'claude' | 'other';
-export interface AIPrefs { engine?: AIEngine; /** By engine; none is the usual one. */ models?: Partial<Record<AIEngine, string>>; /** Where another model is asked. */ url?: string; live?: 'no' | 'ask' | 'yes' }
+export interface AIPrefs { engine?: AIEngine; /** By engine; none is the usual one. */ models?: Partial<Record<AIEngine, string>>; /** Where another model is asked. */ url?: string; live?: 'no' | 'ask' | 'yes'; /** Every setting, file and command, without asking. Only the person turns it on. */ full?: boolean }
 export interface AITurn { who: 'you' | 'ai'; text: string; /** What it did on the way, and what failed. */ steps?: { text: string; kind: 'did' | 'looked' | 'failed' }[]; files?: string[]; error?: string }
 export interface AIState { busy: boolean; turns: AITurn[]; ask?: { id: string; kind: 'live' | 'delete' | 'send'; what: string }; /** Its last changes are still the latest, so they can be taken back together. */ undo: boolean }
 export interface AIReady { ok: boolean; /** What is there, or what to do about it. */ note: string; /** Claude Code is here and not signed in. */ signIn?: boolean }
@@ -84,8 +85,11 @@ export interface AppState {
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
   /** None when the library was given from outside. */
   rooms: { now: string; list: RoomInfo[] };
-  control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState;
+  control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState; turning?: Turning;
+  plugins: PluginInfo[];
 }
+/** Playable copies being made of videos this kind of app can't play. `failed` says why, by path. */
+export interface Turning { left: number; done: number; of: number; made: string[]; failed: Record<string, string> }
 /** A change to part of the state; presentations come one at a time. */
 export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** Songs that came from a song site just now. */ arrived?: { added: string[]; failed: string[] }; /** How far an import has come. */ importing?: string; /** Something to tell the operator. */ say?: string };
 
@@ -188,6 +192,17 @@ export interface Commands {
   aiReady(): AIReady; aiModels(): { id: string; title: string }[]; aiSignIn(): void;
   /** Asks for documents and gives their words. */
   aiFiles(): { name: string; text: string }[];
+  /** Asks for a plugin's zip file, or for the folder of one being worked on, and adds it if the person agrees. Gives its name. */
+  pluginAdd(folder: boolean): string | undefined;
+  /** The plugins on Stagehand's list, and adding or updating one from there. The person is asked first. */
+  pluginShop(): ShopPlugin[]; pluginGet(id: string): string | undefined;
+  /** Turns a plugin that was added on or off. */
+  pluginOn(id: string, on: boolean): void;
+  /** Its settings, all of them, by the ids in its plugin.json. */
+  pluginSet(id: string, values: Values): void;
+  /** Presses a button on its panel. */
+  pluginPress(id: string, button: string, value: unknown): void;
+  pluginRestart(id: string): void; pluginRemove(id: string): void;
   onyxLists(): { lists: { n: number; name: string }[]; reply: string };
   /** Opens another room. The app starts again with that room's library, shared folder and outputs. */
   roomOpen(id: string): void;

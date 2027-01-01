@@ -9,6 +9,7 @@ import { step, type LiveState, type TimerRun, type Cue } from './live.ts';
 
 export interface ShownSlide {
   /** When its theme went up, which can be slides ago. */ themeStart?: number;
+  /** Seconds after `start` that the copyright line fades out. */ fades?: number;
   key: string; slide: M.Slide; theme: M.Theme; start: number; transition: M.Transition; themeBackground: boolean; lowerThird?: M.LowerThird;
 }
 export interface TimerInfo { def: M.TimerDef; run?: TimerRun }
@@ -29,7 +30,7 @@ export interface ScreenView {
   about?: StageView;
 }
 /** What one window draws: the outputs in it, each a part of the window, 0 to 1. They are one frame, so they never drift apart. */
-export interface WallView { /** A test window's own shape, width by height: however the window is pulled, the picture keeps it. */ shape?: number; parts: SurfaceView[]; sound: Sound; frameRate?: boolean; logo?: string }
+export interface WallView { /** A test window's own shape, width by height: however the window is pulled, the picture keeps it. */ shape?: number; parts: SurfaceView[]; sound: Sound; frameRate?: boolean; logo?: string; /** Files that have become playable since the app opened. */ turned?: string[] }
 type Part = { x: number; y: number; w: number; h: number };
 /** One output: a screen, or several side by side. Regions are parts of the output, 0 to 1. */
 export interface SurfaceView {
@@ -84,9 +85,18 @@ function copyrightLine(show: M.ShowConfig, p: M.Presentation, index: number): M.
   const c = M.copyrightOf(show), i = p.ccli;
   if (!c.on || p.kind !== 'song' || !(i.author || i.publisher || i.songNumber)) return undefined;
   const worded = M.ordered(p).map((x, k) => (M.plainText(x.slide).trim() ? k : -1)).filter(k => k >= 0), first = index === worded[0], last = index === worded.at(-1);
-  if (!(c.where === 'every' ? worded.includes(index) : c.where === 'first' ? first : c.where === 'last' ? last : first || last)) return undefined;
+  if (!(c.where === 'start' ? index === 0 : c.where === 'every' ? worded.includes(index) : c.where === 'first' ? first : c.where === 'last' ? last : first || last)) return undefined;
   const text = copyrightWords(c.words ?? COPYRIGHT_WORDS, p, c.license);
   return text ? { ...copyrightBox(c), text } : undefined;
+}
+
+const fits = new WeakMap<M.MediaRef, Map<string, M.MediaRef>>();
+/** The same media filling its frame another way. The same one each time, so a view that hasn't changed stays the same. */
+export function fittedAs(m: M.MediaRef, fit: M.MediaFit): M.MediaRef {
+  if (m.kind === 'color' || m.kind === 'audio') return m;
+  let l = fits.get(m); if (!l) fits.set(m, (l = new Map()));
+  let v = l.get(fit); if (!v) l.set(fit, (v = { ...m, adjust: { ...m.adjust, scaling: fit === 'blur' ? 'fit' as const : fit, blurFill: fit === 'blur' } }));
+  return v;
 }
 
 const NOTHING = M.slide({ id: 'nothing', elements: [] });
@@ -116,7 +126,9 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
   const theme = slideTheme && at(looks ? withBuild(looks, p!) : slideTheme), themed = find(show.lowerThirds, look.lowerThirdID) ? undefined : theme;
   const up = (t?: M.Theme) => live.themeAt?.[t?.id ?? ''] ?? live.slideShownAt;
   // A theme set for this output gives its own media, and the slide's theme fills the layers it leaves empty.
-  const mediaOn = (id: string): ViewMedia | undefined => {
+  const fades = M.copyrightOf(show).seconds, fit = look.mediaFit === 'own' ? undefined : look.mediaFit ?? screen.mediaFit;
+  const mediaOn = (id: string): ViewMedia | undefined => { const v = mediaAs(id); return v && fit ? { ...v, ref: fittedAs(v.ref, fit) } : v; };
+  const mediaAs = (id: string): ViewMedia | undefined => {
     if (id === mainMedia) {
       const ref = live.media ?? (live.logo ? show.logo : undefined);
       if (ref) return { ref, startedAt: live.mediaStartedAt, pausedAt: live.mediaPausedAt, play: live.media ? String(live.mediaPlay) : 'logo', ...(live.media ? { clock: `main ${live.mediaPlay}` } : {}) };
@@ -134,9 +146,10 @@ export function screenView(lib: Lib, live: LiveState, screenID: string, transpar
       const part = slideAt(M.partFor(ps.slide, id, main, screenID), shape), lowerThird = find(show.lowerThirds, look.lowerThirdID);
       const small = !!lowerThird || !!look.themeID, s = small ? M.flattened(part) : part;
       // No empty bar for a slide with no words.
-      if (!small || s.elements.length) {
-        const line = lowerThird ? undefined : copyrightLine(show, p, live.slide!.index), s2 = line ? { ...s, elements: [...s.elements, elementAt(line, shape)] } : s;
-        out.slide = { key: [s.id, theme!.id, lowerThird?.id ?? ''].join('|'), slide: show.noBackgrounds ? { ...s2, background: undefined } : s2, theme: M.themeOn(theme!, id, main, screenID), start: live.slideShownAt, themeStart: up(theme), transition: base.slideTransition, themeBackground, lowerThird };
+      const line = lowerThird ? undefined : copyrightLine(show, p, live.slide!.index);
+      if (!small || s.elements.length || line) {
+        const s2 = line ? { ...s, elements: [...s.elements, elementAt(line, shape)] } : s;
+        out.slide = { key: [s.id, theme!.id, lowerThird?.id ?? ''].join('|'), slide: show.noBackgrounds ? { ...s2, background: undefined } : s2, theme: M.themeOn(theme!, id, main, screenID), start: live.slideShownAt, ...(line && fades ? { fades } : {}), themeStart: up(theme), transition: base.slideTransition, themeBackground, lowerThird };
       }
     }
     if (id === 'announcements' && ap && as) {

@@ -6,6 +6,8 @@ import { az, ordered } from '../core/sort.ts';
 import { messageFields } from '../core/live.ts';
 import { call } from './bridge.ts';
 import { Dialog, editShow, ColorBox, Field, MenuButton, message, Name, Num, Pick, type MenuItem } from './kit.tsx';
+import { asPlugin, pluginAction, pluginsHere, pluginWords, valuesFor } from '../core/plugins.ts';
+import { PluginFields } from './pluginfields.tsx';
 import { useMidiPorts } from './midi.ts';
 
 const named = (l: { id: string; name: string }[], id: string) => l.find(x => x.id === id)?.name ?? 'something deleted';
@@ -39,7 +41,7 @@ export function describe(a: M.Action, s: M.ShowConfig): string {
     case 'playAudioPlaylist': return `Music: ${named(M.audioLists(s), id)}`;
     case 'triggerGroup': return `Go to ${v.name}`;
     case 'sendMIDI': return `MIDI ${MIDI.find(x => x.id === v.kind)?.title.toLowerCase() ?? v.kind} ${v.number}, channel ${v.channel}`;
-    case 'sendTCP': return v.device === 'onyx' ? `Lights: ${lights(v.text)}` : `Send “${v.text}” to ${v.host || '…'} (TCP)`;
+    case 'sendTCP': return pluginWords(a) ?? (v.device === 'onyx' ? `Lights: ${lights(v.text)}` : `Send “${v.text}” to ${v.host || '…'} (TCP)`);
     case 'sendUDP': return `Send “${v.text}” to ${v.host || '…'} (UDP)`;
     case 'sendOSC': return `OSC ${v.address} to ${v.host || '…'}`;
     case 'sendRossTalk': return `RossTalk ${v.command} to ${v.host || '…'}`;
@@ -58,6 +60,8 @@ export function ActionFields({ a, show, set }: { a: M.Action; show: M.ShowConfig
   const k = Object.keys(a)[0] ?? '', v = a[k] ?? {}, put = (x: object) => set({ [k]: { ...v, ...x } }), ports = useMidiPorts(), [lists, setLists] = useState<{ n: number; name: string }[]>(), [error, setError] = useState('');
   const text = (label: string, key: string, wide = false) => <input className={wide ? 'grow' : ''} aria-label={label} placeholder={label} key={key + v[key]} defaultValue={v[key]} onBlur={e => { if (e.target.value !== v[key]) put({ [key]: e.target.value }); }} />;
   const to = <>{text('Address', 'host')}<Num label="Port" value={v.port} min={1} max={65535} set={port => put({ port })} /></>;
+  const own = asPlugin(a);
+  if (own) { const p = pluginsHere().find(x => x.id === own.plugin), act = p?.actions.find(x => x.id === own.action); return act?.fields.length ? <div className="row fields"><PluginFields fields={act.fields} values={own.values} settings={p!.settings} all={p!.values} set={values => set(pluginAction(own.plugin, own.action, values))} small /></div> : null; }
   if (k === 'triggerGroup') return <div className="row fields">{text('Group name', 'name', true)}</div>;
   if (k === 'stageMessage') return <div className="row fields">{text('Words', '_0', true)}</div>;
   if (k === 'sendMIDI') return <div className="row fields"><Pick label="Kind" value={v.kind} set={kind => put({ kind })} options={MIDI} /><Field label="Channel"><Num label="Channel" value={v.channel} min={1} max={16} set={channel => put({ channel })} /></Field><Field label="Number"><Num label="Number" value={v.number} min={0} max={127} set={number => put({ number })} /></Field>{v.kind !== 'programChange' && <Field label="Value"><Num label="Value" value={v.value} min={0} max={127} set={value => put({ value })} /></Field>}<Field label="To"><Pick label="MIDI output" value={v.port} set={port => put({ port })} options={[{ id: '', title: 'Every output' }, ...[...new Set([...ports.outputs, ...(v.port ? [v.port] : [])])].map(id => ({ id, title: id }))]} /></Field></div>;
@@ -88,6 +92,7 @@ export function actionMenu(s: M.ShowConfig, add: (a: M.Action) => void): MenuIte
     { title: 'Media', items: [...ordered(s.media, 'az', M.mediaName).map(m => one(M.mediaName(m), { playMedia: { _0: m } })), one('Pause', { pauseMedia: {} }), one('Resume', { resumeMedia: {} }), one('Stop music', { stopAudio: {} })] },
     { title: 'Music', items: [...az(M.audioLists(s)).map(l => one(l.name, { playAudioPlaylist: { _0: l.id } })), one('Next track', { nextTrack: {} }), one('Stop music', { stopAudio: {} })] },
     { title: 'Lights (Onyx)', items: ONYX.map(o => one(o.title, { sendTCP: { host: '', port: 2323, device: 'onyx', text: ['RAQL', 'RAQLDF', 'RAO'].includes(o.id) ? o.id : `${o.id} 1${o.id === 'GTQ' ? ',1' : o.id === 'SQL' ? ',255' : ''}` } })) },
+    ...pluginsHere().filter(p => p.on && p.actions.length).map(p => ({ title: p.name, items: p.actions.map(x => one(x.title, pluginAction(p.id, x.id, valuesFor(x.fields, {})))) })),
     { title: 'Send', items: [one('MIDI', { sendMIDI: { port: '', kind: 'noteOn', channel: 1, number: 60, value: 127 } }), one('OSC', { sendOSC: { host: '', port: 8000, address: '/', args: [] } }), one('Text over TCP', { sendTCP: { host: '', port: 9000, text: '' } }), one('Text over UDP', { sendUDP: { host: '', port: 9000, text: '' } }), one('RossTalk', { sendRossTalk: { host: '', port: 7788, command: 'GPI 1' } }), one('Web address', { http: { method: 'GET', url: '', body: '' } })] },
     { title: 'Go to', items: [one('Next slide', { next: {} }), one('Previous slide', { previous: {} }), one('Next item', { nextItem: {} }), one('A group', { triggerGroup: { name: 'Chorus' } })] },
     { title: 'Stage message', items: [one('Show words', { stageMessage: { _0: 'Words for the stage' } }), one('Hide', { hideStageMessage: {} })] },

@@ -1,4 +1,5 @@
 // The right side of the operator window: what is live, what clears it, and the tools for the service.
+import { PluginPanels } from './plugins.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as M from '../core/model.ts';
 import { az, byName, ordered } from '../core/sort.ts';
@@ -68,9 +69,9 @@ export function Looks({ s }: { s: AppState }) {
 const TABS = ['Media', 'Music', 'Macros', 'Timers', 'Messages', 'Overlays'] as const;
 type PopMenu = (e: React.MouseEvent, items: MenuItem[]) => void;
 export function Tools({ s, menu, toast, inputs }: { s: AppState; menu: PopMenu; toast: (t: string) => void; inputs: () => void }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Media');
-  return <section className="tools"><Tabs value={tab} set={setTab} options={TABS} />
-    <div className="tab-body">{tab === 'Media' ? <MediaBin s={s} menu={menu} toast={toast} inputs={inputs} /> : tab === 'Music' ? <MusicLists s={s} menu={menu} toast={toast} /> : tab === 'Macros' ? <Macros s={s} menu={menu} /> : tab === 'Timers' ? <Timers s={s} menu={menu} /> : tab === 'Messages' ? <Messages s={s} /> : <Overlays s={s} menu={menu} />}</div></section>;
+  const [chosen, setTab] = useState<(typeof TABS)[number] | 'Plugins'>('Media'), some = s.plugins.some(p => p.panel.length || (p.on && p.state !== 'running')), tab = chosen === 'Plugins' && !some ? 'Media' : chosen;
+  return <section className="tools"><Tabs value={tab} set={setTab} options={some ? [...TABS, 'Plugins' as const] : TABS} />
+    <div className="tab-body">{tab === 'Plugins' ? <PluginPanels s={s} toast={toast} /> : tab === 'Media' ? <MediaBin s={s} menu={menu} toast={toast} inputs={inputs} /> : tab === 'Music' ? <MusicLists s={s} menu={menu} toast={toast} /> : tab === 'Macros' ? <Macros s={s} menu={menu} /> : tab === 'Timers' ? <Timers s={s} menu={menu} /> : tab === 'Messages' ? <Messages s={s} /> : <Overlays s={s} menu={menu} />}</div></section>;
 }
 
 function MediaBin({ s, menu, toast, inputs }: { s: AppState; menu: PopMenu; toast: (t: string) => void; inputs: () => void }) {

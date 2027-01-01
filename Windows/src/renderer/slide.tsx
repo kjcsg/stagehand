@@ -7,7 +7,7 @@ import { bridge, mediaURL } from './bridge.ts';
 import { Deck, type Sound } from './deck.ts';
 import { Camera, NDI } from './feeds.tsx';
 import { Stenciled, stencil } from './paint.tsx';
-import { momentOf, useStill } from './stills.ts';
+import { momentOf, useStill, useTurned } from './stills.ts';
 import { LiveOne } from './things.tsx';
 import { Fit, Scrolling, V, Words, type Clock } from './words.tsx';
 
@@ -73,7 +73,7 @@ export function Framed({ m, back, children }: { m: M.MediaRef; back?: (s: CSSPro
 export const Media = memo(function Media({ m, live, small, play, startedAt, pausedAt, sound, clock }: { m: M.MediaRef; live: boolean; /** Shown small, in a list. */ small?: boolean; clock?: string; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound }) {
   const a = m.adjust ?? {}, ref = useRef<HTMLVideoElement>(null), [bad, setBad] = useState(false), deck = useRef<Deck>(undefined), src = mediaURL(m.path), at = momentOf(m);
   const tiny = (useContext(Small) || !!small) && !live && (m.kind === 'image' || m.kind === 'video'), still = useStill(m, at, tiny);
-  useEffect(() => setBad(false), [m.path]);
+  const again = useTurned(); useEffect(() => setBad(false), [m.path, again]);
   // One screen on its own plays the video itself; copying it is only for sharing, soft loops and the blurred copy.
   const many = useContext(SharedVideo), drawn = live && m.kind === 'video' && (many || !!a.softLoop || !!a.blurFill), own = live && m.kind === 'video' && !drawn && !bad;
   useLayoutEffect(() => { if (!own || !ref.current) return; const d = (deck.current = new Deck(m, ref.current)); return () => { d.release(true); deck.current = undefined; }; }, [own, m.path]);
@@ -149,11 +149,18 @@ export function Element({ e, theme, themeBox = true, live, start, clock }: { e: 
   </div>;
 }
 
+/** Goes at a set moment, the same on every screen whenever each of them began drawing it. */
+function FadesOut({ at, children }: { at: number; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const a = ref.current!.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 800, delay: at - Date.now(), fill: 'both' }); return () => a.cancel(); }, [at]);
+  return <div ref={ref} className="fill" data-fades>{children}</div>;
+}
+
 /** `slideMedia` draws the media a slide fires under its words, for thumbnails. */
 /** How far back one of the usual layers is. */
 const depth = (e: M.SlideElement) => M.LAYERS.findIndex(l => l.id === e.layerID);
-export const Slide = memo(function Slide({ slide, theme, themeBackground = true, live = false, slideMedia = false, start, themeStart, clock }: {
-  slide: M.Slide; theme: M.Theme; themeBackground?: boolean; live?: boolean; slideMedia?: boolean; start?: number; /** When its theme went up, for the theme's own video. */ themeStart?: number; clock?: Clock;
+export const Slide = memo(function Slide({ slide, theme, themeBackground = true, live = false, slideMedia = false, start, themeStart, fades, clock }: {
+  slide: M.Slide; theme: M.Theme; themeBackground?: boolean; live?: boolean; slideMedia?: boolean; start?: number; /** When its theme went up, for the theme's own video. */ themeStart?: number; fades?: number; clock?: Clock;
 }) {
   const own = slideMedia ? [slide.media, ...Object.values(slide.layerMedia ?? {})].find(m => m && m.kind !== 'audio') : undefined;
   // An output is given one layer's things at a time. A small picture of a slide has them all, those on other layers in front.
@@ -165,7 +172,7 @@ export const Slide = memo(function Slide({ slide, theme, themeBackground = true,
     </>}
     {slide.background && <div className="fill" style={{ background: M.css(slide.background) }} />}
     {things(false)}
-    {slide.elements.map(e => <Element key={e.id} e={e} theme={theme} live={live} start={start} clock={clock} />)}
+    {slide.elements.map(e => { const x = <Element key={e.id} e={e} theme={theme} live={live} start={start} clock={clock} />; return fades && start && e.id === 'copyright' ? <FadesOut key={`${e.id} ${start} ${fades}`} at={start + fades * 1000}>{x}</FadesOut> : x; })}
     {things(true)}
   </div>;
 });

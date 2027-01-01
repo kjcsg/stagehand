@@ -101,7 +101,7 @@ export function Screen({ v, sound, transparent = false }: { v: ScreenView; sound
 
 function DrawLayer({ l, v, clock, sound }: { l: ViewLayer; v: ScreenView; clock: Clock; sound?: Sound }) {
   const slide = (s: ShownSlide) => (s.lowerThird ? <LowerThird d={s.lowerThird} words={M.plainText(s.slide)} start={s.start} />
-    : <Slide slide={s.slide} theme={s.theme} themeBackground={s.themeBackground} live start={s.start} themeStart={s.themeStart} clock={clock} />);
+    : <Slide slide={s.slide} theme={s.theme} themeBackground={s.themeBackground} live start={s.start} fades={s.fades} themeStart={s.themeStart} clock={clock} />);
   const fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.2, seconds(v.slideTransition)), direction: 'left' }, m = l.media;
   return <>
     <LayerOf<ViewMedia> id={m && [m.ref.id, m.ref.path, m.play].join('|')} item={m} transition={v.mediaTransition} opaque>

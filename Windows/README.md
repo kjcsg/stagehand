@@ -31,7 +31,8 @@ Before version 0.8.0 it was called Church Screens. Settings, libraries, shared f
 - Syncing between computers through a shared folder. When two change the same thing, both are kept
 - Words that shrink, grow or stay as set, or a box that takes their height; margins, line height and paragraph spacing; lines joined or split; letters filled with a picture or video, cut out, or showing what is behind them reversed or blurred
 - Timers that change color at times you set, and stop at zero or keep counting
-- An AI window that finds, writes and changes songs, slides, services, macros, timers and more, answers questions about the app, and runs the screens when it is allowed to. It uses the Claude Code installed on the computer, Claude with a key, or another model at an OpenAI-style address. The app works the same without it (`src/core/aitools.ts`, `src/main/ai`)
+- An AI window that finds, writes and changes songs, slides, services, macros, timers and more, answers questions about the app, and runs the screens when it is allowed to. Full control, off until someone turns it on, lets it change any setting, see and use the window, and work with files and commands on the computer. It uses the Claude Code installed on the computer, Claude with a key, or another model at an OpenAI-style address. The app works the same without it (`src/core/aitools.ts`, `src/core/fulltools.ts`, `src/main/ai`)
+- Plugins that other people make, each shut in and able to reach only what it was allowed to. How to make one: [plugins](../plugins/README.md) (`src/main/plugins.ts`)
 - Boxes that turn in every editor, and places of their own for screens of another shape, such as an LED wall
 - Lists sorted by name, newest or oldest, and a stage layout changed live from the Outputs menu
 - Slides dragged, copied and pasted between presentations, one or several at a time
@@ -55,7 +56,7 @@ File names that Windows can't hold are changed as media is added or synced from 
 
 ## Not here yet
 
-DeckLink cards, streaming from the app itself, click-by-click builds and edge-blended canvases. ProRes video and HEIC pictures don't play. HEVC depends on the computer's graphics. SongSelect and MultiTracks have no open way in for other programs, so their songs can't be searched from inside the library: their site opens in a window instead (`src/main/songsites.ts`).
+DeckLink cards, streaming from the app itself, click-by-click builds and edge-blended canvases. HEIC pictures don't show. ProRes RAW video doesn't play; other ProRes, Animation and PNG MOVs do, through a copy the app makes (`src/main/turn.ts`). HEVC depends on the computer's graphics. SongSelect and MultiTracks have no open way in for other programs, so their songs can't be searched from inside the library: their site opens in a window instead (`src/main/songsites.ts`).
 
 ## Building
 
@@ -67,8 +68,8 @@ Needs Node 22.18 or later.
     npm run dist         # release/Stagehand-<version>-windows.zip
     npm run installer    # on Windows only, or with Wine
     npm run dist:mac     # on a Mac only: release/Stagehand-<version>-mac-arm64.dmg and -x64.dmg
-    npm run test:app     # opens the built app on throwaway libraries and uses it a little, then changes libraries and rooms
+    npm run test:app     # opens the built app on throwaway libraries and uses it a little, then changes libraries and rooms, and adds plugins
 
 To build for both kinds of Mac on one, first run `npm i --no-save --force @koromix/koffi-darwin-arm64@3.6.0 @koromix/koffi-darwin-x64@3.6.0`.
 
-`src/core` has the library format, live state and import, with no Electron in it. `src/main` owns the library and windows. `src/renderer` draws the operator window and the outputs.
+`src/core` has the library format, live state and import, with no Electron in it. `src/main` owns the library and windows. `src/renderer` draws the operator window and the outputs. `src/plugin` is what a plugin is given, and runs in the plugin's own page.

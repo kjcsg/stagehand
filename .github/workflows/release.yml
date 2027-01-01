@@ -40,6 +40,7 @@ jobs:
           node test/app.mjs "$app"
           node test/libraries.mjs "$app"
           node test/relaunch.mjs "$app"
+          node test/plugins.mjs "$app"
       - name: Install it, and use that one
         shell: pwsh
         run: |
@@ -70,6 +71,7 @@ jobs:
           node test/app.mjs "$app"
           node test/libraries.mjs "$app"
           node test/relaunch.mjs "$app"
+          node test/plugins.mjs "$app"
       - uses: actions/upload-artifact@v4
         with: { name: download-mac, path: "Windows/release/*.dmg", if-no-files-found: error, retention-days: 7 }
       - uses: actions/upload-artifact@v4
@@ -92,6 +94,7 @@ jobs:
           node test/app.mjs "$app"
           node test/libraries.mjs "$app"
           node test/relaunch.mjs "$app"
+          node test/plugins.mjs "$app"
   publish:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [windows, mac, intel]

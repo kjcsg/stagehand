@@ -34,6 +34,7 @@
 - Services from Planning Center, and lyrics you paste, drop in, or download from SongSelect or MultiTracks with your own account
 - A remote for phones and tablets, MIDI, OSC and Obsidian Onyx lighting
 - Syncing between computers through a shared folder, with a separate library for each room
+- Plugins that add more, such as turning projectors on and off. [Add one or make your own](plugins)
 - An optional AI window that finds, writes and edits songs, slides and services
 
 <table>

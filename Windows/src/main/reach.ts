@@ -4,6 +4,7 @@ import { mappingsOf, matches, midiTrigger, parseCommand, showsInput, triggerName
 import type { Live } from '../core/live.ts';
 import * as M from '../core/model.ts';
 import { catalog, slidesOf, status } from '../core/status.ts';
+import { asPlugin, type Values } from '../core/plugins.ts';
 import { ControlServer } from './control.ts';
 import { secret } from './secrets.ts';
 import { askOnyx, cuelists, sendOut } from './send.ts';
@@ -12,6 +13,7 @@ import type { Store } from './store.ts';
 export interface ReachDeps {
   store: Store; live: Live; control: () => Control; page: (n: 'remote' | 'stage') => string; changed: () => void;
   scripture: (ref: string) => Promise<M.Presentation>; midi: (port: string, bytes: number[]) => boolean; say: (t: string) => void;
+  plugin: (id: string, action: string, values: Values) => Promise<void>;
 }
 export class Reach {
   readonly server: ControlServer;
@@ -24,7 +26,10 @@ export class Reach {
       settings: d.control, password: () => secret('remote'), page: d.page, changed: d.changed, run: (w, s) => this.run(w, s), trigger: (t, s) => this.trigger(t, s),
       read: (what, q) => (what === 'status' ? status(d.store, d.live.state, Date.now()) : what === 'presentation' ? slidesOf(d.store, q.get('id') ?? '') : what === 'catalog' ? catalog(d.store, Date.now()) : undefined),
     });
-    d.live.onSend = a => sendOut(a, { midi: (p, b) => { if (!this.d.midi(p, b)) this.problem('MIDI is off. Turn it on in Settings, Devices.'); }, onyx: () => this.onyx(), problem: t => this.problem(t) });
+    d.live.onSend = a => {
+      const p = asPlugin(a); if (p) return void d.plugin(p.plugin, p.action, p.values).catch((e: Error) => this.problem(e.message));
+      sendOut(a, { midi: (p, b) => { if (!this.d.midi(p, b)) this.problem('MIDI is off. Turn it on in Settings, Devices.'); }, onyx: () => this.onyx(), problem: t => this.problem(t) });
+    };
   }
   private onyx() { const o = this.d.control().onyx; return o?.host ? { host: o.host, port: o.port || 2323 } : undefined; }
   /** The same trouble over and over is told once every ten seconds. */

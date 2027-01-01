@@ -1,13 +1,14 @@
 // The small copies that slides and media lists show in place of whole files. Each is made once, a few at a time. What is
 // on show now goes before what was asked for earlier, and before what ready.ts has made ahead of time.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { MediaRef } from '../core/model.ts';
-import { call, mediaURL } from './bridge.ts';
+import { call, mediaURL, onTurned, turnedBy } from './bridge.ts';
 
 const WIDE = 800, AT_ONCE = 6, VIDEOS = 3, PATIENCE = 30_000;
 /** `whole` is for a file no small copy could be made of: it is shown as it is, or says it's missing. */
 export interface Shown { src?: string; whole?: boolean; missing?: boolean }
 const known = new Map<string, Shown>();
+export const useTurned = () => useSyncExternalStore(onTurned, turnedBy);
 interface Job { key: string; path: string; video: boolean; at: number; id: string; for: Set<(s: Shown) => void>; on: boolean; /** Made ahead of time, whether or not it's on show. */ ahead?: boolean; done?: (() => void)[] }
 const jobs = new Map<string, Job>();
 export const momentOf = (m: MediaRef) => m.thumbAt ?? (m.adjust?.inPoint ?? 0) + 0.5;
@@ -61,7 +62,7 @@ makeStill.found = (key: string, path: string, r: { is: string; id?: string } | u
 
 /** The small copy of a picture or video; nothing yet while it is being looked for or made. */
 export function useStill(m: MediaRef, at: number, on: boolean): Shown {
-  const video = m.kind === 'video', key = keyOf(m.path, video, at), [s, set] = useState<Shown & { key?: string }>({});
+  const video = m.kind === 'video', key = keyOf(m.path, video, at), [s, set] = useState<Shown & { key?: string }>({}), again = useTurned();
   useEffect(() => {
     if (!on) return;
     let live = true, mine: Job | undefined; const show = (x: Shown) => { if (live) set({ ...x, key }); };
@@ -77,6 +78,6 @@ export function useStill(m: MediaRef, at: number, on: boolean): Shown {
     }, () => show({ whole: true }));
     // Nobody is waiting for it any more: what hasn't been started is left.
     return () => { live = false; if (mine) { mine.for.delete(show); if (!mine.on && !mine.ahead && !mine.for.size && jobs.get(key) === mine) jobs.delete(key); } };
-  }, [key, on]);
+  }, [key, on, again]);
   return on ? (s.key === key ? s : known.get(key) ?? {}) : {};
 }

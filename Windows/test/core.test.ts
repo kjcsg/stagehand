@@ -305,6 +305,16 @@ test('the copyright line goes on the first slide with words', () => {
   lib.presentations.push(p); lib.show.copyright = { on: true, where: 'first', license: '99', size: 24 };
   const line = (index: number) => { live.trigger({ presentationID: p.id, index }); return on('Front Screens', 'slide').slide!.slide.elements.find(e => e.id === 'copyright')?.text; };
   assert.equal(line(0), undefined); assert.match(line(1)!, /Hymn by A\. Writer .* CCLI Song #12 .* CCLI License #99/); assert.equal(line(2), undefined);
+  lib.show.copyright = { ...lib.show.copyright, where: 'start', seconds: 6 };
+  assert.match(line(0)!, /CCLI License #99/); assert.equal(on('Front Screens', 'slide').slide!.fades, 6); assert.equal(line(1), undefined); assert.equal(on('Front Screens', 'slide').slide!.fades, undefined);
+});
+test('media fits an output the way the output says, and a look can say otherwise', () => {
+  const { live, on, lib } = setup(), screen = lib.show.screens.find(s => s.name === 'Front Screens')!, look = lib.show.looks.find(l => l.id === lib.show.lookID) ?? lib.show.looks[0];
+  live.perform({ playMedia: { _0: { id: 'm', path: 'a.png', kind: 'image', adjust: { scaling: 'fill' } } as M.MediaRef } });
+  const now = () => on('Front Screens', 'media').media!.ref.adjust?.scaling; assert.equal(now(), 'fill');
+  screen.mediaFit = 'fit'; assert.equal(now(), 'fit'); assert.equal(on('Front Screens', 'media').media!.ref, on('Front Screens', 'media').media!.ref, 'the same each time, so that a video goes on');
+  const say = (mediaFit: M.MediaFit | 'own') => { lib.show = { ...lib.show, looks: lib.show.looks.map(l => (l.id === look.id ? M.withLookFor(l, screen.id, { ...M.lookFor(l, screen.id), mediaFit }) : l)) }; };
+  say('stretch'); assert.equal(now(), 'stretch'); say('own'); assert.equal(now(), 'fill');
 });
 test('versions, and media nothing uses', () => {
   assert.ok(newer('v0.10.0', '0.9.9')); assert.ok(newer('1.0.0', '1.0.0-beta.2')); assert.ok(newer('1.0.0-beta.10', '1.0.0-beta.2')); assert.ok(!newer('0.3.0', '0.3.0'));

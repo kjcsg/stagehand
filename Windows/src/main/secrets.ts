@@ -11,11 +11,16 @@ export const SECRETS: SecretName[] = ['esv', 'apibible', 'pcoID', 'pcoSecret', '
 let all: Partial<Record<SecretName, string>> | undefined;
 const file = () => path.join(app.getPath('userData'), 'keys.json');
 
+// The test machines have no key store.
+const ready = () => { if (process.env.SCREENS_TEST === '1' && process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true); };
+/** Words locked to this account, for plugins to keep. Undefined when they can't be locked, or opened. */
+export function seal(t: string): string | undefined { ready(); return safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(t).toString('base64') : undefined; }
+export function unseal(t: unknown): string | undefined { ready(); try { return typeof t === 'string' ? safeStorage.decryptString(Buffer.from(t, 'base64')) : undefined; } catch { return undefined; } }
+
 function load() {
   if (all) return all;
   all = {};
-  // The test machines have no key store.
-  if (process.env.SCREENS_TEST === '1' && process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
+  ready();
   try {
     const kept = JSON.parse(fs.readFileSync(file(), 'utf8'));
     for (const k of SECRETS) if (typeof kept[k] === 'string') try { all[k] = safeStorage.decryptString(Buffer.from(kept[k], 'base64')); } catch { /* from another account: asked for again */ }
