@@ -13,7 +13,7 @@ const PJ_POWER = { 0: 'off', 1: 'on', 2: 'cooling', 3: 'warming' };
 /** Connects, does `f` and always hangs up. */
 async function call(stagehand, p, f) {
   let line;
-  try { line = await stagehand.connect({ host: p.host, port: p.port || PORT[p.kind], timeout: WAIT }); } catch { throw new Error("it can't be reached"); }
+  try { line = await stagehand.connect({ host: p.host, port: p.port || PORT[p.kind], timeout: WAIT }); } catch { throw Object.assign(new Error("it can't be reached"), { gone: true }); }
   try { return await f(line); } finally { line.close(); }
 }
 const answer = async (line, until) => { try { return await line.read({ until, timeout: WAIT }); } catch { throw new Error("it didn't answer"); } };

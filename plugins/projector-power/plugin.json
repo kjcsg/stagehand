@@ -18,6 +18,7 @@
         { "id": "host", "title": "Address", "note": "Its address on the network, like 192.0.2.10", "type": "address" },
         { "id": "kind", "title": "Speaks", "type": "choice", "default": "pjlink", "options": [{ "id": "pjlink", "title": "PJLink (most makes)" }, { "id": "optoma", "title": "Optoma (Telnet)" }] },
         { "id": "port", "title": "Port", "note": "0 uses the usual one: 4352 for PJLink, 23 for Optoma", "type": "number", "default": 0, "min": 0, "max": 65535 },
+        { "id": "mac", "title": "Hardware address", "note": "Its MAC address, like 02:00:5E:00:53:01. Needed if it leaves the network when it's off, to wake it", "type": "text" },
         { "id": "password", "title": "PJLink password", "note": "Only if the projector asks for one", "type": "password" }
       ]
     }
