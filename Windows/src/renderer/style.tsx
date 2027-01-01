@@ -8,6 +8,8 @@ import { MediaPicker } from './pickmedia.tsx';
 
 const FONTS = MAC ? ['Figtree', 'American Typewriter', 'Arial', 'Avenir', 'Avenir Next', 'Baskerville', 'Didot', 'Futura', 'Georgia', 'Gill Sans', 'Helvetica', 'Helvetica Neue', 'Impact', 'Optima', 'Palatino', 'Times New Roman', 'Trebuchet MS', 'Verdana'] : ['Figtree', 'Arial', 'Bahnschrift', 'Calibri', 'Cambria', 'Candara', 'Century Gothic', 'Constantia', 'Franklin Gothic Medium', 'Garamond', 'Georgia', 'Impact', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana'];
 let found: string[] | undefined;
+/** The fonts of this computer, once they are known. */
+export function useFonts() { useFontList(); return found; }
 export function useFontList() {
   const [l, set] = useState(found ?? FONTS);
   useEffect(() => { if (!found) (window as any).queryLocalFonts?.().then((f: { family: string }[]) => { if (f.length) set((found = [...new Set(['Figtree', ...f.map(x => x.family)])])); }).catch(() => {}); }, []);

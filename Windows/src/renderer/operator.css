@@ -198,3 +198,6 @@ dialog[aria-label="AI"] { width: 540px; } .ai .row button { white-space: nowrap;
 .layer[data-takes] { background: #2d5a5066; outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 6px; } .slot[draggable=true] { cursor: grab; }
 .layer { user-select: none; }
 .banner.trial { display: flex; align-items: center; gap: 8px; background: #33285c; color: #fff; } .setup-found { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+.banner.again { display: flex; align-items: center; gap: 8px; background: #1f4a63; color: #fff; }
+.checks { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 2px; } .checks li { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-top: 1px solid var(--line); } .checks small { display: block; }
+.checks .mark { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 12px; color: #14171a; background: #63c27d; } .checks .bad .mark { background: #ff7b6b; } .checks .look .mark { background: #f0c350; }

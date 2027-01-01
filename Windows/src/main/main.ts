@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as M from '../core/model.ts';
-import { Live } from '../core/live.ts';
+import { type LiveState, Live } from '../core/live.ts';
 import { screenView } from '../core/view.ts';
 import { connect, settle, without } from '../core/outs.ts';
 import { importFile, IMPORT_EXTENSIONS } from '../core/import.ts';
@@ -28,6 +28,7 @@ import { openZip } from './zip.ts';
 import { Stills } from './stills.ts';
 import { Turner } from './turn.ts';
 import { endLog, note, startLog } from './log.ts';
+import { called, keep, still, type Kept } from '../core/again.ts';
 import { SongWindow } from './songsites.ts';
 import { bringPlan, plans, planTypes } from './planning.ts';
 import { ndiProblem } from './ndi.ts';
@@ -51,6 +52,8 @@ const TEST = process.env.SCREENS_TEST === '1';
 app.setPath('userData', process.env.SCREENS_USERDATA || settingsIn(app.getPath('appData'), fs.existsSync));
 registerScheme();
 // Crash records are kept on this computer and never sent.
+/** The app stopped last time without closing. Set before the rest of this file has run, so it stands up here. */
+let fell = false;
 const LOGS = path.join(app.getPath('userData'), 'logs');
 app.setPath('crashDumps', path.join(LOGS, 'crashes')); crashReporter.start({ uploadToServer: false });
 // This has to be said before anything starts, so it is read ahead of the rest.
@@ -175,7 +178,7 @@ async function start() {
 
   // Many changes in one action are sent once.
   let waiting = false;
-  live.onChange = () => { if (waiting) return; waiting = true; setImmediate(() => { waiting = false; outputs.send(); plugins.live(); push({ live: live.state }); }); };
+  live.onChange = () => { keeper.changed(); if (waiting) return; waiting = true; setImmediate(() => { waiting = false; outputs.send(); plugins.live(); push({ live: live.state }); }); };
   store.onChange = c => {
     clearTimeout(later); later = setTimeout(lookForTurns, 3000);
     if ('presentation' in c) { if (c.old) live.presentationChanged(c.old, c.presentation); push({ presentation: c.presentation }); }
@@ -211,6 +214,7 @@ async function start() {
       files: filesFor({ settings: app.getPath('userData'), library: () => store.root, media: () => store.mediaDir, trash: f => shell.trashItem(f), stop }),
     }),
   });
+  keeper.start(fell);
   const learned = outputs.learned(settings.surfaces); if (learned) { settings.surfaces = learned; saveSettings(); }
   handleCommands();
   openOperator();
@@ -218,6 +222,27 @@ async function start() {
   // A room that was just joined has nothing in it until then.
   if (shared()?.auto && !shared()!.at) void sync.run();
 }
+
+/** Keeps what is live in a file, and offers it again after the app went down. An hour later the service is over. */
+const keeper = (() => {
+  const file = () => path.join(app.getPath('userData'), 'live.json'), gone = () => { try { fs.rmSync(file(), { force: true }); } catch { /* it is written over */ } };
+  let t: ReturnType<typeof setTimeout> | undefined, offer: { s: Partial<LiveState>; what: string; at: number } | undefined, closed = false;
+  const write = () => { t = undefined; if (closed) return; const k = keep(live.state, store.root, Date.now()); if (k) fs.writeFile(file(), JSON.stringify(k), () => { if (closed) gone(); }); else if (!offer) gone(); };
+  return {
+    start(fell: boolean) {
+      if (!fell) return gone();
+      try {
+        const k = JSON.parse(fs.readFileSync(file(), 'utf8')) as Kept, s = sameFolder(k.library, store.root) && Date.now() - k.at < 3600_000 ? still(k, store) : undefined;
+        if (s) offer = { s, what: called(s, store), at: k.at };
+      } catch { /* nothing was live, or the file broke off */ }
+      if (!offer) gone();
+    },
+    changed() { if (offer && keep(live.state, '', 0)) { offer = undefined; push({}); } t ??= setTimeout(write, 300); },
+    answer(yes: boolean) { const o = offer; offer = undefined; if (yes && o) { note('Put back what was live'); live.resume(o.s); } else gone(); push({}); },
+    offer: () => offer && { what: offer.what, at: offer.at },
+    close() { closed = true; clearTimeout(t); gone(); },
+  };
+})();
 
 /** The shared folder, if it was chosen for the library that is open. Syncing any other would mix the two. */
 const shared = () => { const y = settings.prefs.sync; return y?.library && sameFolder(y.library, store.root) ? y : undefined; };
@@ -253,7 +278,7 @@ function push(p: Patch) {
 }
 const around = () => ({
   displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), advice: outputs.advice, screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: shared() ? settings.prefs : { ...settings.prefs, sync: undefined }, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
-  trial: settings.trial && { name: settings.trial.name, reach: settings.trial.reach }, rooms: rooms(), library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
+  again: keeper.offer(), trial: settings.trial && { name: settings.trial.name, reach: settings.trial.reach }, rooms: rooms(), library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
 
 /** The rooms to choose from. A library given from outside belongs to none of them. */
@@ -318,7 +343,7 @@ app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.fo
 app.on('window-all-closed', () => app.quit());
 // Quitting closes every window at once, the screens first on a Mac. This one is asked before any of them.
 function opened() {
-  const fell = startLog(LOGS);
+  fell = startLog(LOGS);
   note(`${fell ? 'The app stopped last time without closing. ' : ''}Opened: Stagehand ${app.getVersion()}, ${process.platform} ${os.release()} ${process.arch}, ${os.cpus()[0]?.model}, ${Math.round(os.totalmem() / 2 ** 30)} GB`);
   process.on('uncaughtExceptionMonitor', e => note(`Error: ${e.stack ?? e}`)); process.on('unhandledRejection', e => note(`Error, not waited for: ${(e as Error)?.stack ?? e}`));
   app.on('render-process-gone', (_, c, d) => note(`A window stopped: ${path.basename(c.getURL().split('?')[0])}, ${d.reason} ${d.exitCode}`));
@@ -326,7 +351,7 @@ function opened() {
   void app.whenReady().then(() => app.getGPUInfo('basic')).then(g => note(`Graphics: ${JSON.stringify((g as { gpuDevice?: unknown }).gpuDevice)}`), () => {});
 }
 app.on('before-quit', e => { if (!quitting && win && !win.isDestroyed() && outputs?.states().some(o => o.open)) { e.preventDefault(); win.close(); } });
-app.on('will-quit', () => { ai?.close(); turner?.close(); feeds.close(); reach?.server.stop(); store?.close(); if (updating || updater?.state?.closing) updater.leave(updating); endLog(); });
+app.on('will-quit', () => { ai?.close(); turner?.close(); feeds.close(); reach?.server.stop(); store?.close(); keeper.close(); if (updating || updater?.state?.closing) updater.leave(updating); endLog(); });
 
 function menu() {
   const send = (what: string) => () => win?.webContents.send('patch', { menu: what });
@@ -526,7 +551,7 @@ function handleCommands() {
       const d = outputs.displays().find(x => x.id === id), { [d ? nameKey(d) : '']: _, ...rest } = settings.prefs.displayNames ?? {}; if (!d) return;
       settings.prefs = { ...settings.prefs, displayNames: name.trim() ? { ...rest, [nameKey(d)]: name.trim() } : rest }; saveSettings(); outputs.sync(); push({});
     },
-    showDisplayNames: () => outputs.showNames(),
+    showDisplayNames: () => outputs.showNames(), putBack: yes => keeper.answer(!!yes),
     displaySettings: () => void shell.openExternal(MAC ? 'x-apple.systempreferences:com.apple.Displays-Settings.extension' : 'ms-settings:display-advanced'),
     setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); if (p.control) reach.server.apply(); push({}); },
     setupSave: async () => {

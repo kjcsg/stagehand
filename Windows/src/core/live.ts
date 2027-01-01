@@ -333,6 +333,21 @@ export class Live {
   }
 
   /** What Next starts when nothing is live. */
+  /** Puts back what was live before the app went down, with everything as far along as it would be by now. No macro runs again. */
+  resume(s: Partial<LiveState>) {
+    this.state = { ...this.state, ...s, focus: s.slide ?? s.announcement ?? this.state.focus, mediaPlay: this.state.mediaPlay + 1 };
+    this.log('put back what was live');
+    for (const [cue, announcements, from] of [[s.slide, false, s.slideShownAt], [s.announcement, true, s.announceShownAt]] as const) {
+      const p = this.pres(cue?.presentationID), x = p && M.ordered(p)[cue!.index]?.slide;
+      if (!p || !x) continue;
+      if (announcements) this.announcementMedia = x.media;
+      // Its time to move on may have passed meanwhile: it stays a moment, rather than jump as soon as it is back.
+      const n = x.autoAdvance ?? (p.slideshow?.on ? p.slideshow.seconds : 0), now = this.now();
+      this.scheduleAdvance(p, cue!, x, announcements, Math.max(from ?? now, now - n * 1000 + 3000));
+    }
+    this.awaitMedia(); this.onChange();
+  }
+
   setFocus(focus?: Cue) { this.state = { ...this.state, focus }; this.onChange(); }
 
   private go(by: number) {

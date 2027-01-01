@@ -13,6 +13,7 @@ import { typesItself, undoHere } from './undo.tsx';
 import { mixOf } from '../core/mix.ts';
 import { bridge, call, turnedNow } from './bridge.ts';
 import { moved, pasted, taken, type SlideRef, type Spot } from '../core/slides.ts';
+import { AgainBanner, CheckWindow } from './check.tsx';
 import { TrialBanner } from './setup.tsx';
 import { UpdateNotice } from './update.tsx';
 import { easeOff, lookAgain, prepare, useReady } from './ready.ts';
@@ -37,7 +38,7 @@ import { Settings } from './settings.tsx';
 import { TransitionBar } from './transitions.tsx';
 import { slideForKey } from '../core/keys.ts';
 
-type Modal = 'new' | 'plan' | 'bible' | 'details' | 'themes' | 'pro' | { slide: string } | { stage?: string };
+type Modal = 'check' | 'new' | 'plan' | 'bible' | 'details' | 'themes' | 'pro' | { slide: string } | { stage?: string };
 type Loose = 'screens' | 'looks' | 'settings' | 'ai';
 /** What the lower left lists: a folder of the library or a service. */
 type Place = { folder: string } | { service: string };
@@ -306,9 +307,9 @@ function App() {
       {s.rooms.list.length > 0 && <button className="room" title="Room" onClick={e => popup(e, [...s.rooms.list.map(r => ({ title: r.name, on: r.id === s.rooms.now, run: () => { if (r.id !== s.rooms.now) { say(`Opening ${r.name}…`); void call('roomOpen', r.id); } } })), { title: 'Rooms…', run: () => { setPage('Rooms'); show('settings'); } }])}>{s.rooms.list.find(r => r.id === s.rooms.now)?.name} ▾</button>}
       <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }, { title: 'From Planning Center…', run: () => setModal('plan') }, { title: 'From SongSelect…', run: () => void call('songWindow', 'songselect') }, { title: 'From MultiTracks…', run: () => void call('songWindow', 'multitracks') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button><button className={s.ai.busy ? 'busy' : ''} onClick={() => show('ai')}>AI</button>
       <span className="grow" /><Prepared turning={s.turning} open={() => { setPage('Media'); show('settings'); }} />
-      <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button onClick={() => show('settings')}>Settings</button>
+      <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button title="Outputs, missing files, syncing and plugins, in one list" onClick={() => setModal('check')}>Check</button><button onClick={() => show('settings')}>Settings</button>
       <OutputsMenu s={s} outputs={() => show('screens')} looks={() => show('looks')} stage={() => setModal({ stage: undefined })} /></header>
-    <div className="banners"><TrialBanner s={s} />{(s.library.readOnly || problem) && <div className={s.library.readOnly ? 'banner bad' : 'banner'} role="status">{s.library.readOnly && 'Changes are not being saved: this library was opened without saving. '}{problem}</div>}</div>
+    <div className="banners"><AgainBanner s={s} /><TrialBanner s={s} />{(s.library.readOnly || problem) && <div className={s.library.readOnly ? 'banner bad' : 'banner'} role="status">{s.library.readOnly && 'Changes are not being saved: this library was opened without saving. '}{problem}</div>}</div>
 
     <aside className="left"><section className="tree list" data-testid="tree">
       <div className="tree-head library"><button className="quiet" onClick={() => toggle('lib')}>{shut.includes('lib') ? '▸' : '▾'} Library</button>{folderSort.button}<button className="quiet" title="New library folder" onClick={() => makeFolder()}>+</button></div>
@@ -353,6 +354,7 @@ function App() {
     {loose.includes('settings') && <Settings key={page} start={page} s={s} say={say} importSongs={importSongs} importPro={() => setModal('pro')} plan={() => setModal('plan')} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}
     {modal === 'new' && <NewSong folder={'folder' in place ? place.folder : undefined} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
     {modal === 'plan' && <PlanImport s={s} settings={() => { setModal(undefined); setPage('Integrations'); show('settings'); }} onClose={() => setModal(undefined)} />}
+    {modal === 'check' && <CheckWindow s={s} service={pl} go={to => { if (to === 'outputs') show('screens'); else { setPage(to as 'Media'); show('settings'); } }} onClose={() => setModal(undefined)} />}
     {modal === 'bible' && <Scripture s={s} more={() => { setPage('Bibles'); show('settings'); }} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}
     {modal === 'themes' && <Themes s={s} onClose={() => setModal(undefined)} />}
     {modal === 'details' && p && <Details s={s} p={p} folders={folders} onClose={() => setModal(undefined)} />}

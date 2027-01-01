@@ -96,6 +96,8 @@ export interface AppState {
   plugins: PluginInfo[];
   /** Another computer's outputs, in test windows here. `reach`: messages still go out to equipment. */
   trial?: { name: string; reach: boolean };
+  /** What was live when the app went down, until it is put back or something else goes live. */
+  again?: { what: string; at: number };
   /** A newer version, once one is found. */
   update?: Update;
 }
@@ -147,6 +149,8 @@ export interface Commands {
   nameDisplay(id: number, name: string): void;
   /** Writes on every display which one it is, for a few seconds. */
   showDisplayNames(): void;
+  /** Puts back what was live when the app went down, or forgets it. */
+  putBack(yes: boolean): void;
   setPrefs(p: Partial<Prefs>): void;
   /** This computer's outputs and equipment settings, in a file. Gives its name. */
   setupSave(): string | undefined; setupOpen(): SetupFound | undefined;

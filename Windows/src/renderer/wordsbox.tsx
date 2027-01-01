@@ -10,7 +10,7 @@ export function WordsBox({ el, rows, set, color }: { el: M.SlideElement; rows: n
   const ref = useRef<HTMLTextAreaElement>(null), [at, setAt] = useState<[number, number]>([0, 0]), from = Math.min(at[0], el.text.length), to = Math.min(at[1], el.text.length), some = to > from;
   const now: Look = lookAt(el.text, el.spans, from, to), special = pieces(el.text, el.spans).some(s => Object.keys(s).length > 1);
   const mark = () => { const t = ref.current; if (t && document.activeElement === t) setAt([t.selectionStart, t.selectionEnd]); };
-  const back = () => requestAnimationFrame(() => { ref.current?.focus(); ref.current?.setSelectionRange(from, to); });
+  const back = () => requestAnimationFrame(() => { const t = ref.current; if (t && document.activeElement !== t) { t.focus(); t.setSelectionRange(from, to); } });
   const put = (x: Partial<Look>) => { if (some) set(el.text, dress(el.text, el.spans, from, to, x)); };
   const flip = (k: 'bold' | 'italic' | 'underline' | 'strike') => { put({ [k]: now[k] ? undefined : true }); back(); }, hold = (e: React.MouseEvent) => e.preventDefault();
   const button = (k: 'bold' | 'italic' | 'underline' | 'strike', title: string, letter: React.ReactNode) => <button type="button" aria-label={title} title={title} aria-pressed={some && !!now[k]} disabled={!some} onMouseDown={hold} onClick={() => flip(k)}>{letter}</button>;
