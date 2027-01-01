@@ -32,7 +32,10 @@ jobs:
       - name: The signature is whole
         run: for a in release/mac-arm64/*.app release/mac/*.app; do codesign --verify --deep --strict --verbose=2 "$a"; codesign -d --entitlements - "$a"; done
       - name: Use the packaged app
-        run: node test/app.mjs "$(ls -d "$PWD"/release/mac-arm64/*.app/Contents/MacOS/*)"
+        run: |
+          app="$(ls -d "$PWD"/release/mac-arm64/*.app/Contents/MacOS/*)"
+          node test/app.mjs "$app"
+          node test/libraries.mjs "$app"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: pictures-apple-silicon, path: Windows/test-pictures, if-no-files-found: ignore }
@@ -53,7 +56,10 @@ jobs:
         with: { name: intel-zip, path: Windows/intel }
       - run: ditto -x -k intel/*.zip intel/app
       - name: Use the packaged app
-        run: node test/app.mjs "$(ls -d "$PWD"/intel/app/*.app/Contents/MacOS/*)"
+        run: |
+          app="$(ls -d "$PWD"/intel/app/*.app/Contents/MacOS/*)"
+          node test/app.mjs "$app"
+          node test/libraries.mjs "$app"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: pictures-intel, path: Windows/test-pictures, if-no-files-found: ignore }
