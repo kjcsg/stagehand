@@ -1,4 +1,5 @@
 // How one thing on a slide, theme, overlay or stage display looks, and a window for arranging a few of them.
+import { ALT, CTRL, MAC } from '../core/platform.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
@@ -79,7 +80,7 @@ export function ObjectLook({ el, set, show, theme, inspect, plain, drawn, fixed 
   </>;
 }
 
-/** Arrow keys nudge what is picked, Delete takes it out, Ctrl+A picks everything and Ctrl+D doubles what is picked. */
+/** Arrow keys nudge what is picked, Delete (a Mac's is Backspace) takes it out, Ctrl+A picks everything and Ctrl+D doubles what is picked. */
 export function useNudge({ items, picks, setPicks, move, remove, twin }: { items: Held[]; picks: string[]; setPicks?: (ids: string[]) => void; move: (id: string, b: M.Box) => void; remove?: () => void; twin?: () => void }) {
   const f = useRef<(e: KeyboardEvent) => void>(() => {});
   f.current = e => {
@@ -91,7 +92,7 @@ export function useNudge({ items, picks, setPicks, move, remove, twin }: { items
     if (!free.length) return;
     const by = e.shiftKey ? 20 : 2, to = ({ ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] } as Record<string, number[]>)[e.key];
     if (to) { e.preventDefault(); for (const i of free) move(i.id, { ...i.box, x: i.box.x + to[0], y: i.box.y + to[1] }); }
-    if (e.key === 'Delete' && remove) { e.preventDefault(); remove(); }
+    if ((e.key === 'Delete' || (MAC && e.key === 'Backspace')) && remove) { e.preventDefault(); remove(); }
   };
   useEffect(() => { const g = (e: KeyboardEvent) => f.current(e); addEventListener('keydown', g); return () => removeEventListener('keydown', g); }, []);
 }
@@ -104,11 +105,11 @@ export function Designer({ title, name, items: given, show, one, words, onSave, 
   const remove = () => { if (!one) { setItems(l => l.filter(e => !picks.includes(e.id))); setPick(undefined); } }, twins = () => { const l = items.filter(e => picks.includes(e.id)).map(e => ({ ...structuredClone(e), id: M.uuid(), box: { ...e.box, x: e.box.x + 40, y: e.box.y + 40 } })); setItems(a => [...a, ...l]); setPicks(l.map(e => e.id)); }, order = (front: boolean) => setItems(l => reordered(l, picks, front)), add = (x: Partial<M.SlideElement>) => { const e = M.element(x.kind === 'shape' || x.kind === 'media' || x.shows ? x : { ...x, style: M.textStyle() }); setItems(l => [...l, e]); setPick(e.id); };
   const undoing = useUndo({ items, called }, x => { setItems(x.items); setCalled(x.called); });
   useNudge({ items: held, picks: el ? (picks.length ? picks : [el.id]) : [], move, ...(one ? {} : { setPicks, remove, twin: twins }) });
-  return <Dialog title={title} size="full" onClose={save} footer={<>{onDelete && <button className="danger" onClick={() => { onDelete(); onClose(); }}>Delete</button>}{undoing}<span className="grow muted">Drag to move, pull a corner to resize, Ctrl+click picks several. Hold Alt to turn snapping off. Arrow keys nudge.</span><button onClick={() => { if (items === given || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+  return <Dialog title={title} size="full" onClose={save} footer={<>{onDelete && <button className="danger" onClick={() => { onDelete(); onClose(); }}>Delete</button>}{undoing}<span className="grow muted">Drag to move, pull a corner to resize, {CTRL}+click picks several. Hold {ALT} to turn snapping off. Arrow keys nudge.</span><button onClick={() => { if (items === given || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className={`editor ${one ? 'two' : 'three'}`}>
       {!one && <div className="layers">{name !== undefined && <Field label="Name"><input value={called} onChange={e => setCalled(e.target.value)} /></Field>}<div className="row"><h3 className="grow">On it, front to back</h3><MenuButton label="Add ▾" title="Add something" items={() => newObjects(add, show)} /></div>{[...items].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={picks.includes(e.id)} onClick={v => setPick(e.id, adds(v))}>{nameOf(e, show)}</button>)}{!items.length && <p className="muted">Nothing yet. Use Add for text, a picture, a timer and more.</p>}</div>}
       <div className="stage-side"><SizeBar size={size} show={show} role="audience" own={hasOwn(size.key, items)} spread={() => setItems(l => l.map(e => changeElement(e, size.key, { box: spread(e.box, size.aspect) })))} plain={() => setItems(l => l.map(e => plainAt(e, size.key!)))} /><Measure value={measure}><Board aspect={size.aspect} turn={(id, rotation) => change(id, { rotation })} items={held} picks={picks.length || !el ? picks : [el.id]} setPick={setPick} setPicks={setPicks} move={move}>{seen.map(e => <Element key={e.id} e={words ? { ...e, text: words.drawn(e.text) } : e} theme={show.themes[0]} themeBox={false} live={false} />)}</Board></Measure></div>
-      <div className="props">{several.length > 1 && lead ? <Together held={held.filter(h => picks.includes(h.id))} move={move} area={size.area} off={size.off} show={show} style={hasLetters(lead) ? M.styleOf(lead, show.themes[0].text) : undefined} look={sharedOf(lead)} set={x => several.forEach(e => change(e.id, shareWith(e, x, show.themes[0].text)))} order={order} twin={twins} drop={remove} /> : !el ? <p className="muted">Click something to change it. Ctrl+click, or drag over an empty place, picks several.</p> : <>
+      <div className="props">{several.length > 1 && lead ? <Together held={held.filter(h => picks.includes(h.id))} move={move} area={size.area} off={size.off} show={show} style={hasLetters(lead) ? M.styleOf(lead, show.themes[0].text) : undefined} look={sharedOf(lead)} set={x => several.forEach(e => change(e.id, shareWith(e, x, show.themes[0].text)))} order={order} twin={twins} drop={remove} /> : !el ? <p className="muted">Click something to change it. {CTRL}+click, or drag over an empty place, picks several.</p> : <>
         {one && name !== undefined && <Field label="Name"><input value={called} onChange={e => setCalled(e.target.value)} /></Field>}
         {words && <p className="muted">{words.note}</p>}
         <ObjectLook el={el} show={show} fixed={one} drawn={measured[el.id]?.k} set={x => change(el.id, x)} /><h3>Place</h3><Place b={drawnBox(el, undefined, measured)} set={box => change(el.id, { box })} turn={el.rotation} setTurn={rotation => change(el.id, { rotation })} off={size.off} />

@@ -23,7 +23,7 @@ export function TokenBox({ value, set, token, name, label }: { value: string; se
   // The gaps can't be seen, so a key goes past one and on to what it was meant for.
   const past = (e: KeyboardEvent) => {
     const back = e.key === 'Backspace' || e.key === 'ArrowLeft', cut = e.key === 'Backspace' || e.key === 'Delete', s = getSelection(), n = s?.focusNode;
-    if (!(cut || back || e.key === 'ArrowRight') || !s?.isCollapsed || !(n instanceof Text) || e.ctrlKey || e.altKey) return;
+    if (!(cut || back || e.key === 'ArrowRight') || !s?.isCollapsed || !(n instanceof Text) || e.ctrlKey || e.metaKey || e.altKey) return;
     let at = s.focusOffset; while (n.data[back ? at - 1 : at] === GAP) at += back ? -1 : 1;
     if (at !== s.focusOffset && !e.shiftKey) s.collapse(n, at);
     const next = back ? n.previousSibling : n.nextSibling;

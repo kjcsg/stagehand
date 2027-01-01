@@ -1,4 +1,5 @@
 // The operator's window: services and library on the left, slides in the middle, what is live on the right.
+import { command, copies, CTRL, MAC } from '../core/platform.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import './canvas.css';
@@ -134,10 +135,10 @@ function App() {
         e.preventDefault();
         return perform(e.key === 'F1' ? { clearAll: {} } : { clear: { _0: M.LAYERS[6 - Number(e.key[1])].id } });
       }
-      const el = e.target as HTMLElement, z = e.ctrlKey && !e.altKey && { z: e.shiftKey ? 'redo' as const : 'undo' as const, y: 'redo' as const }[e.key.toLowerCase()];
+      const el = e.target as HTMLElement, z = command(e) && !e.altKey && { z: e.shiftKey ? 'redo' as const : 'undo' as const, y: 'redo' as const }[e.key.toLowerCase()];
       if (z && el.closest?.('dialog') && !typesItself(el)) { e.preventDefault(); return undoHere(z, el); }
       if (document.querySelector('dialog:modal, .menu, .popover') || (e.target as HTMLElement).closest?.('dialog')) return;
-      if (e.ctrlKey && !e.altKey) {
+      if (command(e) && !e.altKey) {
         const k = e.key.toLowerCase();
         if (k === 'f') { e.preventDefault(); findBox.current?.select(); }
         if (!typing(e.target) && (k === 'z' || k === 'y')) { e.preventDefault(); void call(k === 'y' || e.shiftKey ? 'redo' : 'undo'); }
@@ -146,7 +147,7 @@ function App() {
         if (!typing(e.target) && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); perform(e.key === 'ArrowDown' ? { nextItem: {} } : { previousItem: {} }); }
         return;
       }
-      if (typing(e.target) || e.altKey) return;
+      if (typing(e.target) || e.altKey || (MAC && e.ctrlKey)) return;
       if (e.key === 'Escape') setChosen([]);
       if (!e.repeat && !e.metaKey && /^[a-z0-9]$/i.test(e.key) && jump.current(e.key)) return e.preventDefault();
       if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); if (!e.repeat) perform({ next: {} }); }
@@ -184,7 +185,7 @@ function App() {
     const data = e.dataTransfer.getData('text/slide'); if (!data) return;
     e.preventDefault(); e.stopPropagation();
     const refs = JSON.parse(data) as SlideRef[], q = s.presentations.find(y => y.id === to.pid);
-    if (e.ctrlKey && q) { const r = pasted(q, taken(s.presentations, refs).map(x => x.slide), to); void call('update', r.p); return setChosen(r.ids.map(id => ({ pid: q.id, id }))); }
+    if (copies(e) && q) { const r = pasted(q, taken(s.presentations, refs).map(x => x.slide), to); void call('update', r.p); return setChosen(r.ids.map(id => ({ pid: q.id, id }))); }
     const r = moved(s.presentations, refs, to); if (!r.changed.length) return;
     void call('moveSlides', r.changed, r.moves); setChosen(refs.length > 1 ? r.ids.map(id => ({ pid: to.pid, id })) : []);
   };
@@ -216,7 +217,7 @@ function App() {
     if (!from && !pid) return;
     e.preventDefault(); e.stopPropagation();
     if (pid) return addTo(pid, at);
-    editItems(items => { const i = items.findIndex(x => x.id === from); if (i < 0) return items; const n = [...items]; if (e.ctrlKey) { n.splice(at, 0, again(items[i])); return n; } const [m] = n.splice(i, 1); n.splice(at > i ? at - 1 : at, 0, m); return n; });
+    editItems(items => { const i = items.findIndex(x => x.id === from); if (i < 0) return items; const n = [...items]; if (copies(e)) { n.splice(at, 0, again(items[i])); return n; } const [m] = n.splice(i, 1); n.splice(at > i ? at - 1 : at, 0, m); return n; });
   };
   const fire = (index: number, at = sel!) => {
     if (chosen.length) setChosen([]);
@@ -283,7 +284,7 @@ function App() {
   };
   const inFolder = 'folder' in place ? songSort.sort(s.presentations.filter(x => M.folderOf(x) === place.folder), x => x.name, x => x.modified) : [];
   const song = (x: M.Presentation) => <button key={x.id} draggable onDragStart={e => e.dataTransfer.setData('text/pid', x.id)} className={`${sel?.pid === x.id && !sel.item ? 'picked' : ''} ${live?.presentationID === x.id || ann?.presentationID === x.id ? 'live' : ''}`} onClick={() => open({ pid: x.id })} onContextMenu={e => popup(e, songMenu(x))}>{x.name}{find && <small>{M.folderOf(x)}</small>}</button>;
-  const over = (e: DragEvent) => { if (['text/pid', 'text/item'].some(t => e.dataTransfer.types.includes(t))) { e.preventDefault(); if (e.dataTransfer.types.includes('text/item')) e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move'; } };
+  const over = (e: DragEvent) => { if (['text/pid', 'text/item'].some(t => e.dataTransfer.types.includes(t))) { e.preventDefault(); if (e.dataTransfer.types.includes('text/item')) e.dataTransfer.dropEffect = copies(e) ? 'copy' : 'move'; } };
   const toggle = (k: string) => setShut(l => (l.includes(k) ? l.filter(x => x !== k) : [...l, k]));
 
   return <ClockOf value={clock}><div className="app" style={sizes.style} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => {
@@ -304,9 +305,9 @@ function App() {
         onContextMenu={e => popup(e, [{ title: 'Rename…', run: () => renameFolder(f) }, { title: 'Delete folder', danger: true, off: s.presentations.some(x => M.folderOf(x) === f), run: () => editShow({ folders: (lib.folders ?? []).filter(x => x !== f) }) }])}>{f}<small>{s.presentations.filter(x => M.folderOf(x) === f).length}</small></button>)}
       <div className="tree-head services"><button className="quiet" onClick={() => toggle('svc')}>{shut.includes('svc') ? '▸' : '▾'} Services</button>{serviceSort.button}<button className="quiet" title="New service or folder" onClick={e => popup(e, [{ title: 'New service', run: () => newService() }, { title: 'New folder for services…', run: () => makeGroup() }])}>+</button></div>
       {!shut.includes('svc') && ordered(groups.filter(Boolean), folderOrder(serviceSort.order), g => g).concat(groups.filter(g => !g)).map(g => <div key={g || '-'}>{g && <button className="group" onClick={() => toggle('g:' + g)} onContextMenu={e => popup(e, [{ title: 'New service here', run: () => newService(g) }, { title: 'Rename…', run: () => setAsk({ title: 'Rename folder', start: g, ok: v => editShow({ serviceFolders: (lib.serviceFolders ?? []).map(x => (x === g ? v : x)), playlists: lib.playlists.map(q => (q.folder === g ? { ...q, folder: v } : q)) }) }) }, { title: 'Remove the folder, keep its services', danger: true, run: () => editShow({ serviceFolders: (lib.serviceFolders ?? []).filter(x => x !== g), playlists: lib.playlists.map(q => (q.folder === g ? { ...q, folder: undefined } : q)) }) }])}>{shut.includes('g:' + g) ? '▸' : '▾'} {g}</button>}
-        {!shut.includes('g:' + g) && serviceSort.sort(lib.playlists.filter(q => (q.folder ?? '') === g), q => q.name, q => q.date).map(q => <button key={q.id} className={`${g ? 'in' : ''} ${pl?.id === q.id ? 'picked' : ''} ${live?.playlistID === q.id ? 'live' : ''}`} onClick={() => { setPlace({ service: q.id }); if (sel?.playlist !== q.id) setSel(undefined); }} onContextMenu={e => popup(e, serviceMenu(q))} onDragOver={over} onDrop={e => { const pid = e.dataTransfer.getData('text/pid'); const it = pl?.items.find(y => y.id === e.dataTransfer.getData('text/item')); if (pid) { e.preventDefault(); addTo(pid, undefined, q.id); } else if (it && q.id !== pl!.id) { e.preventDefault(); setPlaylists(lib.playlists.map(y => (y.id === q.id ? { ...y, items: [...y.items, again(it)] } : y.id === pl!.id && !e.ctrlKey ? { ...y, items: y.items.filter(z => z.id !== it.id) } : y))); } }}>{q.name}</button>)}</div>)}</section>
+        {!shut.includes('g:' + g) && serviceSort.sort(lib.playlists.filter(q => (q.folder ?? '') === g), q => q.name, q => q.date).map(q => <button key={q.id} className={`${g ? 'in' : ''} ${pl?.id === q.id ? 'picked' : ''} ${live?.playlistID === q.id ? 'live' : ''}`} onClick={() => { setPlace({ service: q.id }); if (sel?.playlist !== q.id) setSel(undefined); }} onContextMenu={e => popup(e, serviceMenu(q))} onDragOver={over} onDrop={e => { const pid = e.dataTransfer.getData('text/pid'); const it = pl?.items.find(y => y.id === e.dataTransfer.getData('text/item')); if (pid) { e.preventDefault(); addTo(pid, undefined, q.id); } else if (it && q.id !== pl!.id) { e.preventDefault(); setPlaylists(lib.playlists.map(y => (y.id === q.id ? { ...y, items: [...y.items, again(it)] } : y.id === pl!.id && !copies(e) ? { ...y, items: y.items.filter(z => z.id !== it.id) } : y))); } }}>{q.name}</button>)}</div>)}</section>
       <Divider of="tree" name="Library and services height" measure=".tree" set={sizes.set} />
-      <section className="items"><input ref={findBox} type="search" placeholder="Find a song or its words (Ctrl+F)" aria-label="Find" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && shown[0]) { open({ pid: shown[0].id }); e.currentTarget.blur(); } if (e.key === 'Escape') { setFind(''); e.currentTarget.blur(); } }} />
+      <section className="items"><input ref={findBox} type="search" placeholder={`Find a song or its words (${CTRL}+F)`} aria-label="Find" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && shown[0]) { open({ pid: shown[0].id }); e.currentTarget.blur(); } if (e.key === 'Escape') { setFind(''); e.currentTarget.blur(); } }} />
         {find ? <div className="list" data-testid="library"><div className="row"><h3 className="grow">{shown.length} found</h3>{songSort.button}</div>{songSort.sort(shown, x => x.name, x => x.modified).map(song)}</div>
           : !pl ? <><div className="row items-head library"><b className="grow">{'folder' in place ? place.folder : ''}</b>{songSort.button}<button className="quiet" title="New here" onClick={() => setModal('new')}>+</button></div><div className="list" data-testid="library">{inFolder.map(song)}{!inFolder.length && <p className="muted pad">Nothing here yet. Drag things in, or import them.</p>}</div></>
           : <><div className="row items-head services"><Name className="plain grow" label="Service name" value={pl.name} set={name => onService(pl.id, { name })} /><button className="quiet" title="Add to this service" onClick={e => popup(e, [{ title: 'Heading', run: () => editItems(i => [...i, M.header('New heading')]) }, ...az(folders).map(f => ({ title: f, items: az(s.presentations.filter(x => M.folderOf(x) === f)).map(x => ({ title: x.name, run: () => addTo(x.id) })) }))])}>+</button></div>

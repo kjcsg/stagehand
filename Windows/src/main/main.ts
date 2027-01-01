@@ -1,3 +1,5 @@
+import { MAC } from '../core/platform.ts';
+import { mayRecord } from './mac.ts';
 import { bring, look, openFile, openFolder, type ProSource } from './pro.ts';
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
 import fs from 'node:fs';
@@ -64,8 +66,10 @@ async function chooseAtLaunch(): Promise<string | undefined> {
   }
   return settings.library ?? defaultLibrary();
 }
+/** A Mac's file window has no title, only a line above the files. */
+const asks = (title: string) => ({ title, message: title });
 async function pickFolder() {
-  const o: Electron.OpenDialogOptions = { title: 'Choose the library folder', properties: ['openDirectory', 'createDirectory'] };
+  const o: Electron.OpenDialogOptions = { ...asks('Choose the library folder'), properties: ['openDirectory', 'createDirectory'] };
   const r = await (win ? dialog.showOpenDialog(win, o) : dialog.showOpenDialog(o));
   return r.canceled ? undefined : r.filePaths[0];
 }
@@ -103,7 +107,10 @@ async function start() {
   arrange();
   // Nothing else in a window may be asked for: notifications, location and the like.
   const may = (what: string) => ['local-fonts', 'speaker-selection', 'midi', 'media'].includes(what);
-  session.defaultSession.setPermissionRequestHandler((_, what, allow) => allow(may(what)));
+  session.defaultSession.setPermissionRequestHandler((_, what, allow, about) => {
+    const types = 'mediaTypes' in about ? about.mediaTypes : undefined;
+    if (what === 'media') void mayRecord(types?.length ? types : undefined).then(allow, () => allow(false)); else allow(may(what));
+  });
   session.defaultSession.setPermissionCheckHandler((_, what) => may(what));
   serveMedia(find);
   M.useSections(store.show.sections);
@@ -232,21 +239,27 @@ function openOperator() {
 }
 app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
 app.on('window-all-closed', () => app.quit());
+// Quitting closes every window at once, the screens first on a Mac. This one is asked before any of them.
+app.on('before-quit', e => { if (!quitting && win && !win.isDestroyed() && outputs?.states().some(o => o.open)) { e.preventDefault(); win.close(); } });
 app.on('will-quit', () => { ai?.close(); reach?.server.stop(); store?.close(); });
 
 function menu() {
   const send = (what: string) => () => win?.webContents.send('patch', { menu: what });
+  const set: Electron.MenuItemConstructorOptions = { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: send('settings') }, gap: Electron.MenuItemConstructorOptions = { type: 'separator' };
   const bar = Menu.buildFromTemplate([
+    // A Mac has the app's own menu first, and one for its windows last.
+    ...(MAC ? [{ label: app.name, submenu: [{ role: 'about' }, gap, set, gap, { role: 'services' }, gap, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, gap, { role: 'quit' }] } as Electron.MenuItemConstructorOptions] : []),
     { label: '&File', submenu: [
-      { label: 'New Song…', accelerator: 'Ctrl+N', click: send('new') }, { label: 'Import Songs…', accelerator: 'Ctrl+I', click: send('import') }, { label: 'Import from ProPresenter…', click: send('pro') }, { label: 'Add Scripture…', accelerator: 'Ctrl+B', click: send('bible') },
-      { type: 'separator' }, { label: 'AI…', click: send('ai') }, { label: 'Settings…', accelerator: 'Ctrl+,', click: send('settings') }, { label: 'Change Library Folder…', click: () => void chooseLibrary() }, { label: 'Show Library Folder', click: () => void shell.openPath(store.root) },
-      { type: 'separator' }, { role: 'quit', label: 'Exit' }] },
+      { label: 'New Song…', accelerator: 'CmdOrCtrl+N', click: send('new') }, { label: 'Import Songs…', accelerator: 'CmdOrCtrl+I', click: send('import') }, { label: 'Import from ProPresenter…', click: send('pro') }, { label: 'Add Scripture…', accelerator: 'CmdOrCtrl+B', click: send('bible') },
+      { type: 'separator' }, { label: 'AI…', click: send('ai') }, ...(MAC ? [] : [set]), { label: 'Change Library Folder…', click: () => void chooseLibrary() }, { label: 'Show Library Folder', click: () => void shell.openPath(store.root) },
+      ...(MAC ? [] : [gap, { role: 'quit', label: 'Exit' } as Electron.MenuItemConstructorOptions])] },
     { label: '&Edit', submenu: [
       // In a text box these undo typing; elsewhere they undo changes to the library. The window decides.
-      { label: 'Undo', accelerator: 'Ctrl+Z', registerAccelerator: false, click: send('undo') }, { label: 'Redo', accelerator: 'Ctrl+Y', registerAccelerator: false, click: send('redo') },
+      { label: 'Undo', accelerator: 'CmdOrCtrl+Z', registerAccelerator: false, click: send('undo') }, { label: 'Redo', accelerator: MAC ? 'Shift+Cmd+Z' : 'Ctrl+Y', registerAccelerator: false, click: send('redo') },
       { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: '&Outputs', submenu: [{ label: 'Set Up Outputs…', click: send('screens') }, { label: 'Looks and Layers…', click: send('looks') }, { label: 'Stage Layouts…', click: send('stage') }, { label: 'Turn Outputs On or Off', accelerator: 'Ctrl+Shift+O', click: () => { outputs.on = !outputs.on; outputs.sync(); push({}); } }] },
+    { label: '&Outputs', submenu: [{ label: 'Set Up Outputs…', click: send('screens') }, { label: 'Looks and Layers…', click: send('looks') }, { label: 'Stage Layouts…', click: send('stage') }, { label: 'Turn Outputs On or Off', accelerator: 'CmdOrCtrl+Shift+O', click: () => { outputs.on = !outputs.on; outputs.sync(); push({}); } }] },
     { label: '&View', submenu: [{ role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'toggleDevTools' }] },
+    ...(MAC ? [{ role: 'window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, gap, { role: 'front' }] } as Electron.MenuItemConstructorOptions] : []),
   ]);
   // Opening one of these, or taking hold of the title bar, closes whatever menu is open in the window.
   for (const i of bar.items) i.submenu?.on('menu-will-show', send('close'));
@@ -301,21 +314,24 @@ function find(p: string): string | undefined {
         const dir = todo.pop()!;
         let list: fs.Dirent[] = [];
         try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
-        for (const e of list) { const f = path.join(dir, e.name); if (e.isDirectory()) todo.push(f); else if (M.kindOfFile(e.name) && !files.has(e.name.toLowerCase())) files.set(e.name.toLowerCase(), f); }
+        for (const e of list) { const f = path.join(dir, e.name); if (e.isDirectory()) todo.push(f); else if (M.kindOfFile(e.name) && !hidden(e.name) && !files.has(key(e.name))) files.set(key(e.name), f); }
       }
     }
     extra = { of, files };
   }
-  const hit = extra.files.get(p.split(/[\\/]/).pop()!.toLowerCase());
+  const hit = extra.files.get(key(p.split(/[\\/]/).pop()!));
   return hit && fs.existsSync(hit) ? hit : undefined;
 }
+/** A Mac leaves a hidden twin (._name) beside each file it puts on a share or a drive that isn't its own kind. */
+const hidden = (f: string) => path.basename(f).startsWith('.');
+const key = (name: string) => name.normalize('NFC').toLowerCase();
 const everything = () => [store.show, store.presentations];
 function spare() {
   // A song that couldn't be read may use anything, so nothing is called unused until it can be.
   if (store.readOnly) throw new Error("This library was opened without saving, so it can't be cleaned up here.");
   if (store.problems.length) throw new Error("Part of the library couldn't be read, so it isn't safe to clean up.");
   let all: string[] = [];
-  try { all = (fs.readdirSync(store.mediaDir, { recursive: true }) as string[]).filter(f => M.kindOfFile(f) && fs.statSync(path.join(store.mediaDir, f)).isFile()); } catch { /* no media yet */ }
+  try { all = (fs.readdirSync(store.mediaDir, { recursive: true }) as string[]).filter(f => M.kindOfFile(f) && !hidden(f) && fs.statSync(path.join(store.mediaDir, f)).isFile()); } catch { /* no media yet */ }
   return unused(all, everything());
 }
 
@@ -331,7 +347,7 @@ function addPaths(paths: string[]) {
   const added: string[] = [], failed: string[] = [], media: M.MediaRef[] = [], files: string[] = [];
   for (const p of paths) {
     try {
-      if (fs.statSync(p).isDirectory()) files.push(...(fs.readdirSync(p, { recursive: true }) as string[]).filter(f => /\.(pro|pro6)$/i.test(f)).map(f => path.join(p, f))); else files.push(p);
+      if (fs.statSync(p).isDirectory()) files.push(...(fs.readdirSync(p, { recursive: true }) as string[]).filter(f => /\.(pro|pro6)$/i.test(f) && !hidden(f)).map(f => path.join(p, f))); else files.push(p);
     } catch (e) { failed.push(`${path.basename(p)}: ${(e as Error).message}`); }
   }
   for (const f of files) {
@@ -376,7 +392,7 @@ function handleCommands() {
       arrange(); outputs.sync(); push({});
     },
     setScreenOn: (id, on) => { settings.screensOff = [...settings.screensOff.filter(x => x !== id), ...(on ? [] : [id])]; saveSettings(); outputs.sync(); push({}); },
-    displaySettings: () => void shell.openExternal('ms-settings:display-advanced'),
+    displaySettings: () => void shell.openExternal(MAC ? 'x-apple.systempreferences:com.apple.Displays-Settings.extension' : 'ms-settings:display-advanced'),
     setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); if (p.control) reach.server.apply(); push({}); },
     backups: () => store.backups(), backupNow: () => store.backupNow(),
     restore: name => { store.restoreBackup(name); outputs.sync(); },
@@ -385,7 +401,7 @@ function handleCommands() {
     checkUpdates: () => checkUpdates(!!settings.prefs.testVersions),
     openRelease: p => { const u = releasePage(p); if (u) void shell.openExternal(u); },
     syncChoose: async () => {
-      const r = await dialog.showOpenDialog(win!, { title: 'Choose the shared folder', properties: ['openDirectory', 'createDirectory'] });
+      const r = await dialog.showOpenDialog(win!, { ...asks('Choose the shared folder'), properties: ['openDirectory', 'createDirectory'] });
       if (r.canceled) return;
       const folder = hubIn(r.filePaths[0]); sync.check(folder);
       const has = fs.existsSync(path.join(folder, 'sync.json')), { response } = await dialog.showMessageBox(win!, { type: 'question', buttons: [has ? 'Join it' : 'Start it', 'Cancel'], cancelId: 1, noLink: true, message: has ? 'Join the library that is shared there?' : 'Start a shared library there?',
@@ -407,13 +423,13 @@ function handleCommands() {
     },
     missingMedia: () => { extra = undefined; return [...new Set(mediaIn(everything()).map(m => m.path))].filter(p => !find(p)).sort(); },
     addSearchFolder: async () => {
-      const r = await dialog.showOpenDialog(win!, { title: 'Choose a folder to look for media in', properties: ['openDirectory'] });
+      const r = await dialog.showOpenDialog(win!, { ...asks('Choose a folder to look for media in'), properties: ['openDirectory'] });
       if (!r.canceled) { settings.prefs = { ...settings.prefs, searchFolders: [...new Set([...(settings.prefs.searchFolders ?? []), r.filePaths[0]])] }; saveSettings(); push({}); }
     },
     copyLibrary: async ask => {
       let to = settings.prefs.copyFolder;
       if (ask || !to) {
-        const r = await dialog.showOpenDialog(win!, { title: 'Choose where to keep the copy', properties: ['openDirectory', 'createDirectory'] });
+        const r = await dialog.showOpenDialog(win!, { ...asks('Choose where to keep the copy'), properties: ['openDirectory', 'createDirectory'] });
         if (r.canceled) return undefined;
         to = copyTarget(r.filePaths[0]);
       }
@@ -427,15 +443,15 @@ function handleCommands() {
     trashUnused: async files => { const now = new Set(spare()); let n = 0; for (const f of files) if (now.has(f)) { await shell.trashItem(path.join(store.mediaDir, f)); n++; } return n; },
     setOutputsOn: on => { outputs.on = on; outputs.sync(); push({}); },
     importSongs: async () => {
-      const r = await dialog.showOpenDialog(win!, { title: 'Import songs and presentations', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Songs and presentations', extensions: IMPORT_EXTENSIONS }] });
+      const r = await dialog.showOpenDialog(win!, { ...asks('Import songs and presentations'), properties: ['openFile', 'multiSelections'], filters: [{ name: 'Songs and presentations', extensions: IMPORT_EXTENSIONS }] });
       return r.canceled ? undefined : addPaths(r.filePaths);
     },
     addMedia: async () => {
-      const r = await dialog.showOpenDialog(win!, { title: 'Add pictures, video or music', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Media', extensions: M.MEDIA_EXTENSIONS }] });
+      const r = await dialog.showOpenDialog(win!, { ...asks('Add pictures, video or music'), properties: ['openFile', 'multiSelections'], filters: [{ name: 'Media', extensions: M.MEDIA_EXTENSIONS }] });
       return r.canceled ? [] : addPaths(r.filePaths).media;
     },
     proOpen: async what => {
-      const r = await dialog.showOpenDialog(win!, what === 'folder' ? { title: "Choose ProPresenter's library folder, or a backup of it", properties: ['openDirectory'], defaultPath: path.join(app.getPath('documents'), 'ProPresenter') } : { title: 'Choose a file ProPresenter exported', properties: ['openFile'], filters: [{ name: 'ProPresenter exports', extensions: ['proPlaylist', 'proTheme', 'probundle', 'pro'] }] });
+      const r = await dialog.showOpenDialog(win!, what === 'folder' ? { ...asks("Choose ProPresenter's library folder, or a backup of it"), properties: ['openDirectory'], defaultPath: path.join(app.getPath('documents'), 'ProPresenter') } : { ...asks('Choose a file ProPresenter exported'), properties: ['openFile'], filters: [{ name: 'ProPresenter exports', extensions: ['proPlaylist', 'proTheme', 'probundle', 'pro'] }] });
       if (r.canceled) return undefined;
       pro?.close(); pro = undefined;
       pro = await (what === 'folder' ? openFolder(r.filePaths[0]) : openFile(r.filePaths[0]));
@@ -449,10 +465,10 @@ function handleCommands() {
     addFiles: paths => addPaths(paths),
     otherMedia: async () => {
       const files = await fs.promises.readdir(store.mediaDir, { recursive: true }).catch(() => [] as string[]);
-      return unlisted(store.show.media, files.map(f => path.join(store.mediaDir, f)), mediaIn(everything())).filter(f => ['image', 'video'].includes(M.kindOfFile(f) ?? '')).map(f => started(M.mediaFromFile(f.replace(/\\/g, '/'))!));
+      return unlisted(store.show.media, files.filter(f => !hidden(f)).map(f => path.join(store.mediaDir, f)), mediaIn(everything())).filter(f => ['image', 'video'].includes(M.kindOfFile(f) ?? '')).map(f => started(M.mediaFromFile(f.replace(/\\/g, '/'))!));
     },
     chooseLogo: async () => {
-      const r = await dialog.showOpenDialog(win!, { title: 'Choose a logo', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: M.MEDIA_EXTENSIONS.filter(x => M.kindOfFile(`a.${x}`) === 'image') }] });
+      const r = await dialog.showOpenDialog(win!, { ...asks('Choose a logo'), properties: ['openFile'], filters: [{ name: 'Pictures', extensions: M.MEDIA_EXTENSIONS.filter(x => M.kindOfFile(`a.${x}`) === 'image') }] });
       if (r.canceled) return;
       const m = M.mediaFromFile(store.addMedia(r.filePaths[0]));
       if (m) store.editShow({ logo: m, ...(store.show.media.some(x => x.path === m.path) ? {} : { media: [...store.show.media, m] }) });
@@ -463,7 +479,7 @@ function handleCommands() {
     setKey: (k, v) => { setSecret(k as SecretName, v); reach.server.apply(); push({}); },
     learn: on => { reach.learning = on; reach.heard = undefined; push({}); },
     aiSay: (t, f, s) => ai.say(t, f, s), aiStop: () => ai.stop(), aiNew: () => ai.fresh(), aiAnswer: (id, yes) => ai.answer(id, yes), aiUndo: () => ai.undo(), aiReady: () => ai.ready(), aiModels: () => ai.models(), aiSignIn: () => ai.signIn(),
-    aiFiles: async () => { const r = await dialog.showOpenDialog(win!, { title: 'Attach notes', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Documents', extensions: WORD_FILES }] }); return r.canceled ? [] : r.filePaths.map(wordsOf); },
+    aiFiles: async () => { const r = await dialog.showOpenDialog(win!, { ...asks('Attach notes'), properties: ['openFile', 'multiSelections'], filters: [{ name: 'Documents', extensions: WORD_FILES }] }); return r.canceled ? [] : r.filePaths.map(wordsOf); },
     onyxLists: () => reach.onyxLists(),
     chooseLibrary: () => void chooseLibrary(),
     openLibraryFolder: () => void shell.openPath(store.root),

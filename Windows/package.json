@@ -28,7 +28,9 @@
     "check": "tsc",
     "test": "node --test test/*.test.ts",
     "dist": "node build.mjs && electron-builder --win zip --x64 --publish never",
-    "installer": "node build.mjs && electron-builder --win nsis --x64 --publish never"
+    "installer": "node build.mjs && electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "node build.mjs && electron-builder --mac --publish never",
+    "test:app": "node test/app.mjs"
   },
   "build": {
     "appId": "app.stagehand.desktop",
@@ -41,20 +43,10 @@
       "dist/**/*",
       "package.json",
       "!node_modules/koffi/{vendor,doc}/**",
-      "!node_modules/@koromix/koffi-{linux,darwin,freebsd,openbsd,android}-*/**"
+      "!node_modules/@koromix/koffi-{linux,freebsd,openbsd,android}-*/**"
     ],
     "asarUnpack": [
       "**/*.node"
-    ],
-    "extraFiles": [
-      {
-        "from": "../LICENSE",
-        "to": "LICENSE-Stagehand.txt"
-      },
-      {
-        "from": "../NOTICE",
-        "to": "NOTICE.txt"
-      }
     ],
     "electronLanguages": [
       "en-US"
@@ -65,14 +57,82 @@
         "nsis",
         "zip"
       ],
-      "artifactName": "Stagehand-${version}-windows.${ext}"
+      "artifactName": "Stagehand-${version}-windows.${ext}",
+      "files": [
+        "!node_modules/@koromix/koffi-darwin-*/**"
+      ],
+      "extraFiles": [
+        {
+          "from": "../LICENSE",
+          "to": "LICENSE-Stagehand.txt"
+        },
+        {
+          "from": "../NOTICE",
+          "to": "NOTICE.txt"
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "Stagehand-Setup-${version}.${ext}"
-    }
+    },
+    "mac": {
+      "category": "public.app-category.video",
+      "icon": "assets/icon.png",
+      "identity": "-",
+      "hardenedRuntime": true,
+      "notarize": false,
+      "entitlements": "assets/mac.entitlements",
+      "entitlementsInherit": "assets/mac.entitlements",
+      "gatekeeperAssess": false,
+      "files": [
+        "!node_modules/@koromix/koffi-win32-*/**"
+      ],
+      "extraResources": [
+        {
+          "from": "../LICENSE",
+          "to": "LICENSE-Stagehand.txt"
+        },
+        {
+          "from": "../NOTICE",
+          "to": "NOTICE.txt"
+        }
+      ],
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Stagehand-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Stagehand shows your cameras and capture cards on the screens when you choose them as an input.",
+        "NSMicrophoneUsageDescription": "Stagehand plays the sound that comes in with a camera or capture card.",
+        "NSLocalNetworkUsageDescription": "Stagehand sends and receives NDI, runs the remote for your phones, and sends commands to your lighting desk.",
+        "NSBonjourServices": [
+          "_ndi._tcp"
+        ],
+        "NSDocumentsFolderUsageDescription": "Stagehand keeps its library in your Documents folder.",
+        "NSNetworkVolumesUsageDescription": "Stagehand keeps libraries in step through the shared folder you choose.",
+        "NSRemovableVolumesUsageDescription": "Stagehand opens the libraries and media you choose on other drives."
+      }
+    },
+    "dmg": {
+      "writeUpdateInfo": false
+    },
+    "publish": null
   },
   "dependencies": {
     "koffi": "3.6.0"

@@ -1,4 +1,5 @@
 // The Settings window: a list of sections, one page each.
+import { BIN } from '../core/platform.ts';
 import { useEffect, useState, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { az } from '../core/sort.ts';
@@ -146,7 +147,7 @@ function MediaPage({ s, set, run, say }: { s: AppState; set: (p: Partial<AppStat
     <Row title="Also look in" note="A file with the same name in one of these folders is used in its place." />{folders.map(f => <div key={f} className="row"><span className="grow">{f}</span><button className="quiet" aria-label={`Stop looking in ${f}`} onClick={() => set({ searchFolders: folders.filter(x => x !== f) })}>✕</button></div>)}<button onClick={() => void call('addSearchFolder')}>Add a folder…</button></Card>
     <Card title="Playing video"><Row title="Work videos out with" note={(s.prefs.decode ?? 'auto') === 'auto' ? 'The graphics card is easier on the computer. Change this only if videos show glitches or a black picture.' : 'This takes a lot more of the processor.'}><Pick label="Work videos out with" value={s.prefs.decode ?? 'auto'} set={decode => { set({ decode }); say('This counts from the next time the app starts.'); }} options={[{ id: 'auto', title: 'The graphics card' }, { id: 'processor', title: 'The processor' }]} /></Row></Card>
     <Card title="Clean up"><Row title="Media nothing uses" note={!spare ? 'Files in the library that no song, service, theme, overlay, macro or media list mentions.' : spare.files.length ? `${spare.files.length} file${spare.files.length === 1 ? '' : 's'}, ${size(spare.bytes)}` : 'There is none.'}><button onClick={() => void run(call('unusedMedia').then(setSpare))}>Look</button></Row>
-      {!!spare?.files.length && <><div className="files">{spare.files.map(f => <div key={f}>{f}</div>)}</div><button className="danger" onClick={() => { if (confirm(`Move ${spare.files.length} files to the Recycle Bin? A backup or another computer that still uses them won't find them.`)) void run(call('trashUnused', spare.files).then(n => { say(`Moved ${n} files to the Recycle Bin.`); setSpare(undefined); })); }}>Move them to the Recycle Bin</button></>}</Card></>;
+      {!!spare?.files.length && <><div className="files">{spare.files.map(f => <div key={f}>{f}</div>)}</div><button className="danger" onClick={() => { if (confirm(`Move ${spare.files.length} files to the ${BIN}? A backup or another computer that still uses them won't find them.`)) void run(call('trashUnused', spare.files).then(n => { say(`Moved ${n} files to the ${BIN}.`); setSpare(undefined); })); }}>Move them to the {BIN}</button></>}</Card></>;
 }
 
 function Kinds({ title, note, value, set, usual, from, keys }: { from: () => void; keys?: boolean; title: string; note: string; value: M.NamedColor[]; set: (l: M.NamedColor[]) => void; usual?: () => void }) {

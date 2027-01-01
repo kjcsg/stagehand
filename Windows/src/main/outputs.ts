@@ -1,5 +1,7 @@
 // What this computer sends out: windows that fill its displays, NDI feeds and test windows. Each is sent what to
 // draw and knows nothing else, so trouble in the operator window never reaches the room.
+import { MAC, SYSTEM } from '../core/platform.ts';
+import { separateSpaces } from './mac.ts';
 import { BrowserWindow, powerSaveBlocker, screen, type Display } from 'electron';
 import type { DisplayInfo, DisplayRef, Surface, SurfaceState, TestPicture } from '../core/api.ts';
 import type { ScreenView, Sound, SurfaceView, WallView } from '../core/view.ts';
@@ -29,7 +31,7 @@ export class Outputs {
     return screen.getAllDisplays().map((d, i) => ({ id: d.id, name: d.label || `Display ${i + 1}`, ...pixels(d), hz: Math.round(d.displayFrequency), primary: d.id === main, operator: d.id === here }));
   }
 
-  /** The display that was chosen: by id, or by name and size when Windows has numbered it anew. */
+  /** The display that was chosen: by id, or by name and size when the system has numbered it anew. */
   private find(o: DisplayRef): Display | undefined {
     const all = screen.getAllDisplays(), named = (d: Display) => (d.label || '') === o.name;
     const byID = all.find(d => d.id === o.id);
@@ -63,7 +65,8 @@ export class Outputs {
       }
       if (ids.length === 2) pairs.push([ids[0], ids[1]]);
     }
-    const sets = walls([...used.values()].map(({ d }) => ({ ...d.bounds, id: d.id, scale: d.scaleFactor })), pairs);
+    const SPACES = separateSpaces() ? 'These displays can be a frame apart. To lock them together, turn off "Displays have separate Spaces" in System Settings, Desktop & Dock, then log out of this Mac and in again.' : undefined;
+    const sets = walls([...used.values()].map(({ d }) => ({ ...d.bounds, id: d.id, scale: d.scaleFactor })), pairs, separateSpaces());
     for (const set of sets) {
       const area = around(set), place = (id: number): Place => { const r = set.find(d => d.id === id)!; return { x: (r.x - area.x) / area.width, y: (r.y - area.y) / area.height, w: r.width / area.width, h: r.height / area.height }; }, parts: Part[] = [];
       for (const { id } of set) {
@@ -71,14 +74,14 @@ export class Outputs {
         const twins = mate && mate.width === me.width && mate.height === me.height;
         if (u.key && twins) continue;
         parts.push({ surface: u.surface, key: u.key, at: place(id), ...(!u.key && twins ? { matte: place(mate.id) } : {}) });
-        if (u.key) note(u.surface)(mate ? 'Give the key and fill displays the same resolution, so they stay on the same frame.' : 'To keep key and fill on the same frame, put those two displays side by side, lined up at the top and at the same scale, in Windows display settings.');
+        if (u.key) note(u.surface)(mate ? 'Give the key and fill displays the same resolution, so they stay on the same frame.' : SPACES ?? `To keep key and fill on the same frame, put those two displays side by side, lined up at the top and at the same scale, in ${SYSTEM} display settings.`);
       }
       const id = 'wall:' + set.map(d => d.id).sort().join();
       if (this.open(id, 'display', parts, area, () => {})) keep.add(id);
     }
-    if (sets.length > 1) for (const { surface } of used.values()) note(surface)('Displays that go out as separate windows can be a frame apart. Put them side by side at the same scale in Windows, away from this one, to lock them together.');
+    if (sets.length > 1) for (const { surface } of used.values()) note(surface)(SPACES ?? `Displays that go out as separate windows can be a frame apart. Put them side by side at the same scale in ${SYSTEM}, away from this one, to lock them together.`);
     for (const [id, w] of [...this.wins]) if (!keep.has(id)) this.shut(id, w);
-    // Windows must not dim or lock a screen that is showing something.
+    // The computer must not dim or lock a screen that is showing something.
     if (this.wins.size && this.awake === undefined) this.awake = powerSaveBlocker.start('prevent-display-sleep');
     if (!this.wins.size && this.awake !== undefined) { powerSaveBlocker.stop(this.awake); this.awake = undefined; }
     this.send();
@@ -94,7 +97,7 @@ export class Outputs {
     let ndi: NdiSender | undefined;
     if (kind === 'ndi') { try { ndi = new NdiSender(s.name, s.fps, clear); } catch (e) { note((e as Error).message); return false; } }
     const small = Math.min(1, (960 * both) / (s.width * both), 640 / s.height);
-    // Windows won't make a window larger than the desktop, so a feed is laid out small and drawn at several times the size.
+    // Neither Windows nor a Mac will make a window larger than the desktop, so a feed is laid out small and drawn at several times the size.
     const times = [4, 3, 2].find(n => s.width % n === 0 && s.height % n === 0) ?? 1;
     const win = new BrowserWindow({
       ...(d ? { ...d, frame: false, movable: false, resizable: false, minimizable: false, focusable: false, skipTaskbar: true, hasShadow: false, roundedCorners: false, enableLargerThanScreen: true }
@@ -107,7 +110,7 @@ export class Outputs {
     });
     const o: Open = { win, shape, parts, bounds: d, ndi, ready: false };
     this.wins.set(id, o);
-    win.removeMenu();
+    if (MAC) { if (d) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); } else win.removeMenu();
     win.on('page-title-updated', e => e.preventDefault());
     if (ndi) {
       win.webContents.setFrameRate(Math.min(240, Math.round(s.fps)));

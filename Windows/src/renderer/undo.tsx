@@ -1,11 +1,12 @@
 // Undo and redo inside a window that keeps its changes to itself until it is saved.
+import { CTRL } from '../core/platform.ts';
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { call } from './bridge.ts';
 
 interface Undoer { at: () => Element | null; undo: () => void; redo: () => void }
 const all = new Set<Undoer>();
 
-const Buttons = ({ undo, redo, back, on, at }: { undo: () => void; redo: () => void; back: boolean; on: boolean; at?: React.Ref<HTMLSpanElement> }) => <span className="undoers" ref={at}><button title="Undo (Ctrl+Z)" disabled={!back} onClick={undo}>Undo</button><button title="Redo (Ctrl+Y)" disabled={!on} onClick={redo}>Redo</button></span>;
+const Buttons = ({ undo, redo, back, on, at }: { undo: () => void; redo: () => void; back: boolean; on: boolean; at?: React.Ref<HTMLSpanElement> }) => <span className="undoers" ref={at}><button title={`Undo (${CTRL}+Z)`} disabled={!back} onClick={undo}>Undo</button><button title="Redo (Ctrl+Y)" disabled={!on} onClick={redo}>Redo</button></span>;
 /** For windows whose changes go straight into the library. */
 export const LibraryUndo = ({ s }: { s?: { canUndo: boolean; canRedo: boolean } }) => <Buttons undo={() => void call('undo')} redo={() => void call('redo')} back={s?.canUndo ?? true} on={s?.canRedo ?? true} />;
 

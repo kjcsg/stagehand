@@ -44,7 +44,7 @@ export function describe(a: M.Action, s: M.ShowConfig): string {
     case 'sendOSC': return `OSC ${v.address} to ${v.host || '…'}`;
     case 'sendRossTalk': return `RossTalk ${v.command} to ${v.host || '…'}`;
     case 'http': return `Open ${v.url || 'a web address'}`;
-    default: return `${k} (not in the Windows version yet)`;
+    default: return `${k} (not in this version yet)`;
   }
 }
 

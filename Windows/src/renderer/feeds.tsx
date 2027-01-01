@@ -28,7 +28,7 @@ function giveBack(id: string, o: Open) {
   if (--o.users > 0) return;
   o.close = setTimeout(() => { if (o.users) return; if (open.get(id) === o) open.delete(id); void o.stream.then(s => s.getTracks().forEach(t => t.stop()), () => {}); }, 5000);
 }
-/** The camera by its number, or by its name when Windows has numbered it anew. */
+/** The camera by its number, or by its name when the system has numbered it anew. */
 async function which(m: M.MediaRef) {
   const id = m.path.replace(/^camera:/, ''), all = await cameras();
   return (all.find(c => c.id === id) ?? all.find(c => c.name === m.device) ?? (id ? undefined : all[0]))?.id;

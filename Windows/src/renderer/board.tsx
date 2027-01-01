@@ -1,5 +1,6 @@
 // A picture of a screen where things are moved and resized with the mouse: used for slides, themes, stage displays
 // and the copyright line.
+import { command } from '../core/platform.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { around, gridLines, level, scaled } from '../core/arrange.ts';
 import * as M from '../core/model.ts';
@@ -8,13 +9,13 @@ import { useGrid } from './grid.tsx';
 import { CHECKER, Field, Num } from './kit.tsx';
 
 export interface Held { id: string; box: M.Box; turn?: number; locked?: boolean; /** Keeps its shape when a corner is pulled. */ keep?: boolean; /** Shown in an empty frame. */ hint?: string; /** Never picked together with others. */ alone?: boolean }
-/** What is picked in an editor: one thing, or several with Ctrl or Shift. The last one leads. */
+/** What is picked in an editor: one thing, or several with Ctrl (Command on a Mac) or Shift. The last one leads. */
 export function usePicks(start?: string) {
   const [picks, setPicks] = useState<string[]>(start ? [start] : []);
   return { picks, pick: picks.at(-1), setPicks, setPick: (id?: string, more?: boolean) => setPicks(l => (!id ? [] : more ? (l.includes(id) ? l.filter(x => x !== id) : [...l, id]) : [id])) };
 }
 /** Whether a click adds to what is picked. */
-export const adds = (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => e.ctrlKey || e.metaKey || e.shiftKey;
+export const adds = (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => command(e) || e.shiftKey;
 
 /** `under` fills the whole screen; `children` sit on the 1920 by 1080 canvas. The dashed frame is that canvas; past it only this shape of screen shows. */
 export function Board({ aspect = 16 / 9, items, picks, setPick, setPicks, move, turn, under, children, background = CHECKER }: { aspect?: number; items: Held[]; picks: string[]; setPick: (id?: string, more?: boolean) => void; setPicks: (ids: string[]) => void; move: (id: string, b: M.Box) => void; /** Gives what is picked a handle to turn it by. */ turn?: (id: string, degrees: number) => void; under?: ReactNode; children?: ReactNode; background?: string }) {

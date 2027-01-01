@@ -1,4 +1,5 @@
 // The stage display editor: what the band and speakers see. Layouts that show other outputs are the multiviews.
+import { ALT, CTRL } from '../core/platform.ts';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
@@ -67,7 +68,7 @@ export function StageEditor({ s, start, onClose }: { s: AppState; start?: string
     { title: 'Move to', items: [{ title: 'No folder', on: !x.folder, run: () => setList(all => all.map(y => (y.id === x.id ? { ...y, folder: undefined } : y))) }, ...names.map(f => ({ title: f, on: x.folder === f, run: () => setList(all => all.map(y => (y.id === x.id ? { ...y, folder: f } : y))) })), { title: 'New folder…', run: () => setAsk({ title: 'New folder', ok: f => { setFolders([...new Set([...folders, f])]); setList(all => all.map(y => (y.id === x.id ? { ...y, folder: f } : y))); } }) }] },
     { title: 'Delete', danger: true, off: list.length < 2, run: () => { if (!confirm(`Delete the layout "${x.name}"?`)) return; const rest = list.filter(y => y.id !== x.id); setList(rest); if (x.id === l.id) setID(rest[0].id); } }];
   const row = (x: M.StageLayout): ReactNode => <button key={x.id} className="layer-item" aria-pressed={x.id === l.id} onClick={() => { setID(x.id); setPick(undefined); }} onContextMenu={e => { e.preventDefault(); setMenu({ at: { x: e.clientX, y: e.clientY }, items: folderMenu(x) }); }}>{x.name}{stages.some(c => used(c) === x.id) && <small className="good"> in use</small>}</button>;
-  return <Dialog title="Stage display layouts" size="full" onClose={save} footer={<>{undoing}<span className="grow muted">Drag to move, pull a corner to resize, Ctrl+click picks several. Hold Alt to turn snapping off. Right-click a layout for more.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+  return <Dialog title="Stage display layouts" size="full" onClose={save} footer={<>{undoing}<span className="grow muted">Drag to move, pull a corner to resize, {CTRL}+click picks several. Hold {ALT} to turn snapping off. Right-click a layout for more.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="editor stage-editor">
       <div className="layers"><div className="row"><h3 className="grow">Layouts</h3>{by.button}<MenuButton className="quiet" label="+" title="New layout or folder" items={() => [{ title: 'New layout', run: () => addLayout({ id: M.uuid(), name: 'New layout', background: M.BLACK, items: [], folder: l.folder }) }, { title: 'New multiview of every output', run: () => addLayout(M.multiview(show)) }, { title: 'Copy of this one', run: () => copy(base) }, { title: 'New folder…', run: () => setAsk({ title: 'New folder', ok: f => setFolders([...new Set([...folders, f])]) }) }]} /></div>
         {by.sort(list.filter(x => !x.folder), x => x.name).map(row)}
@@ -90,7 +91,7 @@ export function StageEditor({ s, start, onClose }: { s: AppState; start?: string
           <Field label="Background"><ColorBox label="Background" value={l.background} set={background => edit({ background })} /></Field>
           <Field label="Made for a screen this shape"><Pick label="Shape" value={`${made.w} × ${made.h}`} set={x => { const [w, h] = x.split(' × ').map(Number); edit({ shape: w === 1920 && h === 1080 ? undefined : { w, h } }); }} options={[...new Set(['1920 × 1080', `${made.w} × ${made.h}`, ...show.screens.map(c => `${c.width} × ${c.height}`)])].map(x => ({ id: x, title: x }))} /></Field>
           {l.items.some(output) && <button title="Makes the outputs as big as they go in the part of the screen nothing else is in. They stay in the rows they are in, with their names below them." onClick={fit}>Fit the outputs to the space</button>}
-          <p className="muted">Click something in the picture to change it. Ctrl+click, or drag over an empty place, picks several.</p></>}</div>
+          <p className="muted">Click something in the picture to change it. {CTRL}+click, or drag over an empty place, picks several.</p></>}</div>
     </div>
     {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}{menu && <Menu key={`${menu.at.x},${menu.at.y}`} {...menu} close={() => setMenu(undefined)} />}
   </Dialog>;

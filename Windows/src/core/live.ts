@@ -187,7 +187,7 @@ export class Live {
       case 'wait': return;
       default:
         // A cue made on the Mac that this version can't do yet: say so where the operator can see it.
-        this.log(`${name} isn't in the Windows version yet, so it was skipped`);
+        this.log(`${name} isn't in this version yet, so it was skipped`);
         this.onChange();
     }
   }
@@ -405,7 +405,7 @@ export class Live {
     if (transition) this.state = { ...this.state, mediaTransition: transition };
     if (this.keeps(m, this.state.media, this.state.mediaStartedAt, this.state.mediaPausedAt)) { clearTimeout(this.mediaWait); return this.onChange(); }
     if (m.kind === 'window') {
-      this.log(`Other programs' windows aren't in the Windows version yet, so "${M.mediaName(m)}" was skipped`);
+      this.log(`Other programs' windows aren't in this version yet, so "${M.mediaName(m)}" was skipped`);
       return this.onChange();
     }
     clearTimeout(this.mediaWait);

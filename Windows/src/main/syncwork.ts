@@ -1,5 +1,6 @@
 // One round of syncing with the shared folder. It runs beside the app, not in it, so a slow or lost network never
 // holds up what is on the screens. The shared folder is an ordinary library of its own, with a note of what it is.
+import { safePath } from '../core/platform.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import * as M from '../core/model.ts';
 import { starterShow } from '../core/defaults.ts';
 import { alike, files, merge, swap, type Library } from '../core/merge.ts';
-import { resolveIn, Store, writeWhole } from './store.ts';
+import { onDisk, resolveIn, Store, writeWhole } from './store.ts';
 
 export interface Job { hub: string; mediaDir: string; base: string; host: string; mine: Library; /** The person has seen that a lot would go, and said yes. */ sure?: boolean }
 export type Told = { doing: string } | { wait: string } | { many: number } | { failed: string } | { done: Outcome };
@@ -100,11 +101,18 @@ function apart(mine: Library, job: Job, checked: Set<string>): Library {
   const to = new Map<string, string>();
   for (const [rel, ways] of files(mine)) {
     if (checked.has(rel)) continue;
-    const there = path.join(job.hub, 'Media', rel), here = resolveIn(job.mediaDir, [...ways][0]);
+    const here = resolveIn(job.mediaDir, [...ways][0]), good = safePath(rel);
+    const use = (name: string) => { for (const w of ways) to.set(w, w.slice(0, w.length - rel.length) + (w.includes('\\') ? name.replace(/\//g, '\\') : name)); };
+    // A name another computer couldn't hold is changed before it goes out.
+    if (here && good !== rel) {
+      const mine = path.join(job.mediaDir, good), out = path.join(job.hub, 'Media', good), free = [mine, out].every(f => !fs.existsSync(f) || alikeFile(f, here));
+      if (free && !fs.existsSync(mine)) copy(here, mine);
+      use(free ? good : aside(good, here, job)); continue;
+    }
+    const there = onDisk(path.join(job.hub, 'Media', rel)) ?? path.join(job.hub, 'Media', rel);
     if (!here || !fs.existsSync(there)) continue;
     if (alikeFile(here, there)) { checked.add(rel); continue; }
-    const name = aside(rel, here, job);
-    for (const w of ways) to.set(w, w.slice(0, w.length - rel.length) + (w.includes('\\') ? name.replace(/\//g, '\\') : name));
+    use(aside(rel, here, job));
   }
   return swap(mine, to);
 }
@@ -117,7 +125,7 @@ function copy(from: string, to: string) {
 function carry(r: Library, job: Job, checked: Set<string>, touch: () => void) {
   const copied = { up: 0, down: 0 }; let missing = 0; const all = [...files(r)], todo: [string, string, 'up' | 'down'][] = [];
   for (const [rel, ways] of all) {
-    const there = path.join(job.hub, 'Media', rel), here = [...ways].map(w => resolveIn(job.mediaDir, w)).find(Boolean), up = fs.existsSync(there);
+    const there = onDisk(path.join(job.hub, 'Media', rel)) ?? path.join(job.hub, 'Media', rel), here = [...ways].map(w => resolveIn(job.mediaDir, w)).find(Boolean), up = fs.existsSync(there);
     const own = path.join(job.mediaDir, rel);
     if (up && !checked.has(rel) && fs.existsSync(own) && !alikeFile(own, there)) { aside(rel, own, job); todo.push([there, own, 'down']); }
     else if (here && !up) todo.push([here, there, 'up']); else if (!here && up) todo.push([there, path.join(job.mediaDir, rel), 'down']); else if (!here) missing++;

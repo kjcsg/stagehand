@@ -1,4 +1,5 @@
 // The windows for setting up outputs, and looks and layers.
+import { SYSTEM } from '../core/platform.ts';
 import { useState } from 'react';
 import { LibraryUndo, useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
@@ -42,7 +43,7 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
         {o.kind === 'ndi' && <Check label="Send sound" on={!!o.sound} set={sound => one(o.id, { sound })} />}
         {o.keying === 'keyfill' && <Field label="Fill colors"><Pick label="Fill colors" value={o.straight ? 'straight' : 'pre'} set={v => one(o.id, { straight: v === 'straight' })} options={[{ id: 'pre', title: 'Premultiplied' }, { id: 'straight', title: 'Straight' }]} /></Field>}
         {o.kind === 'display' && o.keying === 'keyfill' && <Field label="Key goes to">{displays(o.keyDisplay, keyDisplay => one(o.id, { keyDisplay }), 'Key goes to')}</Field>}</div>
-      {o.kind === 'display' && <p className="muted">{o.width} × {o.height}. A display runs at the size and refresh rate Windows gives it. <button className="link" onClick={() => void call('displaySettings')}>Change them in Windows</button></p>}
+      {o.kind === 'display' && <p className="muted">{o.width} × {o.height}. A display runs at the size and refresh rate {SYSTEM} gives it. <button className="link" onClick={() => void call('displaySettings')}>Change them in {SYSTEM}</button></p>}
       <div className="row top-row"><div className="map" style={{ aspectRatio: `${o.width} / ${o.height}` }}>{o.regions.map((r, i) => <span key={i} style={{ left: `${(r.x / o.width) * 100}%`, top: `${(r.y / o.height) * 100}%`, width: `${(r.w / o.width) * 100}%`, height: `${(r.h / o.height) * 100}%` }}>{r.name}</span>)}</div>
         <div className="grow">{o.regions.map((r, i) => <div key={r.screenID} className="region">{parts && <div className="row"><Name className="grow" label={`Name of part ${i + 1}`} value={r.name ?? ''} set={name => region(i, { name })} /><button className="quiet" aria-label={`Take out ${r.name}`} onClick={() => { if (confirm(`Take "${r.name}" off this output? What the looks say about it goes too.`)) one(o.id, { regions: o.regions.filter((_, k) => k !== i) }); }}>✕</button></div>}
           <div className="row"><label>Shows</label>{shows(r)}</div>

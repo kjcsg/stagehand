@@ -150,7 +150,7 @@ test('clear all stops a macro that is still waiting', async () => {
 test('a cue this version cannot do is skipped and logged', () => {
   const { live } = setup();
   live.perform({ spanCanvas: { canvas: M.uuid(), on: true } });
-  assert.match(live.state.activity.at(-1)!, /isn't in the Windows version yet/);
+  assert.match(live.state.activity.at(-1)!, /isn't in this version yet/);
 });
 
 test('timers count, stop, reset and run their cues', () => {

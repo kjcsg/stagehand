@@ -1,5 +1,6 @@
 // Sends pictures as NDI through the NDI runtime installed on this computer (it comes with the free NDI Tools).
 // The runtime isn't ours to ship, so without it NDI outputs say what to install and everything else works.
+import { MAC } from '../core/platform.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -12,8 +13,10 @@ let lib: Lib | undefined, why = '';
 
 function runtimes(): string[] {
   if (process.env.SCREENS_NDI_LIB) return [process.env.SCREENS_NDI_LIB];
-  const name = process.platform === 'win32' ? 'Processing.NDI.Lib.x64.dll' : 'libndi.so.6', dirs = ['NDI_RUNTIME_DIR_V6', 'NDI_RUNTIME_DIR_V5', 'NDI_RUNTIME_DIR_V4'].map(k => process.env[k]).filter((d): d is string => !!d);
+  const name = process.platform === 'win32' ? 'Processing.NDI.Lib.x64.dll' : MAC ? 'libndi.dylib' : 'libndi.so.6', dirs = ['NDI_RUNTIME_DIR_V6', 'NDI_RUNTIME_DIR_V5', 'NDI_RUNTIME_DIR_V4'].map(k => process.env[k]).filter((d): d is string => !!d);
   if (process.env.ProgramFiles) for (const v of ['6', '5']) dirs.push(path.join(process.env.ProgramFiles, 'NDI', `NDI ${v} Runtime`, `v${v}`));
+  // Where NDI's own installers for the Mac put it.
+  if (MAC) dirs.push('/usr/local/lib', '/Library/NDI SDK for Apple/lib/macOS', '/Library/Application Support/NewTek/NDI', '/Library/NDI');
   return dirs.map(d => path.join(d, name));
 }
 

@@ -1,4 +1,5 @@
 // The library on disk, in the Mac app's layout: show.json, one file per presentation in Presentations, and Media.
+import { safeName, sameFile } from '../core/platform.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -8,7 +9,8 @@ import { same } from '../core/merge.ts';
 import { repair, starterPlaylist, starterPresentations, starterShow } from '../core/defaults.ts';
 
 export const LOCK = '.cuescreens-open';
-const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
+/** This computer's name, taken once: a Mac's can change with the network it is on, and the lock has to be known again. */
+const HOST = os.hostname();
 
 export interface Snapshot { show: M.ShowConfig; presentations: M.Presentation[] }
 export type Change = { presentation: M.Presentation; old?: M.Presentation } | { deleted: string } | { all: true } | { show: M.ShowConfig; old: M.ShowConfig };
@@ -29,7 +31,7 @@ export const byName = (a: M.Presentation, b: M.Presentation) => a.name.localeCom
 export function otherHolder(root: string): string | undefined {
   try {
     const h = JSON.parse(fs.readFileSync(path.join(root, LOCK), 'utf8'));
-    if (h.host !== os.hostname()) return Date.now() / 1000 - h.at < 180 ? String(h.host) : undefined;
+    if (h.host !== HOST) return Date.now() / 1000 - h.at < 180 ? String(h.host) : undefined;
     if (h.pid === process.pid) return undefined;
     process.kill(h.pid, 0);
     return 'another copy of the app on this computer';
@@ -37,13 +39,14 @@ export function otherHolder(root: string): string | undefined {
 }
 
 export function resolveIn(mediaDir: string, p: string): string | undefined {
-  const native = path.normalize(p);
-  if (fs.existsSync(native)) return native;
+  const native = onDisk(path.normalize(p));
+  if (native) return native;
   const rest = /[\\/]Media[\\/](.+)$/.exec(p)?.[1];
   if (!rest) return undefined;
-  const here = path.join(mediaDir, ...rest.split(/[\\/]/).filter(x => x !== '..'));
-  return fs.existsSync(here) ? here : undefined;
+  return onDisk(path.join(mediaDir, ...rest.split(/[\\/]/).filter(x => x !== '..')));
 }
+/** The file, also when its accented letters were written the other way: a Mac may split them in two, and other systems see that as another name. */
+export const onDisk = (f: string) => [...new Set([f, f.normalize('NFC'), f.normalize('NFD')])].find(x => fs.existsSync(x));
 
 const two = (n: number) => String(n).padStart(2, '0');
 const dayName = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
@@ -137,7 +140,7 @@ export class Store {
   /** Holds the library, refreshed each minute as the Mac app does, until release. */
   lock() {
     if (this.readOnly) return;
-    const touch = () => { try { writeWhole(path.join(this.root, LOCK), JSON.stringify({ host: os.hostname(), pid: process.pid, at: Date.now() / 1000 })); } catch { /* tried again in a minute */ } };
+    const touch = () => { try { writeWhole(path.join(this.root, LOCK), JSON.stringify({ host: HOST, pid: process.pid, at: Date.now() / 1000 })); } catch { /* tried again in a minute */ } };
     touch();
     this.lockTimer = setInterval(touch, 60_000);
   }
@@ -147,7 +150,7 @@ export class Store {
     if (this.readOnly) return;
     try {
       const f = path.join(this.root, LOCK), h = JSON.parse(fs.readFileSync(f, 'utf8'));
-      if (h.host === os.hostname() && h.pid === process.pid) fs.rmSync(f);
+      if (h.host === HOST && h.pid === process.pid) fs.rmSync(f);
     } catch { /* already gone */ }
   }
   get unsaved() { return this.dirty.size > 0 || this.showDirty; }
@@ -272,15 +275,13 @@ export class Store {
 
   private later(ms = 600) { if (this.readOnly) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.saveNow(), ms); }
 
-  /** The file a presentation is saved in: its name, safe for Windows, numbered when another has it. */
+  /** The file a presentation is saved in: its name, safe on every system, numbered when another has it. */
   fileName(p: M.Presentation): string {
-    let base = p.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/^\.+/, '').slice(0, 120).replace(/[. ]+$/, '').trim() || 'Untitled';
-    if (RESERVED.test(base)) base = '_' + base;
-    const mine = this.files.get(p.id)?.toLowerCase();
-    const taken = new Set([...this.files].filter(([id]) => id !== p.id).map(([, f]) => f.toLowerCase()));
+    const base = safeName(safeName(p.name).slice(0, 120)), key = (f: string) => f.normalize('NFC').toLowerCase(), had = this.files.get(p.id), mine = had && key(had);
+    const taken = new Set([...this.files].filter(([id]) => id !== p.id).map(([, f]) => key(f)));
     for (let n = 1; ; n++) { const f = n === 1 ? `${base}.json` : `${base} ${n}.json`; 
       // A file on disk that isn't this presentation's (a damaged one left out at launch) is never written over.
-      if (!taken.has(f.toLowerCase()) && (f.toLowerCase() === mine || !fs.existsSync(path.join(this.dir, f)))) return f;
+      if (!taken.has(key(f)) && (key(f) === mine || !fs.existsSync(path.join(this.dir, f)))) return f;
     }
   }
   private names = new Map<string, string>();
@@ -298,7 +299,7 @@ export class Store {
       const had = this.files.get(id), name = had && (this.names.get(id) ?? this.nameOnDisk(had)) === p.name ? had : this.fileName(p);
       try {
         writeWhole(path.join(this.dir, name), this.keep(p, id));
-        if (had && had.toLowerCase() !== name.toLowerCase()) fs.rmSync(path.join(this.dir, had), { force: true });
+        if (had && !sameFile(had, name)) fs.rmSync(path.join(this.dir, had), { force: true });
         this.files.set(id, name); this.names.set(id, p.name); this.dirty.delete(id);
       } catch (e) { failed = `${p.name} couldn't be saved (${(e as Error).message}).`; }
     }
@@ -357,7 +358,7 @@ export class Store {
   restoreBackup(name: string) {
     const from = path.join(this.backupDir, path.basename(name)), dir = path.join(from, 'Presentations');
     // Everything is read before anything changes, so a damaged backup leaves the library as it is.
-    const show = M.show(JSON.parse(fs.readFileSync(path.join(from, 'show.json'), 'utf8'))), presentations = fs.readdirSync(dir).filter(f => /\.json$/i.test(f)).map(f => M.presentation(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))));
+    const show = M.show(JSON.parse(fs.readFileSync(path.join(from, 'show.json'), 'utf8'))), presentations = fs.readdirSync(dir).filter(f => /\.json$/i.test(f) && !f.startsWith('.')).map(f => M.presentation(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))));
     repair(show);
     this.backupNow('before restore');
     this.remember('restore');
@@ -377,7 +378,7 @@ export class Store {
   addMedia(file: string): string {
     if (this.readOnly) return file;
     if (!path.relative(this.mediaDir, file).startsWith('..') && !path.isAbsolute(path.relative(this.mediaDir, file))) return file;
-    const ext = path.extname(file), base = path.basename(file, ext), size = fs.statSync(file).size;
+    const ext = path.extname(file), base = safeName(path.basename(file, ext)), size = fs.statSync(file).size;
     fs.mkdirSync(this.mediaDir, { recursive: true });
     for (let n = 1; ; n++) {
       const to = path.join(this.mediaDir, n === 1 ? base + ext : `${base} ${n}${ext}`);

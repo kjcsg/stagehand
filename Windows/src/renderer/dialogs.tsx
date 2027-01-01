@@ -1,3 +1,4 @@
+import { CTRL } from '../core/platform.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
@@ -108,7 +109,7 @@ export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
   return <Dialog title="Themes" size="full" onClose={save} footer={<>
     <button onClick={() => { const n = { ...structuredClone(base), id: M.uuid(), name: t.name + ' copy' }; setList([...list, n]); setID(n.id); }}>Duplicate</button>
     <button className="danger" disabled={list.length < 2} onClick={() => { if (!confirm(`Delete the theme "${t.name}"?`)) return; const l = list.filter(x => x.id !== t.id); setList(l); setID(l[0].id); }}>Delete</button>
-    {undoing}<span className="grow muted">Drag things to move them, pull a corner to resize, Ctrl+click picks several.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+    {undoing}<span className="grow muted">Drag things to move them, pull a corner to resize, {CTRL}+click picks several.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="defaults"><div><h3>Default themes</h3><small className="muted">For anything with no theme of its own</small></div>{M.KINDS.map(k => <div key={k.id} className="field"><span>{k.plural} use</span><ThemePicker show={draft} value={types[k.id] ?? list[0].id} set={v => { if (v) setTypes({ ...types, [k.id]: v }); }} /></div>)}</div>
     <div className="editor three"><div className="layers">
       <div className="field"><span>Theme to edit</span><ThemePicker show={draft} value={t.id} set={v => { if (v) { setID(v); setPick('words'); } }} /></div>

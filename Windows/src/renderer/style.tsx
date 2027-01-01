@@ -1,11 +1,12 @@
 // How words look: the same choices wherever words can be edited.
+import { MAC } from '../core/platform.ts';
 import { useEffect, useState } from 'react';
 import { az } from '../core/sort.ts';
 import * as M from '../core/model.ts';
 import { Check, ColorBox, Field, Num, Pick } from './kit.tsx';
 import { MediaPicker } from './pickmedia.tsx';
 
-const FONTS = ['Figtree', 'Arial', 'Bahnschrift', 'Calibri', 'Cambria', 'Candara', 'Century Gothic', 'Constantia', 'Franklin Gothic Medium', 'Garamond', 'Georgia', 'Impact', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana'];
+const FONTS = MAC ? ['Figtree', 'American Typewriter', 'Arial', 'Avenir', 'Avenir Next', 'Baskerville', 'Didot', 'Futura', 'Georgia', 'Gill Sans', 'Helvetica', 'Helvetica Neue', 'Impact', 'Optima', 'Palatino', 'Times New Roman', 'Trebuchet MS', 'Verdana'] : ['Figtree', 'Arial', 'Bahnschrift', 'Calibri', 'Cambria', 'Candara', 'Century Gothic', 'Constantia', 'Franklin Gothic Medium', 'Garamond', 'Georgia', 'Impact', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana'];
 let found: string[] | undefined;
 export function useFontList() {
   const [l, set] = useState(found ?? FONTS);

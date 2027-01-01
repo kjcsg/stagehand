@@ -1,4 +1,5 @@
 // The slide editor: what is on each layer, where it sits on each screen, and how it looks.
+import { ALT, CTRL } from '../core/platform.ts';
 import { useState } from 'react';
 import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
@@ -48,7 +49,7 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
   const several = seen.elements.filter(e => picks.includes(e.id)), lead = several.findLast(hasLetters) ?? several.at(-1);
   const at = all.indexOf(x), inspected = inspect !== undefined ? (inspect === 'el' ? el?.source?.media?._0 : mediaOn(inspect)) : undefined;
 
-  return <Dialog title={`Edit slides: ${d.name}`} size="full" onClose={save} footer={<>{undoing}<span className="grow muted">{pick ? 'Drag to move, pull a corner to resize, Ctrl+click picks several. Hold Alt to turn snapping off. Arrow keys nudge.' : 'Click something on the slide to change it.'}</span><button onClick={leave}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
+  return <Dialog title={`Edit slides: ${d.name}`} size="full" onClose={save} footer={<>{undoing}<span className="grow muted">{pick ? `Drag to move, pull a corner to resize, ${CTRL}+click picks several. Hold ${ALT} to turn snapping off. Arrow keys nudge.` : 'Click something on the slide to change it.'}</span><button onClick={leave}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="editor">
       <div className="strip">{all.map((y, i) => <button key={y.id} className="slide" aria-pressed={y === x} onClick={() => { setSid(y.id); setPick(undefined); }}><span className="thumb"><Canvas><Slide slide={y} theme={themeFor(show, d, y)} slideMedia /></Canvas></span><small>{i + 1} {y.label}</small></button>)}</div>
       <div className="layers"><h3>Layers</h3>
@@ -63,7 +64,7 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
             {drawing.map(l => <div key={l.id} className="fill">{l.media && <Media m={l.media} live={false} />}{l.id === main && x.background && <div className="fill" style={{ background: M.css(x.background) }} />}
               <div className="fill"><Canvas top><div className="canvas">{M.themeOn(there, l.id, main, screen?.id).elements?.map(e => <Element key={e.id} e={e} theme={there} themeBox={false} live={false} />)}{l.elements.map(e => <Element key={e.id} e={e} theme={theme} live={false} />)}</div></Canvas></div></div>)}</>} /></Measure></div>
       <div className="props"><Tabs value={tab} set={setTab} options={TABS} />
-        {tab === 'Object' && (several.length > 1 && lead ? <Together held={held.filter(h => picks.includes(h.id))} move={move} area={size.area} off={size.off} show={show} style={hasLetters(lead) ? M.styleOf(lead, theme.text) : undefined} look={sharedOf(lead)} set={x => several.forEach(e => editOne(e.id, shareWith(e, x, theme.text)))} order={order} twin={twin} drop={drop} /> : !el ? <p className="muted">Nothing is selected. Ctrl+click, or drag over an empty place, picks several.</p> : <>
+        {tab === 'Object' && (several.length > 1 && lead ? <Together held={held.filter(h => picks.includes(h.id))} move={move} area={size.area} off={size.off} show={show} style={hasLetters(lead) ? M.styleOf(lead, theme.text) : undefined} look={sharedOf(lead)} set={x => several.forEach(e => editOne(e.id, shareWith(e, x, theme.text)))} order={order} twin={twin} drop={drop} /> : !el ? <p className="muted">Nothing is selected. {CTRL}+click, or drag over an empty place, picks several.</p> : <>
           {el.kind === 'text' && !el.shows && <Field label="Words"><textarea rows={4} value={el.text} onChange={e => (M.isWords(el) ? set(withWords(x, e.target.value, el.id)) : editEl({ text: e.target.value, spans: undefined }))} /></Field>}
           <Field label="Name"><input value={el.name} placeholder={nameOf(el, show)} onChange={e => editEl({ name: e.target.value })} /></Field>
           <OnLayer el={el} set={editEl} show={show} main={main} />

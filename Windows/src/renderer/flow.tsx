@@ -1,4 +1,5 @@
 // The Words tab: a whole song as text, one box for each slide, with the slides beside it as they'll look.
+import { command, CTRL } from '../core/platform.ts';
 import { useEffect, useRef, useState } from 'react';
 import * as M from '../core/model.ts';
 import { moveChords } from '../core/chords.ts';
@@ -24,7 +25,7 @@ export function WordsTab({ p, show, edit }: { p: M.Presentation; show: M.ShowCon
   const join = (g: M.SlideGroup, i: number, text: string) => { const a = g.slides[i - 1], before = words1(a), more = g.slides[i].elements.filter(M.isWords).slice(1); void slides(g.id, l => l.flatMap((x, k) => (k === i ? [] : k === i - 1 ? [withWords({ ...a, elements: [...a.elements, ...more] }, [before, text].filter(Boolean).join('\n'))] : [x]))).then(() => setFocus({ id: a.id, at: before.length })); };
   const move = (i: number, by: number) => { const l = [...p.groups]; [l[i], l[i + by]] = [l[i + by], l[i]]; void save({ ...p, groups: l }); };
   const ids = p.groups.flatMap(g => g.slides.map(s => s.id));
-  return <div className="flow" data-testid="words"><p className="muted">Changes save as you type. Ctrl+Enter splits a slide where the cursor is. Backspace at the start joins it to the one before.</p>
+  return <div className="flow" data-testid="words"><p className="muted">Changes save as you type. {CTRL}+Enter splits a slide where the cursor is. Backspace at the start joins it to the one before.</p>
     {p.groups.map((g, gi) => <section key={g.id} className="flow-group" style={{ borderColor: M.css(g.color) }}>
       <div className="row"><ColorBox label="Group color" alpha={false} value={g.color} set={color => void groups(x => (x.id === g.id ? { ...x, color } : x))} /><Name className="plain section-name" label="Group name" value={g.name} set={name => void groups(x => (x.id === g.id ? { ...x, name } : x))} />
         <span className="grow" /><button className="quiet" aria-label="Group earlier" disabled={!gi} onClick={() => move(gi, -1)}>↑</button><button className="quiet" aria-label="Group later" disabled={gi === p.groups.length - 1} onClick={() => move(gi, 1)}>↓</button>
@@ -46,7 +47,7 @@ function Row({ s, n, theme, save, split, join, remove, step, focus, focused, edi
   return <div className="flow-row"><div><textarea ref={ref} aria-label={`Slide ${n}`} rows={Math.max(2, t.split('\n').length)} value={t} onChange={e => { setT(e.target.value); clearTimeout(timer.current); timer.current = setTimeout(now, 500); }} onBlur={now}
     onKeyDown={e => {
       const a = e.currentTarget, at = a.selectionStart, none = at === a.selectionEnd;
-      if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); clearTimeout(timer.current); latest.current.words = t; setT(t.slice(0, at)); split(t.slice(0, at), t.slice(at)); }
+      if (e.key === 'Enter' && (command(e) || e.ctrlKey)) { e.preventDefault(); clearTimeout(timer.current); latest.current.words = t; setT(t.slice(0, at)); split(t.slice(0, at), t.slice(at)); }
       if (e.key === 'Backspace' && none && !at && join) { e.preventDefault(); clearTimeout(timer.current); latest.current.words = t; join(t); }
       if (e.key === 'ArrowUp' && none && !t.slice(0, at).includes('\n')) { e.preventDefault(); step(-1); }
       if (e.key === 'ArrowDown' && none && !t.slice(at).includes('\n')) { e.preventDefault(); step(1); }

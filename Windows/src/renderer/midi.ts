@@ -1,4 +1,5 @@
 // MIDI in and out, which the browser side of the app does. What comes in goes to the main process to be acted on.
+import { SYSTEM } from '../core/platform.ts';
 import { useSyncExternalStore } from 'react';
 import { bridge } from './bridge.ts';
 
@@ -13,7 +14,7 @@ function attach() {
 export async function openMIDI(on: boolean, not: string[]) {
   wanted = on; skip = not;
   if (on && !access) {
-    try { access = await navigator.requestMIDIAccess(); trouble = ''; access.onstatechange = attach; } catch (e) { trouble = `Windows wouldn't open MIDI: ${(e as Error).message}`; }
+    try { access = await navigator.requestMIDIAccess(); trouble = ''; access.onstatechange = attach; } catch (e) { trouble = `${SYSTEM} wouldn't open MIDI: ${(e as Error).message}`; }
   }
   attach();
 }

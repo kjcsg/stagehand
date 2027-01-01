@@ -1,5 +1,7 @@
 // How the app is used, for the AI to answer questions from. Keep it in step with the app.
-export const GUIDE = `## Main window
+import { forHere } from './platform.ts';
+
+export const GUIDE = forHere(`## Main window
 Library folders and services are at the left, with the open service's items under them. The slides are in the middle, and what is live, the clears, the looks and the tabs (Media, Music, Macros, Timers, Messages, Overlays) are at the right. The dividers between them can be dragged. Right-clicking almost anything gives more.
 Clicking a slide puts it live. Ctrl+click picks slides without putting them live, and Shift+click picks all up to there. Ctrl+C copies what is picked, and Ctrl+V pastes after the picked slide, or at the end of the presentation that is open. Escape lets go. Slides can be dragged to another place, in the same presentation or another one in the service, and holding Ctrl copies them. A slide is edited from its right-click menu or with Edit slides. Space, Right or Page Down goes to the next, Left or Page Up to the one before. Ctrl+Down and Ctrl+Up go to the next or previous item. F1 clears everything, F2 media, F3 the slide, F4 announcements, F5 overlays, F6 messages. A letter or number jumps to the group that has it as its key (Settings, Groups). Ctrl+F finds songs by name or words. Ctrl+Z undoes and Ctrl+Y does it again, in every editor too.
 ## Songs and slides
@@ -52,4 +54,4 @@ Settings, Audio chooses the sound device, levels, where each kind goes, and dela
 AI, at the top. It can look through the library, write and edit songs, slides, services, macros, timers, themes and more, and run the screens if it is allowed to. Undo changes takes back everything from its last answer. Which model it uses, and whether it may run the screens, are in Settings, AI. It needs the internet, except with a model that runs on this network. Everything else in the app works without it.
 ## Not in the app
 DeckLink cards, streaming from the app (use the switcher), builds that show one part of a slide at each click, and songs straight from SongSelect or MultiTracks: the app opens their site and takes what is copied or downloaded.
-`;
+`);

@@ -1,12 +1,12 @@
-# Stagehand for Windows
+# Stagehand for Windows and Mac
 
-Song lyrics, scripture, media and a stage display for church services, on Windows 10 and 11.
+Song lyrics, scripture, media and a stage display for church services, on Windows 10 and 11 and on a Mac. Both are built from this one source: what differs is in `src/core/platform.ts` and `src/main/mac.ts`.
 
-It is a separate Windows program based on [Churchfront Screens](https://github.com/Churchfront/churchfront-screens), rewritten in TypeScript and Electron because the Mac app's frameworks don't exist on Windows. It is not made or endorsed by Churchfront. Both are under the Apache License 2.0: see `../LICENSE` and `../NOTICE`.
+It is a separate program based on [Churchfront Screens](https://github.com/Churchfront/churchfront-screens), rewritten in TypeScript and Electron because the Mac app's frameworks don't exist on Windows. It is not made or endorsed by Churchfront. Both are under the Apache License 2.0: see `../LICENSE` and `../NOTICE`.
 
-It reads and writes the same library folder as the Mac app. Settings it doesn't use yet are left as they are in the files. Which display each screen goes to is kept on each computer, not in the library.
+It reads and writes the same library folder as the original Mac app. Settings it doesn't use yet are left as they are in the files. Which display each screen goes to is kept on each computer, not in the library.
 
-The Mac app leaves out what it doesn't know when it saves. So whatever only this version has (your own layers, folders, media effects, markers and so on) is also kept in the library's `Kept (Windows)` folder, and put back the next time this version opens it. What was changed or deleted on the Mac stays that way. The Mac app itself doesn't show those parts.
+The original Mac app leaves out what it doesn't know when it saves. So whatever only this version has (your own layers, folders, media effects, markers and so on) is also kept in the library's `Kept (Windows)` folder, and put back the next time this version opens it. What was changed or deleted on the Mac stays that way. The Mac app itself doesn't show those parts.
 
 Before version 0.8.0 it was called Church Screens. Settings, libraries, shared folders and copies made under that name are found and used where they are.
 
@@ -40,6 +40,16 @@ Displays that sit side by side at the same scale in Windows, with no gap and awa
 
 NDI needs the free NDI Tools installed on the computer. Sound can be sent with it.
 
+## On a Mac
+
+Shortcuts use Command where Windows uses Ctrl, and Option copies what is dragged. F1 to F6 need the fn key held on most Mac keyboards.
+
+A Mac is set at first to give each display a Space of its own, and then no window can cross from one display to another. Each display gets its own window, and key and fill can be a frame apart. To lock them together, turn off "Displays have separate Spaces" in System Settings, Desktop & Dock, and log out and in. The Outputs window says so when it matters.
+
+macOS asks the first time the app uses the camera, the microphone (for a capture card's sound), the local network or the Documents folder. The app has no paid Apple signature yet, so the first time it is opened macOS refuses it: open System Settings, Privacy & Security, and choose Open Anyway. It may ask again about those permissions, and about the saved keys, after each new version.
+
+File names that Windows can't hold are changed as media is added or synced from a Mac, so every computer gets every file. Fonts are not synced: a font that isn't on the other computer is drawn in Figtree there.
+
 ## Not here yet
 
 DeckLink cards, streaming from the app itself, click-by-click builds and edge-blended canvases. ProRes video and HEIC pictures don't play. HEVC depends on the computer's graphics. SongSelect and MultiTracks have no open way in for other programs, so the app opens their site and takes what you copy or download.
@@ -53,5 +63,9 @@ Needs Node 22.18 or later.
     npm start
     npm run dist         # release/Stagehand-<version>-windows.zip
     npm run installer    # on Windows only, or with Wine
+    npm run dist:mac     # on a Mac only: release/Stagehand-<version>-mac-arm64.dmg and -x64.dmg
+    npm run test:app     # opens the built app on a throwaway library and uses it a little
+
+To build for both kinds of Mac on one, first run `npm i --no-save --force @koromix/koffi-darwin-arm64@3.6.0 @koromix/koffi-darwin-x64@3.6.0`.
 
 `src/core` has the library format, live state and import, with no Electron in it. `src/main` owns the library and windows. `src/renderer` draws the operator window and the outputs.

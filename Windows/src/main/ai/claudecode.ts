@@ -1,5 +1,6 @@
 // Runs the Claude Code that is installed on this computer, as it is, signed in the way its owner signed it in. The app
 // never sees or keeps that sign-in. It gets the app's own tools and web search, and none of its usual ones for files and commands.
+import { MAC } from '../../core/platform.ts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -34,9 +35,16 @@ export function ready(): Promise<AIReady> {
     try { const s = JSON.parse(out); return done(s.loggedIn ? { ok: true, note: 'Claude Code is here and signed in.' } : { ok: false, note: SIGN, signIn: true }); } catch { done({ ok: false, note: e && (e as Any).killed ? "Claude Code didn't answer. Try again." : OLD }); }
   }));
 }
+/** A Mac's Terminal runs a script that it is given, and this one clears itself away. */
+function inTerminal(exe: string, args: string[]) {
+  const f = path.join(os.tmpdir(), `sign-in-${process.pid}.command`), quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  fs.writeFileSync(f, `#!/bin/sh\nrm -f "$0"\nexec ${[exe, ...args].map(quoted).join(' ')}\n`, { mode: 0o700 });
+  execFile('/usr/bin/open', ['-a', 'Terminal', f], () => {});
+}
 /** Claude Code's own sign-in, in its own window. */
 export function signIn() {
   const exe = findClaude(); if (!exe) throw new Error(GET);
+  if (MAC) return inTerminal(exe, ['auth', 'login']);
   const p = WIN ? spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"start "Claude Code" "${exe}" auth login"`], { env: environment(), windowsVerbatimArguments: true, windowsHide: true, detached: true, stdio: 'ignore' }) : spawn(exe, ['auth', 'login'], { env: environment(), detached: true, stdio: 'ignore' });
   p.on('error', () => {}); p.unref();
 }

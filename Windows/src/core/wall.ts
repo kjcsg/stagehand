@@ -6,9 +6,10 @@ export const around = (l: Rect[]): Rect => { const x = Math.min(...l.map(r => r.
 /** A window over these covers nothing else: they fill their rectangle and are drawn at one scale. */
 const whole = (l: Spot[]) => { const a = around(l); return l.every(d => d.scale === l[0].scale) && Math.abs(a.width * a.height - l.reduce((n, d) => n + d.width * d.height, 0)) < 4; };
 
-/** Displays grouped into as few windows as will hold them, key and fill pairs first. */
-export function walls(spots: Spot[], pairs: [number, number][] = []): Spot[][] {
+/** Displays grouped into as few windows as will hold them, key and fill pairs first. `apart` is for a system where a window shows on one display only. */
+export function walls(spots: Spot[], pairs: [number, number][] = [], apart = false): Spot[][] {
   if (!spots.length) return [];
+  if (apart) return spots.map(d => [d]);
   if (whole(spots)) return [spots];
   let sets = spots.map(d => [d]);
   const join = (a: Spot[], b: Spot[]) => { if (a === b || !whole([...a, ...b])) return false; sets = [...sets.filter(s => s !== a && s !== b), [...a, ...b]]; return true; };
