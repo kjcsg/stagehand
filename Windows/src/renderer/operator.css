@@ -193,3 +193,5 @@ dialog[aria-label="AI"] { width: 540px; } .ai .row button { white-space: nowrap;
 .long-list { width: 300px; display: flex; flex-direction: column; gap: 6px; } .long-list > div { max-height: 46vh; overflow-y: auto; } .long-list .row-button { display: block; width: 100%; text-align: left; } input.find { min-width: 0; width: 100%; } .menu input.find { margin-bottom: 4px; } .menu p { margin: 6px 8px; } .stage-editor .layers > input.find, .looks > input.find { margin-bottom: 6px; }
 .folder-line { gap: 0; } .folder-line .folder-row { text-align: left; }
 .theme-grid > .row:first-child, .tab-body > .row:has(> input.find) { margin-bottom: 8px; }
+.layer[data-takes] { background: #2d5a5066; outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 6px; } .slot[draggable=true] { cursor: grab; }
+.layer { user-select: none; }
