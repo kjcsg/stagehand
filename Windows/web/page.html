@@ -67,13 +67,13 @@ dialog { color:var(--ink); background:var(--panel); border:1px solid var(--line)
   }
   function roomsPage() {
     head('Rooms', '', me.admin && el('button', { onclick: () => go(to('people')) }, 'People') || '');
-    main.replaceChildren(el('div.list', {}, me.rooms.map(r => el('button', { onclick: () => { tab = 'services'; go(to('room', r.id)); } }, el('span.grow', {}, r.name), '›'))), !me.rooms.length && el('p.dim', {}, me.admin ? 'No shared rooms were found. On each room’s computer, choose its folder in Settings, Sync.' : 'You have no rooms yet. Ask whoever looks after this page.') || '',
+    main.replaceChildren(el('div.list', {}, me.rooms.map(r => el('button', { onclick: () => { tab = 'services'; if (me.window && innerWidth > 820) location.href = '/room/' + r.id; else go(to('room', r.id)); } }, el('span.grow', {}, r.name), '›'))), !me.rooms.length && el('p.dim', {}, me.admin ? 'No shared rooms were found. On each room’s computer, choose its folder in Settings, Sync.' : 'You have no rooms yet. Ask whoever looks after this page.') || '',
       el('p', {}, el('button', { onclick: () => tried(api('me').then(r => { me = r; draw(true); })) }, 'Look again'), ' ', el('button', { onclick: () => tried(api('out', {}).then(() => { me = {}; go('#/'); draw(); })) }, `Sign out ${me.name}`)));
   }
 
   async function roomPage(mine, room) {
     const r = await api('room/' + room); if (mine !== turn) return; version = r.version; const typed = ($('find') || {}).value || '';
-    head(r.name, '#/');
+    head(r.name, '#/', me.window ? el('button', { title: 'Words, themes, stage layouts, media and the rest', onclick: () => { location.href = '/room/' + room; } }, 'Edit everything') : undefined);
     const tabs = el('nav', {}, ['services', 'songs'].map(t => el('button', { 'aria-pressed': String(t === tab), onclick: () => { tab = t; draw(); } }, t[0].toUpperCase() + t.slice(1))));
     if (tab === 'services') {
       const l = [...r.services].sort((a, b) => (b.date || '').localeCompare(a.date || '') || a.name.localeCompare(b.name));

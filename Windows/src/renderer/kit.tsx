@@ -133,7 +133,8 @@ export function Menu({ at, items: all, close, inside }: { at: { x: number; y: nu
   useLayoutEffect(() => {
     const r = ref.current!.getBoundingClientRect(), right = at.x + (at.w ?? 0);
     setPos({ x: Math.max(4, right + r.width > innerWidth - 6 ? (at.w ? at.x - r.width : innerWidth - r.width - 6) : right), y: Math.max(4, Math.min(at.y, innerHeight - r.height - 6)) });
-    if (!inside) ref.current!.querySelector<HTMLElement>('input, button')?.focus();
+    // On a phone the box to find in would bring up the keyboard over the menu.
+    if (!inside) ref.current!.querySelector<HTMLElement>(matchMedia('(pointer: coarse)').matches ? 'button' : 'input, button')?.focus();
   }, [at.x, at.y]);
   useEffect(() => {
     if (inside) return;

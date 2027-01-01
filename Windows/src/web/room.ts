@@ -77,16 +77,27 @@ export class Room {
 
   /** Makes one change. They wait for each other, and for a computer that is syncing. Gives the service it was about. */
   change(c: Change, wait = 12_000): Promise<{ service: string; item?: string }> { const r = this.line.then(() => this.make(c, Date.now() + wait)); this.line = r.catch(() => {}); return r; }
-  private async make(c: Change, until: number): Promise<{ service: string; item?: string }> {
+  private make(c: Change, until: number) { return this.within(store => this.apply(store, c), until); }
+
+  /** The room's library, to change while nobody else can. It is kept between changes, and read again after somebody else made one. */
+  private own?: { key: string; store: Store };
+  private mine() {
+    const key = `${new Date().toDateString()} ${this.version()}`; if (this.own?.key === key && !this.own.store.unsaved) return this.own.store;
+    this.own = undefined; if (!whole(this.folder)) throw new Said(503, "The room's shared folder can't be read right now.");
+    const store = new Store(this.folder); if (store.unread || store.readOnly) throw new Said(503, "Part of this room couldn't be read, so nothing was changed.");
+    return store;
+  }
+  /** Runs `f` on the room as it is now, with nobody else changing it, and saves what it did. */
+  async within<T>(f: (store: Store) => T, until: number): Promise<T> {
     this.stamp(); let free: ReturnType<typeof hold>;
     while (typeof (free = hold(path.join(this.folder, LOCK), 'The web page')) === 'string') { if (Date.now() > until) throw new Said(409, `${free.split(' is syncing')[0]} is syncing with this room. Nothing was changed yet. Try again in a moment.`); await new Promise(r => setTimeout(r, 400)); }
     try {
       // Read again now that nobody else can change it, so nothing of theirs is written over.
-      const was = this.stamp(); if (!whole(this.folder)) throw new Said(503, "The room's shared folder can't be read right now.");
-      const store = new Store(this.folder); if (store.unread || store.readOnly) throw new Said(503, "Part of this room couldn't be read, so nothing was changed.");
-      const r = this.apply(store, c); store.saveNow();
+      const was = this.stamp(), store = this.mine(); store.changed = false; this.own = undefined;
+      const r = f(store); store.saveNow();
       if (store.unsaved) { const why = store.problems.at(-1) ?? ''; store.readOnly = true; store.close(); throw new Said(503, `The change couldn't be saved. ${why}`); }
       store.close(); if (store.changed) sign(path.join(this.folder, NOTE), { id: was.id, rev: M.uuid() });
+      this.own = { key: `${new Date().toDateString()} ${this.version()}`, store };
       return r;
     } finally { free.let(); }
   }

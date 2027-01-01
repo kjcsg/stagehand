@@ -2,6 +2,8 @@ import type { CommandName, Commands, Patch } from '../core/api.ts';
 import type { WallView } from '../core/view.ts';
 
 interface Bridge {
+  /** Where media comes from, when it isn't the app's own address for it. */
+  media?: string;
   call(name: string, ...args: unknown[]): Promise<any>;
   onPatch(f: (p: Patch) => void): () => void; onView(f: (v: WallView) => void): () => void;
   onMidi(f: (m: { port: string; bytes: number[] }) => void): () => void; midi(name: string, bytes: number[]): void;
@@ -14,4 +16,5 @@ export const call = <K extends CommandName>(name: K, ...args: Parameters<Command
 let turned: string[] = []; const hear = new Set<() => void>();
 export const turnedNow = (l: string[] = []) => { if (l.length === turned.length) return; turned = l; hear.forEach(f => f()); };
 export const onTurned = (f: () => void) => { hear.add(f); return () => void hear.delete(f); }, turnedBy = () => turned.length;
-export const mediaURL = (path: string) => `media://file/${encodeURIComponent(path)}${turned.includes(path) ? '?turned' : ''}`;
+export const stillURL = (id: string) => `${bridge.media ?? 'media://'}still/${id}`;
+export const mediaURL = (path: string) => `${bridge.media ?? 'media://'}file/${encodeURIComponent(path)}${turned.includes(path) ? '?turned' : ''}`;

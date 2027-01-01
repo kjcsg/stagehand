@@ -1,6 +1,6 @@
 // The windows for setting up outputs, and looks and layers.
 import { SYSTEM } from '../core/platform.ts';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { LibraryUndo, useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
 import { az } from '../core/sort.ts';
@@ -15,17 +15,19 @@ const RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
 const SIZES = ['1920 x 1080', '1280 x 720', '3840 x 2160', '2304 x 960', '1152 x 960', '1080 x 1920'];
 
 const MEDIA_FITS: { id: '' | M.MediaFit; title: string }[] = [{ id: '', title: 'As each one is set' }, { id: 'fit', title: 'Show all of it' }, { id: 'blur', title: 'Show all, blurred edges' }, { id: 'fill', title: 'Fill, cutting off the sides' }, { id: 'stretch', title: 'Stretch' }];
-export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: () => void; looks: () => void; stage: (id?: string) => void }) {
-  const show = s.show, surfaces = s.surfaces, setAll = (l: Surface[]) => void call('setSurfaces', l), one = (id: string, x: Partial<Surface>) => setAll(surfaces.map(y => (y.id === id ? { ...y, ...x } : y)));
-  const screen = (id: string, x: Partial<M.ScreenConfig>) => editShow({ screens: show.screens.map(y => (y.id === id ? { ...y, ...x } : y)) });
+/** Another computer's outputs, which are changed here and sent there. */
+export interface Away { put: (x: { surfaces: Surface[]; screens: M.ScreenConfig[] }) => void; top: ReactNode; foot: ReactNode }
+export function Outputs({ s, onClose, looks, stage, away }: { away?: Away; s: AppState; onClose: () => void; looks: () => void; stage: (id?: string) => void }) {
+  const show = s.show, surfaces = s.surfaces, setAll = (l: Surface[]) => void (away ? away.put({ surfaces: l, screens: show.screens }) : call('setSurfaces', l)), one = (id: string, x: Partial<Surface>) => setAll(surfaces.map(y => (y.id === id ? { ...y, ...x } : y)));
+  const screen = (id: string, x: Partial<M.ScreenConfig>) => { const screens = show.screens.map(y => (y.id === id ? { ...y, ...x } : y)); if (away) away.put({ surfaces, screens }); else editShow({ screens }); };
   const add = (kind: Surface['kind']) => setAll([...surfaces, { id: M.uuid(), name: nextName({ display: 'New Display', ndi: 'New NDI', window: 'New Test Window' }[kind], surfaces.map(o => o.name)), kind, on: true, width: 1920, height: 1080, fps: 60, keying: 'none', regions: [{ screenID: M.uuid(), x: 0, y: 0, w: 1920, h: 1080 }] }]);
-  const undoing = useUndo({ surfaces, looks: show.looks, screens: show.screens }, x => void call('setSurfaces', x.surfaces).then(() => call('editShow', { looks: x.looks, screens: x.screens })), undefined, 800);
+  const undoing = useUndo({ surfaces, looks: show.looks, screens: show.screens }, x => void (away ? away.put(x) : call('setSurfaces', x.surfaces).then(() => call('editShow', { looks: x.looks, screens: x.screens }))), undefined, 800);
   const ref = (v: string): DisplayRef | undefined => { const d = s.displays.find(x => String(x.id) === v); return d && refOf(d); };
   /** The one an output is set to, as it is connected now. */
   const found = (r?: DisplayRef) => r && choose(r, s.displays.map(d => ({ ...d, shown: d.name, name: d.system ?? d.name })), surfaces.flatMap(o => (o.kind === 'display' ? [o.display, o.keying === 'keyfill' ? o.keyDisplay : undefined] : [])).filter(x => x && x !== r) as DisplayRef[]);
   const rate = (o: Surface) => (o.kind === 'display' ? found(o.display)?.hz : o.fps) || 60;
   const resize = (o: Surface, w: number, h: number): Partial<Surface> => ({ width: w, height: h, regions: o.regions.map(r => ({ ...r, x: Math.round((r.x * w) / o.width), y: Math.round((r.y * h) / o.height), w: Math.round((r.w * w) / o.width), h: Math.round((r.h * h) / o.height) })) });
-  const displays = (value: DisplayRef | undefined, set: (d: DisplayRef) => void, label: string) => { const now = found(value); return <Pick label={label} value={now ? String(now.id) : value ? 'gone' : ''} set={v => { const d = ref(v); if (d) set(d); }} options={[{ id: '', title: 'Choose a display' }, ...s.displays.map(d => ({ id: String(d.id), title: `${d.name}${d.system ? ` (${d.system})` : ''}, ${d.width} × ${d.height}, ${d.hz} Hz${d.operator ? ' (this window is here)' : ''}` })), ...(value && !now ? [{ id: 'gone', title: `${s.prefs.displayNames?.[nameKey(value)] ?? value.name} (not connected)` }] : [])]} />; };
+  const displays = (value: DisplayRef | undefined, set: (d: DisplayRef) => void, label: string) => { const now = found(value); return <Pick label={label} value={now ? String(now.id) : value ? 'gone' : ''} set={v => { const d = ref(v); if (d) set(d); }} options={[{ id: '', title: 'Choose a display' }, ...s.displays.map(d => ({ id: String(d.id), title: `${d.name}${d.system ? ` (${d.system})` : ''}, ${d.width} × ${d.height}, ${d.hz} Hz${d.operator ? away ? ' (Stagehand\'s own window is here)' : ' (this window is here)' : ''}` })), ...(value && !now ? [{ id: 'gone', title: `${s.prefs.displayNames?.[nameKey(value)] ?? value.name} (not connected)` }] : [])]} />; };
   /** Cuts an output into equal parts. Parts it already has keep their names and their place in the looks. */
   const split = (o: Surface, across: number, down: number) => {
     const n = across * down, w = Math.floor(o.width / across), h = Math.floor(o.height / down), side = across === 3 ? ['Left', 'Center', 'Right'] : ['Left', 'Right'];
@@ -35,10 +37,11 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
   const shows = (r: Region) => { const c = show.screens.find(x => x.id === r.screenID); return c && <><Pick label={`${c.name} shows`} value={c.role} set={role => screen(c.id, { role })} options={[{ id: 'audience', title: 'Slides and media' }, { id: 'stage', title: 'A stage display' }]} />
     {c.role !== 'stage' && <><label>Media fit</label><Pick label={`${c.name}: media fit`} value={c.mediaFit ?? ''} set={v => screen(c.id, { mediaFit: v || undefined })} options={MEDIA_FITS} /></>}
     {c.role === 'stage' && <><Pick label={`${c.name}: default stage layout`} value={c.stageLayoutID ?? show.stageLayouts[0]?.id ?? ''} set={v => screen(c.id, { stageLayoutID: v })} options={az(show.stageLayouts).map(l => ({ id: l.id, title: l.name }))} /><button onClick={() => stage(c.stageLayoutID)}>Edit it…</button></>}</>; };
-  return <Dialog title="Outputs" size="wide" loose onClose={onClose} footer={<><Check label="All outputs on" on={s.outputsOn} set={v => void call('setOutputsOn', v)} />{undoing}<span className="grow" /><button onClick={looks}>Looks and layers…</button><button className="primary" onClick={onClose}>Done</button></>}>
-    <p className="muted">Each output is a cable or feed out of this computer. One can be split into parts, and each part then has its own picture, name and layers.</p>
+  return <Dialog title="Outputs" size="wide" loose onClose={onClose} footer={away ? <>{undoing}<span className="grow" />{away.foot}</> : <><Check label="All outputs on" on={s.outputsOn} set={v => void call('setOutputsOn', v)} />{undoing}<span className="grow" /><button onClick={looks}>Looks and layers…</button><button className="primary" onClick={onClose}>Done</button></>}>
+    {away?.top}
+    <p className="muted">Each output is a cable or feed out of {away ? 'that' : 'this'} computer. One can be split into parts, and each part then has its own picture, name and layers.</p>
     {[s.advice.rate, s.advice.apart].map(t => t && <p key={t} className="muted">{t}</p>)}
-    <DisplayNames s={s} />
+    {!away && <DisplayNames s={s} />}
     {surfaces.map(o => { const st = s.surfaceStates.find(x => x.id === o.id), parts = o.regions.length > 1, region = (i: number, x: Partial<Region>) => one(o.id, { regions: o.regions.map((r, k) => (k === i ? { ...r, ...x } : r)) }); return <section key={o.id} className="output" aria-label={o.name}>
       <div className="row"><input type="checkbox" aria-label="On" checked={o.on} onChange={e => one(o.id, { on: e.target.checked })} /><Name className="grow" label={o.kind === 'ndi' ? 'NDI name' : 'Output name'} value={o.name} set={name => one(o.id, { name })} /><span className={st?.open ? 'good' : 'muted'}>{st?.open ? 'Sending' : o.kind === 'display' && !o.display ? 'No display chosen' : 'Off'}</span><button className="danger" disabled={surfaces.length < 2} title={surfaces.length < 2 ? 'There has to be one' : undefined} onClick={() => { if (confirm(`Delete the output "${o.name}"? What the looks say about it goes too.`)) setAll(surfaces.filter(x => x.id !== o.id)); }}>Delete</button></div>
       <div className="row"><Field label="Kind"><Pick label="Kind" value={o.kind} set={kind => one(o.id, { kind, keying: kind === 'ndi' ? (o.keying === 'none' ? 'none' : 'alpha') : o.keying === 'none' ? 'none' : 'keyfill' })} options={[{ id: 'display', title: 'Display (HDMI and so on)' }, { id: 'ndi', title: 'NDI' }, { id: 'window', title: 'Test window' }]} /></Field>
@@ -50,13 +53,13 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
         {o.kind === 'ndi' && <Check label="Send sound" on={!!o.sound} set={sound => one(o.id, { sound })} />}
         {o.keying === 'keyfill' && <Field label="Fill colors"><Pick label="Fill colors" value={o.straight ? 'straight' : 'pre'} set={v => one(o.id, { straight: v === 'straight' })} options={[{ id: 'pre', title: 'Premultiplied' }, { id: 'straight', title: 'Straight' }]} /></Field>}
         {o.kind === 'display' && o.keying === 'keyfill' && <Field label="Key goes to">{displays(o.keyDisplay, keyDisplay => one(o.id, { keyDisplay }), 'Key goes to')}</Field>}</div>
-      {o.kind === 'display' && <p className="muted">{o.width} × {o.height}. A display runs at the size and refresh rate {SYSTEM} gives it. <button className="link" onClick={() => void call('displaySettings')}>Change them in {SYSTEM}</button></p>}
+      {o.kind === 'display' && <p className="muted">{o.width} × {o.height}. A display runs at the size and refresh rate {away ? 'the computer' : SYSTEM} gives it. {!away && <button className="link" onClick={() => void call('displaySettings')}>Change them in {SYSTEM}</button>}</p>}
       <div className="row top-row"><div className="map" style={{ aspectRatio: `${o.width} / ${o.height}` }}>{o.regions.map((r, i) => <span key={i} style={{ left: `${(r.x / o.width) * 100}%`, top: `${(r.y / o.height) * 100}%`, width: `${(r.w / o.width) * 100}%`, height: `${(r.h / o.height) * 100}%` }}>{r.name}</span>)}</div>
         <div className="grow">{o.regions.map((r, i) => <div key={r.screenID} className="region">{parts && <div className="row"><Name className="grow" label={`Name of part ${i + 1}`} value={r.name ?? ''} set={name => region(i, { name })} /><button className="quiet" aria-label={`Take out ${r.name}`} onClick={() => { if (confirm(`Take "${r.name}" off this output? What the looks say about it goes too.`)) one(o.id, { regions: o.regions.filter((_, k) => k !== i) }); }}>✕</button></div>}
           <div className="row"><label>Shows</label>{shows(r)}</div>
           {parts && <div className="row">{(['x', 'y', 'w', 'h'] as const).map((k, n) => <label key={k}>{['Left', 'Top', 'Width', 'Height'][n]}<Num late label={['Left', 'Top', 'Width', 'Height'][n]} value={r[k]} min={n < 2 ? 0 : 16} max={16384} set={v => region(i, { [k]: Math.round(v) })} /></label>)}</div>}</div>)}
           <div className="row"><MenuButton label="Split it ▾" items={() => [{ title: 'Left and right (2 × 1)', run: () => split(o, 2, 1) }, { title: 'Three across (3 × 1)', run: () => split(o, 3, 1) }, { title: 'Quarters (2 × 2)', run: () => split(o, 2, 2) }, { title: 'One picture, not split', off: !parts, run: () => split(o, 1, 1) }]} />{parts && <button onClick={() => one(o.id, { regions: [...o.regions, { screenID: M.uuid(), name: nextName('New Part', o.regions.map(r => r.name ?? '')), x: 0, y: 0, w: Math.round(o.width / 2), h: Math.round(o.height / 2) }] })}>Add a part</button>}</div></div></div>
-      <Adjust s={s} o={o} set={x => one(o.id, x)} />
+      <Adjust away={!!away} s={s} o={o} set={x => one(o.id, x)} />
       {st?.notes.map(n => <p key={n} className="error">{n}</p>)}</section>; })}
     <div className="row"><button onClick={() => add('display')}>Add a display</button><button onClick={() => add('ndi')}>Add NDI</button><button onClick={() => add('window')}>Add a test window</button></div>
     {s.ndi && <p className="error">{s.ndi}</p>}

@@ -2,7 +2,7 @@
 // on show now goes before what was asked for earlier, and before what ready.ts has made ahead of time.
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { MediaRef } from '../core/model.ts';
-import { call, mediaURL, onTurned, turnedBy } from './bridge.ts';
+import { call, mediaURL, stillURL, onTurned, turnedBy } from './bridge.ts';
 
 const WIDE = 800, AT_ONCE = 6, VIDEOS = 3, PATIENCE = 30_000;
 /** `whole` is for a file no small copy could be made of: it is shown as it is, or says it's missing. */
@@ -47,7 +47,7 @@ function next() {
     if (free < 1) return; if (j.on || (j.video && videos < 1)) continue;
     j.on = true; free--; if (j.video) videos--;
     void (async () => {
-      try { const b = await (j.video ? moment(j) : picture(j)); await call('keepStill', j.id, b); found(j.path, 'fine'); tell(j, { src: `media://still/${j.id}` }); } catch { const gone = (await call('still', j.path, j.at).catch(() => undefined))?.is === 'missing'; found(j.path, gone ? 'missing' : 'bad'); tell(j, gone ? { missing: true } : { whole: true }); if (gone) known.delete(j.key); }
+      try { const b = await (j.video ? moment(j) : picture(j)); await call('keepStill', j.id, b); found(j.path, 'fine'); tell(j, { src: stillURL(j.id) }); } catch { const gone = (await call('still', j.path, j.at).catch(() => undefined))?.is === 'missing'; found(j.path, gone ? 'missing' : 'bad'); tell(j, gone ? { missing: true } : { whole: true }); if (gone) known.delete(j.key); }
       next();
     })();
   }
@@ -58,7 +58,7 @@ export function makeStill(w: { key: string; path: string; video: boolean; at: nu
   return new Promise(ok => { const j = jobs.get(w.key) ?? { key: w.key, path: w.path, video: w.video, at: w.at, id, for: new Set<(s: Shown) => void>(), on: false }; j.ahead = true; (j.done ??= []).push(ok); jobs.set(w.key, j); next(); });
 }
 /** What looking for a file came to, when nothing has to be made. */
-makeStill.found = (key: string, path: string, r: { is: string; id?: string } | undefined, picture: boolean) => { if (!r) return; found(path, r.is === 'missing' ? 'missing' : 'fine'); if (picture && r.is === 'here') known.set(key, { src: `media://still/${r.id}` }); };
+makeStill.found = (key: string, path: string, r: { is: string; id?: string } | undefined, picture: boolean) => { if (!r) return; found(path, r.is === 'missing' ? 'missing' : 'fine'); if (picture && r.is === 'here') known.set(key, { src: stillURL(r.id!) }); };
 
 /** The small copy of a picture or video; nothing yet while it is being looked for or made. */
 export function useStill(m: MediaRef, at: number, on: boolean): Shown {
@@ -70,7 +70,7 @@ export function useStill(m: MediaRef, at: number, on: boolean): Shown {
       if (!live) return;
       found(m.path, r.is === 'missing' ? 'missing' : known.get(key)?.whole ? 'bad' : 'fine');
       if (r.is === 'missing') { known.delete(key); return show({ missing: true }); }
-      const src = `media://still/${r.id}`, k = known.get(key);
+      const src = stillURL(r.id), k = known.get(key);
       if (r.is === 'here') { known.set(key, { src }); return show({ src }); }
       if (k?.whole) return show(k);
       mine = jobs.get(key); if (mine) { mine.for.add(show); return; }

@@ -33,6 +33,7 @@ import { az, ordered } from '../core/sort.ts';
 import { nextName } from '../core/names.ts';
 import { Divider, useSizes } from './divider.tsx';
 import { StageEditor } from './stage.tsx';
+import { OutputsAway } from './away.tsx';
 import { Looks as LooksWindow, Outputs } from './windows.tsx';
 import { openMIDI } from './midi.ts';
 import { Settings } from './settings.tsx';
@@ -59,7 +60,7 @@ function App() {
   const [s, setS] = useState<AppState>(), [place, setPlace] = useState<Place>({ folder: 'Songs' }), [sel, setSel] = useState<Sel>(), [modal, setModal] = useState<Modal>(), [find, setFind] = useState('');
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[] }>(), [toast, setToast] = useState(''), [size, setSize] = useState(() => Number(localStorage.getItem('thumb')) || 230);
   const [page, setPage] = useState<string>(), [loose, setLoose] = useState<Loose[]>([]), [preview, setPreview] = useState(() => localStorage.getItem('preview') ?? undefined), [view, setView] = useState<(typeof VIEWS)[number]>('Slides'), [ask, setAsk] = useState<{ title: string; start?: string; label?: string; ok: (v: string) => void }>(), [shut, setShut] = useState<string[]>([]);
-  const show = (w: Loose) => setLoose(l => (l.includes(w) ? l : [...l, w])), hide = (w: Loose) => setLoose(l => l.filter(x => x !== w));
+  const [pane, setPane] = useState<'left' | 'middle' | 'right'>('left'), show = (w: Loose) => setLoose(l => (l.includes(w) ? l : [...l, w])), hide = (w: Loose) => setLoose(l => l.filter(x => x !== w));
   const folderSort = useSort('folders'), songSort = useSort('songs', { usual: 'az', date: 'by last change' }), serviceSort = useSort('services', { date: 'by its date' });
   const state = useRef(s), said = useRef<ReturnType<typeof setTimeout>>(undefined), findBox = useRef<HTMLInputElement>(null);
   state.current = s;
@@ -93,7 +94,7 @@ function App() {
   /** Opens a presentation in the middle; Next starts it when nothing is live. */
   const open = useCallback((next?: Sel, here = false) => {
     if (!here) { goTo.current = next?.item ?? next?.pid; setChosen([]); }
-    setSel(next);
+    setSel(next); if (next) setPane('middle');
     const x = state.current, list = x?.show.playlists.find(q => q.id === next?.playlist), i = list?.items.findIndex(q => q.id === next?.item) ?? -1;
     void call('focus', next && { presentationID: next.pid, index: 0, ...(i >= 0 ? { playlistID: next.playlist, itemIndex: i } : {}) });
   }, []);
@@ -112,6 +113,9 @@ function App() {
 
   useEffect(() => { const id = goTo.current; goTo.current = undefined; if (id) middle.current?.querySelector(`[data-item="${id}"]`)?.scrollIntoView({ block: 'start' }); });
 
+  // A part of the window that was hidden couldn't be moved to its place.
+  useEffect(() => { if (pane !== 'middle' || !sel || !s?.web) return; const t = setTimeout(() => middle.current?.querySelector(`[data-item="${sel.item ?? sel.pid}"]`)?.scrollIntoView({ block: 'start' }), 60); return () => clearTimeout(t); }, [pane]);
+
   const importSongs = async () => {
     const r = await call('importSongs').catch(e => { say(message(e)); return undefined; });
     if (r) report(r);
@@ -124,7 +128,8 @@ function App() {
   const came = (s as Patch | undefined)?.arrived; useEffect(() => { if (came) report(came); }, [came]);
   // Everything's small pictures are made ahead of time, a moment after the library opens or changes.
   const openList = s && 'service' in place ? s.show.playlists.find(q => q.id === place.service) : undefined;
-  useEffect(() => { if (!s) return; const t = setTimeout(() => prepare(s.show, s.presentations, openList), 1500); return () => clearTimeout(t); }, [s?.show, s?.presentations, openList?.id]);
+  // On a web page that would fetch the whole library over the network, so there they are made as they come into view.
+  useEffect(() => { if (!s || s.web) return; const t = setTimeout(() => prepare(s.show, s.presentations, openList), 1500); return () => clearTimeout(t); }, [s?.show, s?.presentations, openList?.id]);
   const playing = !!s && ([s.live.media, s.live.slide, s.live.announcement].some(Boolean)); useEffect(() => easeOff(playing), [playing]);
   useEffect(() => { if (s?.turning?.made.length) { turnedNow(s.turning.made); lookAgain(); } }, [s?.turning?.made.length]);
   useEffect(() => { let last = 0; const f = () => { if (Date.now() - last > 10_000) { last = Date.now(); lookAgain(); } }; addEventListener('focus', f); return () => removeEventListener('focus', f); }, []);
@@ -300,19 +305,20 @@ function App() {
   const over = (e: DragEvent) => { if (['text/pid', 'text/item'].some(t => e.dataTransfer.types.includes(t))) { e.preventDefault(); if (e.dataTransfer.types.includes('text/item')) e.dataTransfer.dropEffect = copies(e) ? 'copy' : 'move'; } };
   const toggle = (k: string) => setShut(l => (l.includes(k) ? l.filter(x => x !== k) : [...l, k]));
 
-  return <ClockOf value={clock}><div className="app" style={sizes.style} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => {
+  return <ClockOf value={clock}><div className="app" data-pane={pane} style={sizes.style} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={e => {
     if (!e.dataTransfer.files.length) return;
     e.preventDefault();
     void call('addFiles', [...e.dataTransfer.files].map(f => bridge.pathFor(f))).then(report, x => say(message(x)));
   }}>
     <header className="top"><strong>Stagehand</strong>
-      {s.rooms.list.length > 0 && <button className="room" title="Room" onClick={e => popup(e, [...s.rooms.list.map(r => ({ title: r.name, on: r.id === s.rooms.now, run: () => { if (r.id !== s.rooms.now) { say(`Opening ${r.name}…`); void call('roomOpen', r.id); } } })), { title: 'Rooms…', run: () => { setPage('Rooms'); show('settings'); } }])}>{s.rooms.list.find(r => r.id === s.rooms.now)?.name} ▾</button>}
-      <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }, { title: 'From Planning Center…', run: () => setModal('plan') }, { title: 'From SongSelect…', run: () => void call('songWindow', 'songselect') }, { title: 'From MultiTracks…', run: () => void call('songWindow', 'multitracks') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button><button className={s.ai.busy ? 'busy' : ''} onClick={() => show('ai')}>AI</button>
+      {s.rooms.list.length > 0 && <button className="room" title="Room" onClick={e => popup(e, [...s.rooms.list.map(r => ({ title: r.name, on: r.id === s.rooms.now, run: () => { if (r.id !== s.rooms.now) { say(`Opening ${r.name}…`); void call('roomOpen', r.id); } } })), { title: s.web ? 'All rooms and people…' : 'Rooms…', run: () => { if (s.web) location.href = '/'; else { setPage('Rooms'); show('settings'); } } }])}>{s.rooms.list.find(r => r.id === s.rooms.now)?.name} ▾</button>}
+      <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, s.web ? [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'Pictures, video or music…', run: () => void call('addMedia').catch(x => say(message(x))) }] : [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }, { title: 'From Planning Center…', run: () => setModal('plan') }, { title: 'From SongSelect…', run: () => void call('songWindow', 'songselect') }, { title: 'From MultiTracks…', run: () => void call('songWindow', 'multitracks') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button>{!s.web && <button className={s.ai.busy ? 'busy' : ''} onClick={() => show('ai')}>AI</button>}
       <span className="grow" /><Prepared turning={s.turning} open={() => { setPage('Media'); show('settings'); }} />
-      <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button title="Outputs, missing files, syncing and plugins, in one list" onClick={() => setModal('check')}>Check</button><button onClick={() => show('settings')}>Settings</button>
-      <OutputsMenu s={s} outputs={() => show('screens')} looks={() => show('looks')} stage={() => setModal({ stage: undefined })} /></header>
-    <div className="banners"><AgainBanner s={s} /><TrialBanner s={s} />{(s.library.readOnly || problem) && <div className={s.library.readOnly ? 'banner bad' : 'banner'} role="status">{s.library.readOnly && 'Changes are not being saved: this library was opened without saving. '}{problem}</div>}</div>
+      <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button>{!s.web && <button title="Outputs, missing files, syncing and plugins, in one list" onClick={() => setModal('check')}>Check</button>}<button onClick={() => show('settings')}>Settings</button>
+      {s.web ? <><button onClick={() => show('looks')}>Looks</button><button onClick={() => show('screens')}>Outputs</button></> : <OutputsMenu s={s} outputs={() => show('screens')} looks={() => show('looks')} stage={() => setModal({ stage: undefined })} />}</header>
+    <div className="banners">{s.web && <div className="banner web-note">Changes here go to the room's computer. What you put live shows only in your own preview.</div>}<AgainBanner s={s} /><TrialBanner s={s} />{(s.library.readOnly || problem) && <div className={s.library.readOnly ? 'banner bad' : 'banner'} role="status">{s.library.readOnly && 'Changes are not being saved: this library was opened without saving. '}{problem}</div>}</div>
 
+    {s.web && <nav className="panes" aria-label="Parts of the window">{([['left', 'Library'], ['middle', 'Slides'], ['right', 'More']] as const).map(([id, title]) => <button key={id} aria-pressed={pane === id} onClick={() => setPane(id)}>{title}</button>)}</nav>}
     <aside className="left"><section className="tree list" data-testid="tree">
       <div className="tree-head library"><button className="quiet" onClick={() => toggle('lib')}>{shut.includes('lib') ? '▸' : '▾'} Library</button>{folderSort.button}<button className="quiet" title="New library folder" onClick={() => makeFolder()}>+</button></div>
       {!shut.includes('lib') && folderSort.sort(folders, f => f).map(f => <button key={f} className={'folder' in place && place.folder === f ? 'picked' : ''} onClick={() => setPlace({ folder: f })} onDragOver={over} onDrop={e => { const x = s.presentations.find(y => y.id === e.dataTransfer.getData('text/pid')); if (x) { e.preventDefault(); file(x, f); } }}
@@ -346,12 +352,13 @@ function App() {
         })}{!run.items.length && <p className="muted pad">This service is empty. Drag presentations into it on the left.</p>}</>
         : <div data-item={p!.id}><Block key={p!.id} p={p!} show={lib} picked lone liveAt={liveIn(p!.id)} more={live?.presentationID === p!.id ? more : 0} turn={live?.presentationID === p!.id ? s.live.slideTurn : s.live.announceTurn} size={size} fire={fire} act={act} tools={<ViewButtons set={setView} />} /></div>}</div>
       <div className="row bottom"><TransitionBar show={lib} p={p} /><span className="grow" /><input type="range" aria-label="Slide size" title="Slide size" min={150} max={520} value={size} onChange={e => setSize(Number(e.target.value))} /></div></>
-      : <div className="empty"><h1>Pick a song or service item</h1><p>Click a slide to put it live. Space or the right arrow goes to the next slide, F3 clears the slide, F1 clears everything. Right-click almost anything for more.</p></div>}</main>
+      : <div className="empty"><h1>Pick a song or service item</h1><p>Click a slide to put it live. Space or the right arrow goes to the next slide, F3 clears the slide, F1 clears everything. Right-click almost anything for more{s.web && ', or hold a finger on it'}.</p></div>}</main>
 
     <aside className="right"><Monitor s={s} shows={preview} setShows={setPreview} edit={stage => setModal({ stage })} /><Clears s={s} /><Looks s={s} /><Divider of="picture" name="Preview height" measure=".monitor-picture" set={sizes.set} /><Tools s={s} menu={popup} toast={say} inputs={() => { setPage('Inputs'); show('settings'); }} /><Divider of="right" name="Preview and media width" measure=".right" back set={sizes.set} /></aside>
     {s.test.on && s.test.pattern === 'sync' && <Clicks device={s.prefs.soundDevice} />}<Music m={s.live.audio} paused={s.live.audioPaused} level={s.prefs.musicVolume} device={s.prefs.soundDevice} mix={mixOf(s.prefs, s.surfaces, s.outputsOn, 'music')} />
     {loose.includes('ai') && <AIWindow s={s} seeing={{ presentation: sel?.pid, service: sel?.playlist ?? ('service' in place ? place.service : undefined) }} settings={() => { setPage('AI'); show('settings'); }} onClose={() => hide('ai')} />}
-    {loose.includes('screens') && <Outputs s={s} onClose={() => hide('screens')} looks={() => show('looks')} stage={stage => setModal({ stage })} />}
+    {loose.includes('screens') && s.web && <OutputsAway s={s} onClose={() => hide('screens')} looks={() => show('looks')} stage={stage => setModal({ stage })} />}
+    {loose.includes('screens') && !s.web && <Outputs s={s} onClose={() => hide('screens')} looks={() => show('looks')} stage={stage => setModal({ stage })} />}
     {loose.includes('looks') && <LooksWindow s={s} onClose={() => hide('looks')} stage={stage => setModal({ stage })} />}
     {loose.includes('settings') && <Settings key={page} start={page} s={s} say={say} importSongs={importSongs} importPro={() => setModal('pro')} plan={() => setModal('plan')} onClose={() => hide('settings')} screens={() => show('screens')} looks={() => show('looks')} />}
     {modal === 'new' && <NewSong folder={'folder' in place ? place.folder : undefined} onClose={() => setModal(undefined)} onMade={pid => { setModal(undefined); open({ pid }); }} />}

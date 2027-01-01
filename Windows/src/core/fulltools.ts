@@ -22,7 +22,7 @@ export interface FullApp {
   };
 }
 /** Not for the AI, whatever it was given: its own permissions, the keys, its own chat, and letting a plugin in or switching one on. */
-export const closed = (name: string) => /^(ai[A-Z]|setKey$|state$|musicClock$|keepStill$|learn$|plugin(Add|Get|On)$|update[A-Z]|setup[A-Z])/.test(name);
+export const closed = (name: string) => /^(ai[A-Z]|setKey$|state$|musicClock$|keepStill$|learn$|plugin(Add|Get|On)$|update[A-Z]|setup[A-Z]|place[A-Z])/.test(name);
 
 const KEEP = 'What is given is laid over what is there, and null takes a field away. In a list of things with ids, the ones given by id are changed, ones without an id are added, and the rest stay. {"id": "…", "remove": true} takes one out. A list further in is replaced as a whole.';
 /** A list with some of its things changed, added or taken out. */
@@ -83,6 +83,7 @@ export function fullTools(app: FullApp): Tool[] {
     tool('app_command', 'Does anything the app\'s own window can ask for: turn outputs on, import, back up, restore, sync, test pictures, rooms, Bibles, Planning Center, unused media and so on. app_help lists them with what they take. Some open a window for the person to choose a file in, and wait for them. roomOpen starts the app again, which ends this chat.',
       { name: text('Such as setOutputsOn'), args: { type: 'array', description: 'What it takes, in order' } }, ['name'], async (_, i) => {
         if (!app.commands.includes(i.name) || closed(i.name)) throw new Error(`There is no command ${i.name} for you. app_help lists them.`);
+        if (i.name === 'setPrefs' && i.args?.[0] && 'sync' in i.args[0]) throw new Error('Syncing is set up by the person, in Settings, Sync.');
         if (i.name === 'setPrefs' && i.args?.[0] && 'ai' in i.args[0]) throw new Error("The AI's own settings are the person's to change, in Settings, AI.");
         const r = await app.command(i.name, i.args ?? []); return { text: r === undefined ? 'Done.' : show(outward(r)), did: `Used ${i.name} in the app` };
       }),

@@ -15,7 +15,8 @@
 - [ ] Reversed and blurred letters appear only once a fade has ended
 - [x] Click-by-click builds
 - [x] Services changed from a phone or tablet (`web/README.md`)
-- [ ] On that page: words and arrangements of songs, new songs pasted in, and pictures and video sent from the phone
+- [x] The whole of Stagehand's window in a browser, for a shared room: slides, themes, stage layouts, looks, media, and the outputs of a room's computer that allows it
+- [ ] In that window: Bibles other than the King James, backups, Planning Center and ProPresenter import, which are done on a room's computer
 - [x] Undoing a move of the slide that is live shows the slide that takes its place, not the one that went back
 - [ ] Turned boxes from ProPresenter, and theme backgrounds past the 16:9 area on other shapes
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
@@ -27,6 +28,7 @@
 
 - [ ] Plugins: one added from the list on GitHub, and projectors turned on and off with it
 - [ ] Rooms on a real shared folder: several, each from its own computer, and one opened from another computer. Restarting into another room on Windows and on a Mac
+- [ ] The web page on a real server: its container, an iPhone and an iPad in Safari, an Android phone, and large videos sent to it
 - [ ] Key and fill on a real switcher, frame for frame
 - [ ] The upper third on the left and right LED walls, spread to their shape
 - [ ] LED wall: one 2304 x 960 NDI feed split into left and right, and NDI sound

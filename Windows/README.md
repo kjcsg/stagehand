@@ -30,7 +30,7 @@ Before version 0.8.0 it was called Church Screens. Settings, libraries, shared f
 - A remote for phones and tablets, MIDI and OSC. All off until turned on in Settings
 - Cameras, capture cards and NDI as inputs, playlists of music, sound routing and delay, and corner pin and color for each output
 - Rooms: one computer can hold several, each with its own library, shared folder and outputs, and take a room that another computer shares (`src/main/rooms.ts`)
-- A web page for phones and tablets that changes the services of shared rooms, run on the server they are on (`web/README.md`)
+- A web page where any phone, tablet or computer can work on shared rooms, run on the server they are on (`web/README.md`)
 - Syncing between computers through a shared folder. When two change the same thing, both are kept
 - Words that shrink, grow or stay as set, or a box that takes their height; margins, line height and paragraph spacing; lines joined or split; letters filled with a picture or video, cut out, or showing what is behind them reversed or blurred
 - Timers that change color at times you set, and stop at zero or keep counting

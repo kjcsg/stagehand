@@ -12,8 +12,8 @@ export class Stills {
   constructor(dir: string, find: (p: string) => Promise<string | undefined>) { this.dir = dir; this.find = find; void this.trim(); }
   file(id: string) { return /^[0-9a-f]{32}$/.test(id) ? path.join(this.dir, `${id}.webp`) : undefined; }
   /** Which small copy goes with a file as it is now. A file that has changed has another one. */
-  async look(p: string, at: number): Promise<Still> {
-    const file = await this.find(p); if (!file) return { is: 'missing' };
+  async look(p: string, at: number, find = this.find): Promise<Still> {
+    const file = await find(p); if (!file) return { is: 'missing' };
     try {
       const s = await fs.promises.stat(file), id = createHash('sha256').update(JSON.stringify([file, s.size, s.mtimeMs, Number(at) || 0])).digest('hex').slice(0, 32);
       return { is: await fs.promises.access(this.file(id)!).then(() => 'here' as const, () => 'make' as const), id };

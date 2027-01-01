@@ -52,7 +52,7 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   /** Where video sound and music come out, when it isn't simply left and right. */
   routes?: { video?: Route; music?: Route };
   /** The folder this computer keeps in step with. */
-  sync?: { folder: string; auto: boolean; at?: number; /** The library it is for. Another one opened on this computer isn't synced with it. */ library?: string };
+  sync?: { folder: string; auto: boolean; at?: number; /** The library it is for. Another one opened on this computer isn't synced with it. */ library?: string; /** The web page may change this computer's outputs. Only the person here turns it on. */ outputs?: boolean };
   /** The AI: which way it is reached, which model, and whether it may run the screens. */
   ai?: AIPrefs;
   /** What works video out. It counts from the next start. */
@@ -101,7 +101,13 @@ export interface AppState {
   again?: { what: string; at: number };
   /** A newer version, once one is found. */
   update?: Update;
+  /** The window is a web page, and this person has it open. It has no outputs or equipment, and what is put live shows only in its own preview. */
+  web?: { person: string; places: Place[] };
 }
+/** How a computer's outputs are set up, as it lets the web page see and change them. `rev` goes with exactly this. */
+export interface Place { device: string; name: string; at: number; rev: string; surfaces: Surface[]; screens: ScreenSetup[]; displays: DisplayInfo[]; states: SurfaceState[]; /** What came of the last change. */ news?: { at: number; text: string; bad?: boolean }; /** A change that it hasn't taken yet. */ asked?: { at: number; from: string; rev: string; surfaces: Surface[]; screens: ScreenSetup[] } }
+/** What an output's part shows, which belongs to the computer and not to the looks. */
+export type ScreenSetup = Pick<M.ScreenConfig, 'id' | 'name' | 'role' | 'mediaFit' | 'stageLayoutID' | 'width' | 'height'>;
 /** Playable copies being made of videos this kind of app can't play. `failed` says why, by path. */
 export interface Turning { left: number; done: number; of: number; made: string[]; failed: Record<string, string> }
 /** A change to part of the state; presentations come one at a time. */
@@ -144,6 +150,8 @@ export interface Commands {
   undo(): void;
   redo(): void;
   setSurfaces(s: Surface[]): void;
+  /** From the web page: leaves outputs for a room's computer to take, or takes that back. `rev` is what the person was looking at. */
+  placeAsk(device: string, rev: string, surfaces: Surface[], screens: ScreenSetup[]): void; placeStop(device: string): void;
   setScreenOn(screenID: string, on: boolean): void;
   displaySettings(): void;
   /** A name of one's own for a display; an empty one gives it the system's back. */

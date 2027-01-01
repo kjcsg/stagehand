@@ -3,6 +3,7 @@ import { mayRecord } from './mac.ts';
 import { bring, look, onDisk, openFile, openFolder, place, type ProSource } from './pro.ts';
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
 import fs from 'node:fs';
+import { Afar } from './afar.ts';
 import os from 'node:os';
 import path from 'node:path';
 import * as M from '../core/model.ts';
@@ -65,7 +66,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
 const feeds = new Feeds();
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, stills: Stills, turner: Turner, plugins: Plugins, updater: Updater, updating = false, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, afar: Afar, ai: AI, stills: Stills, turner: Turner, plugins: Plugins, updater: Updater, updating = false, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -200,10 +201,21 @@ async function start() {
 
   sync = new Sync({
     store: () => store, hub: () => shared()?.folder, auto: () => !!shared()?.auto, changed: () => push({}),
-    busy: () => { const l = live.state; return outputs.states().some(o => o.open) && !!(l.slide || l.media || l.announcement || l.audio); },
+    busy: () => showing(),
     done: at => { if (settings.prefs.sync) { settings.prefs = { ...settings.prefs, sync: { ...settings.prefs.sync, at } }; saveSettings(); } },
     rename: ids => { live.setFocus(undefined); settings.surfaces = swap(settings.surfaces, ids); settings.screensOff = swap(settings.screensOff, ids); saveSettings(); },
   });
+  afar = new Afar({
+    hub: () => (shared()?.outputs && !store.readOnly ? shared()!.folder : undefined), device: () => settings.prefs.device ?? '', name: os.hostname(), busy: () => showing(),
+    now: () => ({ surfaces: settings.surfaces, screens: store.show.screens, displays: outputs.displays(), states: outputs.states() }),
+    use: (surfaces, screens, from) => {
+      note('Outputs changed from the web page'); setSurfaces(surfaces); const by = new Map(screens.map(x => [x.id, x]));
+      store.editShow({ screens: store.show.screens.map(x => { const w = by.get(x.id); return w ? { ...x, role: w.role ?? x.role, mediaFit: w.mediaFit, stageLayoutID: w.stageLayoutID } : x; }) }, false);
+      push({ say: `${from} changed this computer's outputs from the web page.` }); if (shared()?.auto) void sync.run();
+    },
+  });
+  // Another place's outputs, opened here to look at, aren't this computer's.
+  setInterval(() => { if (!settings.trial) void afar.look(); }, 5000);
   ai = new AI({
     store, live, prefs: () => settings.prefs.ai ?? {}, secret, folder: folderFor(app.getPath('userData')), version: app.getVersion(), bin: f => shell.trashItem(f), changed: s => push({ ai: s }),
     scripture: (id, ref) => bibles.scripture(id ?? settings.prefs.bible ?? 'KJV', ref, false), bibles: () => bibles.list(), full: (stop, within) => ({
@@ -243,6 +255,9 @@ const keeper = (() => {
     close() { closed = true; clearTimeout(t); gone(); },
   };
 })();
+
+/** Something is on this computer's outputs, or heard from it. */
+const showing = () => { const l = live.state; return outputs.states().some(o => o.open) && !!(l.slide || l.media || l.announcement || l.audio); };
 
 /** The shared folder, if it was chosen for the library that is open. Syncing any other would mix the two. */
 const shared = () => { const y = settings.prefs.sync; return y?.library && sameFolder(y.library, store.root) ? y : undefined; };
@@ -293,6 +308,13 @@ let setupFile: Setup | undefined;
 const setupNow = (): Setup => ({ stagehandSetup: 1, name: rooms().list.find(r => r.id === settings.room)?.name ?? 'Stagehand', saved: new Date().toISOString(), surfaces: settings.trial?.surfaces ?? settings.surfaces, screensOff: settings.trial?.screensOff ?? settings.screensOff, prefs: shareable(settings.prefs), plugins: plugins.list().map(p => ({ id: p.id, name: p.name, values: p.values })) });
 /** The outputs are this computer's alone, so the library keeps its screens and looks as they are. */
 function putOutputs(surfaces: Surface[], screensOff: string[]) { settings.surfaces = surfaces; settings.screensOff = screensOff; saveSettings(); arrange(); outputs.sync(); push({}); }
+function setSurfaces(s: Surface[]) {
+  const ids = (l: Surface[]) => l.flatMap(o => o.regions.map(r => r.screenID)), now = new Set(ids(s)), gone = ids(settings.surfaces).filter(id => !now.has(id));
+  settings.surfaces = s; saveSettings();
+  // Closing one of another place's test windows takes nothing out of the library.
+  if (gone.length && !settings.trial) { arranging = true; try { store.editShow(without(store.show, gone), false); } finally { arranging = false; } }
+  arrange(); outputs.sync(); push({});
+}
 function endTrial() { const t = settings.trial; if (!t) return; delete settings.trial; putOutputs(t.surfaces, t.screensOff); }
 function goTo(id: string) { if (id === settings.room || !settings.rooms?.some(r => r.id === id && r.kept)) return; endTrial(); goingTo = id; win?.close(); }
 
@@ -545,13 +567,7 @@ function handleCommands() {
     undo: () => through(() => store.undo()), redo: () => through(() => store.redo()),
     playback: x => live.playback(x),
     mediaLength: (p, n) => live.mediaLength(p, n), musicClock: x => live.musicClock(x), pauseAudio: audioPaused => live.pauseAudio(audioPaused),
-    setSurfaces: s => {
-      const ids = (l: Surface[]) => l.flatMap(o => o.regions.map(r => r.screenID)), now = new Set(ids(s)), gone = ids(settings.surfaces).filter(id => !now.has(id));
-      settings.surfaces = s; saveSettings();
-      // Closing one of another place's test windows takes nothing out of the library.
-      if (gone.length && !settings.trial) { arranging = true; try { store.editShow(without(store.show, gone), false); } finally { arranging = false; } }
-      arrange(); outputs.sync(); push({});
-    },
+    setSurfaces, placeAsk: () => { throw new Error('That is for the web page.'); }, placeStop: () => {},
     setScreenOn: (id, on) => { settings.screensOff = [...settings.screensOff.filter(x => x !== id), ...(on ? [] : [id])]; saveSettings(); outputs.sync(); push({}); },
     nameDisplay: (id, name) => {
       const d = outputs.displays().find(x => x.id === id), { [d ? nameKey(d) : '']: _, ...rest } = settings.prefs.displayNames ?? {}; if (!d) return;

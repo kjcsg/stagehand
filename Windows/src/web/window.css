@@ -1,0 +1,34 @@
+
+/* Stagehand's own window as a web page. */
+.web { -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; overscroll-behavior: none; } .web .wait { padding: 30vh 20px; text-align: center; color: var(--muted); }
+body.web, .web #root { height: 100dvh; } .web .app { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.web-line { position: fixed; inset: auto 0 calc(12px + env(safe-area-inset-bottom)); margin: auto; width: fit-content; max-width: 90vw; z-index: 1000; background: #3a3118; border: 1px solid #6b5a2b; border-radius: 8px; padding: 9px 16px; box-shadow: 0 8px 30px rgb(0 0 0 / .5); }
+.web-ghost { position: fixed; left: 0; top: 0; z-index: 2000; pointer-events: none; max-width: 60vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: var(--accent); color: #0d1b18; border-radius: 6px; padding: 6px 12px; font-weight: 650; }
+.web-note { color: var(--muted); background: none; border-bottom: 1px solid var(--line); font-size: 13px; }
+.web .panes { display: none; }
+.web .handle, .web .pin button, .web .transport .edge { touch-action: none; }
+/* Room for a finger, without changing what a mouse sees. */
+@media (pointer: coarse) {
+  .web button, .web select, .web input:not([type=checkbox]):not([type=range]) { min-height: 36px; } .web .list button { padding-top: 8px; padding-bottom: 8px; } .web input, .web select, .web textarea { font-size: 16px; }
+  .web .menu button, .web .row-button, .web .layer-item { min-height: 42px; } .web .handle::after { content: ''; position: absolute; inset: -120%; } .web .divider { display: none; } .web input[type="checkbox"] { width: 20px; height: 20px; }
+}
+/* A tablet: the picture that is worked on gets what the lists beside it can spare. */
+@media (min-width: 821px) and (max-width: 1300px) { .web .editor { grid-template-columns: 110px 190px minmax(0, 1fr) 280px; } .web .editor.stage-editor { grid-template-columns: 160px 180px minmax(0, 1fr) 290px; } .web .editor.three { grid-template-columns: 200px minmax(0, 1fr) 300px; } .web .size-bar .row > .muted { display: none; } .web .size-bar select { min-width: 0; flex: 1; } }
+/* One part at a time. */
+@media (max-width: 820px) {
+  .web .app { grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: "top" "banner" "part" "panes"; }
+  .web .app > .left, .web .app > main, .web .app > .right { grid-area: part; display: none; border: 0; min-width: 0; } .web .app[data-pane="left"] > .left, .web .app[data-pane="middle"] > main { display: flex; } .web .app[data-pane="right"] > .right { display: block; overflow-y: auto; }
+  .web .panes { grid-area: panes; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 6px; } .web .panes button { flex: 1; min-height: 44px; }
+  .web .top { overflow-x: auto; scrollbar-width: none; } .web .top > * { flex-shrink: 0; } .web .top strong, .web .top .grow { display: none; } .web .room { max-width: 44vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .web main > .bottom { display: none; } .web .size-bar .muted { display: none; } .web .size-bar select { min-width: 0; flex: 1; } .web .editor.stage-editor .layers + .layers { order: 2; } .web .editor.stage-editor .props { order: 2; }
+  .web .right .tab-body { overflow: visible; max-height: none; } .web .monitor-picture { --picture: 30vh; }
+  .web dialog { width: 100vw; max-width: 100vw; max-height: 100dvh; } .web dialog.wide, .web dialog.full { width: 100vw; height: 100dvh; border: 0; border-radius: 0; margin: 0; } .web dialog footer { flex-wrap: wrap; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); } .web dialog footer .muted { display: none; } .web dialog header { padding: 8px 12px; } .web .dialog-body { padding: 8px 12px 14px; overflow-x: hidden; }
+  .web .split, .web .gallery, .web .times { grid-template-columns: minmax(0, 1fr); } .web .theme-grid, .web .long-list { width: auto; }
+  .web .settings { display: flex; flex-direction: column; height: auto; gap: 10px; } .web .settings nav { display: flex; gap: 6px; overflow-x: auto; flex-shrink: 0; padding: 0 0 6px; } .web .settings nav input { display: none; } .web .settings nav button { flex-shrink: 0; width: auto; margin: 0; }
+  /* An editor is one long page, with the picture staying in sight above what changes it. */
+  .web .editor, .web .editor.two, .web .editor.three, .web .editor.stage-editor { display: flex; flex-direction: column; height: auto; gap: 10px; } .web .editor > * { overflow: visible; min-height: auto; flex-shrink: 0; max-width: 100%; }
+  .web .editor .strip { display: flex; gap: 8px; overflow-x: auto; order: 0; } .web .editor .strip .slide { width: 108px; flex-shrink: 0; margin: 0; }
+  .web .editor .stage-side { order: 1; position: sticky; top: -8px; z-index: 5; background: var(--panel); height: 46vh; display: flex; flex-direction: column; padding-bottom: 8px; border-bottom: 1px solid var(--line); } .web .editor .props { order: 2; } .web .editor .layers { order: 3; }
+  .web .output .top-row { flex-direction: column; align-items: stretch; } .web .output .top-row > * { width: 100%; max-width: 100%; } .web .region .row { flex-wrap: wrap; } .web .region select { flex: 1 1 auto; min-width: 96px; } .web .region input { min-width: 0; flex: 1; } .web .adjust .pin-room { overflow: auto; } .web .pin button { min-height: 0; }
+  .web .browse { flex-direction: column; height: auto; } .web .browse > .browse-folders { flex: none; max-height: 26vh; }
+}

@@ -12,7 +12,7 @@ import { nextName } from '../core/names.ts';
 import type { AppState, Surface } from '../core/api.ts';
 import { mixOf, type Mix } from '../core/mix.ts';
 import { leave, route } from './mix.ts';
-import { bridge, call } from './bridge.ts';
+import { bridge, call, mediaURL } from './bridge.ts';
 import { describe, MacroEditor } from './actions.tsx';
 import { MediaInspector } from './inspector.tsx';
 import { useOther } from './pickmedia.tsx';
@@ -85,7 +85,7 @@ function MediaBin({ s, menu, toast, inputs }: { s: AppState; menu: PopMenu; toas
   const rename = (f: string) => setAsk({ title: 'Rename folder', start: f, ok: v => { editShow({ mediaFolders: folders.map(x => (x === f ? v : x)), media: items.map(m => (m.folder === f ? { ...m, folder: v } : m)) }); if (here === f) setFolder(v); } });
   const dropOn = (f?: string) => (e: React.DragEvent) => { const id = e.dataTransfer.getData('text/media'), m = items.find(x => x.id === id); if (m) { e.preventDefault(); e.stopPropagation(); change(m, { folder: f }); } };
   const over = (e: React.DragEvent) => { if (e.dataTransfer.types.includes('text/media')) e.preventDefault(); }, inspected = items.find(m => m.id === open);
-  return <><div className="row bar"><button onClick={() => void call('addMedia').then(l => { if (here && l.length) editShow({ media: [...items, ...l.filter(m => !items.some(x => x.path === m.path))].map(m => (l.some(x => x.path === m.path) ? { ...m, folder: here } : m)) }); }, e => toast(message(e)))}>Add…</button><button onClick={inputs} title="Cameras, capture cards and NDI">Camera…</button><button onClick={() => make()}>New folder</button><input className="grow" type="search" placeholder="Find" aria-label="Find media" value={find} onChange={e => setFind(e.target.value)} />{by.button}</div>
+  return <><div className="row bar"><button onClick={() => void call('addMedia').then(l => { if (here && l.length) editShow({ media: [...items, ...l.filter(m => !items.some(x => x.path === m.path))].map(m => (l.some(x => x.path === m.path) ? { ...m, folder: here } : m)) }); }, e => toast(message(e)))}>Add…</button>{!s.web && <button onClick={inputs} title="Cameras, capture cards and NDI">Camera…</button>}<button onClick={() => make()}>New folder</button><input className="grow" type="search" placeholder="Find" aria-label="Find media" value={find} onChange={e => setFind(e.target.value)} />{by.button}</div>
     {here !== undefined && !words.length && <button className="quiet" onDragOver={over} onDrop={dropOn(undefined)} onClick={() => setFolder(undefined)}>‹ All media</button>}{here !== undefined && !words.length && <b> {here}</b>}
     {!items.length && <p className="muted">Drop pictures, video or music here. They're copied into the library, so they're there on every computer that opens it.</p>}
     <div className="media-grid">{here === undefined && !words.length && folders.map(f => { const l = items.filter(m => m.folder === f); return <button key={f} className="media-item folder" onClick={() => setFolder(f)} onDragOver={over} onDrop={dropOn(f)} onContextMenu={e => menu(e, [{ title: 'Rename…', run: () => rename(f) }, { title: 'Remove the folder, keep its media', danger: true, run: () => editShow({ mediaFolders: folders.filter(x => x !== f), media: items.map(m => (m.folder === f ? { ...m, folder: undefined } : m)) }) }])}><span className="media-thumb stack">{l.filter(m => m.kind !== 'audio').slice(0, 4).map(m => <span key={m.id}><Media m={m} small live={false} /></span>)}</span><span className="media-name">▸ {f} ({l.length})</span></button>; })}
@@ -185,7 +185,7 @@ export function Music({ m, paused, level, device, mix }: { m?: M.MediaRef; pause
   const box = useRef<HTMLDivElement>(null), now = useRef<HTMLAudioElement>(null), key = m && m.id + m.path;
   useEffect(() => {
     if (!m) return;
-    const a = Object.assign(new Audio(), { crossOrigin: 'anonymous', src: `media://file/${encodeURIComponent(m.path)}` }), full = Math.min(1, (m.adjust?.volume ?? 1) * level);
+    const a = Object.assign(new Audio(), { crossOrigin: 'anonymous', src: mediaURL(m.path) }), full = Math.min(1, (m.adjust?.volume ?? 1) * level);
     a.loop = m.loop; a.volume = full; now.current = music.el = a; box.current!.append(a);
     a.onended = () => bridge.ended('audio', m.id);
     a.onerror = () => bridge.ended('audio', m.id);
