@@ -1,14 +1,24 @@
 // Plugins: the page in Settings where they are added and set up, and the tab with what they show.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../core/api.ts';
-import type { PanelRow, PluginInfo, ShopPlugin } from '../core/plugins.ts';
+import type { PanelRow, PluginInfo, ShopPlugin, Values } from '../core/plugins.ts';
 import { newer } from '../core/version.ts';
 import { call } from './bridge.ts';
 import { Card, Row } from './card.tsx';
 import { message } from './kit.tsx';
-import { PluginFields } from './pluginfields.tsx';
+import { PluginFields, type Change } from './pluginfields.tsx';
 
 const state = (p: PluginInfo) => (p.error ? p.error : p.state === 'starting' ? 'Starting…' : p.state === 'running' ? 'On' : 'Off');
+
+/** A plugin's settings. Each change goes on top of the last one made here, not on what the app has told since. */
+function Setup({ p, save }: { p: PluginInfo; save: (v: Values) => Promise<void> }) {
+  const [shown, setShown] = useState(p.values), latest = useRef(p.values), going = useRef(0), told = JSON.stringify(p.values);
+  const take = (v: Values) => { latest.current = v; setShown(v); };
+  // While something is on its way, what the app tells is from before it.
+  useEffect(() => { if (!going.current) take(p.values); }, [told]);
+  const set: Change = f => { take(f(latest.current)); going.current++; void save(latest.current).catch(() => {}).finally(() => { going.current--; }); };
+  return <PluginFields fields={p.settings} values={shown} settings={p.settings} all={shown} set={set} />;
+}
 
 export function PluginsPage({ s, say }: { s: AppState; say: (t: string) => void }) {
   const [open, setOpen] = useState<string>(), [error, setError] = useState(''), [busy, setBusy] = useState(false), [shop, setShop] = useState<ShopPlugin[]>();
@@ -20,7 +30,7 @@ export function PluginsPage({ s, say }: { s: AppState; say: (t: string) => void 
       <Row title={`${p.name} ${p.version}`} note={<>{p.description}<br />{p.error ? <span className="error">{p.error}</span> : state(p)}. By {p.author}{p.folder && `. Used from ${p.folder}`}</>}><button aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? undefined : p.id)}>{open === p.id ? 'Close' : 'Set up'}</button>
         <label className="switch"><input type="checkbox" aria-label={`Use ${p.name}`} checked={p.on} onChange={e => run(call('pluginOn', p.id, e.target.checked))} /><i /></label></Row>
       {open === p.id && <div className="plugin-open">
-        <PluginFields fields={p.settings} values={p.values} settings={p.settings} all={p.values} set={v => run(call('pluginSet', p.id, v))} />
+        <Setup p={p} save={v => { const f = call('pluginSet', p.id, v); run(f); return f; }} />
         {p.actions.length > 0 && <p className="muted">It can: {p.actions.map(a => a.title).join(', ')}. Add these to a macro or slide under Add an action.</p>}
         <p className="muted">{p.may.length ? `It may: ${p.may.join('. ')}.` : 'It may not connect to anything or run the screens.'}</p>
         <details><summary>Log</summary><pre className="plugin-log">{p.log.join('\n') || 'Nothing yet.'}</pre></details>

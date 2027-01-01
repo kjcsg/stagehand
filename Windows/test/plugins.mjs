@@ -79,7 +79,11 @@ try {
     for (const [name, v] of [['Name', 'Pretend one'], ['Address', '127.0.0.1'], ['Port', String(port)], ['PJLink password', PASS]]) { const i = box.getByLabel(name, { exact: true }); await i.fill(v); await i.blur(); await new Promise(r => setTimeout(r, 300)); }
     await until(async () => (await plugin('projector-power')).panel[0]?.note === 'Off'); await page.screenshot({ path: path.join(shots, 'plugins-settings.png') });
     assert.ok(!JSON.stringify(await call('state')).includes(PASS), 'the password is not told to the window'); assert.ok(!fs.readFileSync(path.join(dir, 'user', 'plugins', 'plugins.json'), 'utf8').includes(PASS), 'or written as it is');
-    await page.keyboard.press('Escape');
+    // Filled in as fast as it goes, and closed with the last one still being typed in.
+    await box.getByRole('button', { name: 'Add a projector' }).click(); await box.getByRole('button', { name: 'Add a projector' }).click(); const macs = box.getByLabel('Hardware address', { exact: true }), all = ['02:00:5E:00:53:01', '02:00:5E:00:53:02', '02:00:5E:00:53:03']; await macs.nth(2).waitFor();
+    for (const [i, m] of all.entries()) { await macs.nth(i).click(); await page.keyboard.insertText(m); } await box.getByRole('button', { name: 'Close' }).click();
+    const saved = async () => (await plugin('projector-power')).values.projectors.map(r => r.mac); await until(async () => JSON.stringify(await saved()) === JSON.stringify(all)); await box.getByRole('button', { name: 'Set up' }).click(); assert.deepEqual(await macs.evaluateAll(l => l.map(x => x.value)), all);
+    await macs.nth(0).fill(''); await page.keyboard.press('Escape'); await until(async () => (await saved())[0] === ''); const v = (await plugin('projector-power')).values; await call('pluginSet', 'projector-power', { ...v, projectors: v.projectors.slice(0, 1) });
   });
   await step('its panel and a macro turn it on and off', async () => {
     await page.getByRole('button', { name: 'Done' }).click().catch(() => {}); await page.getByRole('tab', { name: 'Plugins' }).click(); const panel = page.getByRole('region', { name: 'Projector power' });
