@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,5 +46,7 @@ test('media named on a Mac reaches a Windows computer', { skip: process.platform
   const add = path.join(dir, 'a:b.png'); fs.writeFileSync(add, 'x'); assert.equal(path.basename(s.addMedia(add)), 'a-b.png'); fs.rmSync(dir, { recursive: true });
 });
 test('a Mac says whether its displays have separate Spaces', { skip: process.platform !== 'darwin' }, async t => {
-  const r = askSpaces((await import('koffi')).default as never); assert.equal(typeof r, 'boolean'); t.diagnostic(`separate: ${r}`);
+  const r = askSpaces((await import('koffi')).default as never); t.diagnostic(`separate: ${r}`);
+  // The same question, asked by the Mac's own scripting.
+  assert.equal(String(r), execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', "ObjC.import('AppKit'); $.NSScreen.screensHaveSeparateSpaces"], { encoding: 'utf8' }).trim());
 });

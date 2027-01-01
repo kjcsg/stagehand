@@ -2,7 +2,9 @@
 
 ## Mac and Windows
 
-- [ ] Run this same app on the Mac, so both systems read and write everything. Needs a Mac to build and test on.
+- [x] The same app on a Mac, built and tried on GitHub's Macs (`.github/workflows/mac.yml`, `npm run test:app`)
+- [ ] On a Mac with real displays: one window each, key and fill, Spaces on and off, over the menu bar and the Dock
+- [ ] On a real Mac: NDI with NDI Tools, a camera and its sound, MIDI, Claude Code's sign-in, syncing with a Windows computer
 - [x] Nothing is lost when the library is synced, or saved by the original Mac app (`src/core/merge.ts`, `src/core/keep.ts` and their tests). Any new key goes in the list in `keep.ts`.
 
 ## Next
