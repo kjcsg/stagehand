@@ -21,8 +21,8 @@ function connect({ host, port }) {
     k.on('data', d => { had += d; if (line.onData) { const t = had; had = ''; line.onData(t); } else check(); }); k.on('close', () => line.onClose?.()); k.on('error', no); k.on('connect', () => ok(line));
   });
 }
-function start(projectors) {
-  const actions = {}, buttons = {}, got = { rows: [] }, s = { settings: { projectors }, onSettings: f => { got.changed = f; }, action: (id, f) => { actions[id] = f; }, button: (id, f) => { buttons[id] = f; }, panel: rows => { got.rows = rows; }, hash: (k, t) => createHash(k).update(t).digest('hex'), connect };
+function start(projectors, wake = async () => {}) {
+  const actions = {}, buttons = {}, got = { rows: [], said: [] }, s = { wake, say: t => got.said.push(t), settings: { projectors }, onSettings: f => { got.changed = f; }, action: (id, f) => { actions[id] = f; }, button: (id, f) => { buttons[id] = f; }, panel: rows => { got.rows = rows; }, hash: (k, t) => createHash(k).update(t).digest('hex'), connect };
   plugin(s);
   return { ...got, actions, buttons, row: n => got.rows.find(r => r.title === n), until: async f => { for (let i = 0; i < 200; i++) { if (f()) return; await new Promise(r => setTimeout(r, 25)); } assert.fail('waited too long: ' + f + JSON.stringify(got.rows)); } };
 }
@@ -45,6 +45,12 @@ test("Optoma's own commands, past the prompt", async () => {
   let on = 0; const p = await projector('Optoma_PJ> ', l => `${l === '~00124 1' ? 'Ok' + on : l === '~0000 1' ? 'P' : 'F'}\r\nOptoma_PJ> `), a = start([at('Left', p, { kind: 'optoma' })]);
   await a.until(() => a.row('Left').note === 'Off'); await a.actions.power({ power: 'on', projector: 'id-Left' }); await a.until(() => a.row('Left').note === 'Warming up');
   on = 1; await a.until(() => a.row('Left').note === 'On'); await assert.rejects(a.actions.power({ power: 'off', projector: 'all' }), /couldn't be turned off/); assert.deepEqual(p.heard.slice(0, 2), ['~00124 1', '~0000 1']);
+});
+test('one that leaves the network when it is off is woken, and then told to come on', async () => {
+  const mac = '02:00:5E:00:53:01', p = await projector('PJLINK 0\r', small('0')), row = at('Left', { port: 1 }, { mac }), woke = [];
+  const a = start([row], async m => { woke.push(m); if (woke.length === 2) row.port = p.port; });
+  await a.until(() => a.row('Left').note === 'Off, or not on the network'); await a.buttons.off('id-Left'); assert.equal(woke.length, 0);
+  await a.buttons.on('id-Left'); await a.until(() => a.row('Left').note === 'Waking up'); await a.until(() => a.row('Left').note === 'Warming up'); assert.deepEqual(woke, [mac, mac]); assert.ok(p.heard.includes('%1POWR 1')); assert.deepEqual(a.said, []);
 });
 test('one that is out of reach does not stop the others, and none at all is said', async () => {
   const p = await projector('PJLINK 0\r', small('0')), a = start([at('Gone', { port: 1 }), at('New', p, { host: '' }), at('Left', p)]);

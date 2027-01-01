@@ -17,14 +17,25 @@ export default function (stagehand) {
     return r;
   }
 
+  const lately = t => !!t && Date.now() - t.at < CHANGING;
   async function look(p) {
     if (!p.host) return void seen.set(p.id, { error: 'It has no address yet.' });
+    const t = told.get(p.id);
     try {
-      let power = await turn(p, () => askPower(stagehand, p)); const t = told.get(p.id);
+      let power = await turn(p, () => askPower(stagehand, p));
+      // Waking can bring back only its network, so then it is told to come on as well.
+      if (t?.wake && t.on && lately(t) && power === 'off') { await turn(p, () => setPower(stagehand, p, true)).catch(() => {}); power = 'warming'; }
+      else if (t?.wake && power !== 'off') t.wake = false;
       // One that only knows on and off says the old one until it is done, so what it was told tells the rest.
-      if (p.kind === 'optoma' && t && Date.now() - t.at < CHANGING && power !== (t.on ? 'on' : 'off')) power = t.on ? 'warming' : 'cooling';
+      if (p.kind === 'optoma' && lately(t) && power !== (t.on ? 'on' : 'off')) power = t.on ? 'warming' : 'cooling';
       seen.set(p.id, { power });
-    } catch (e) { seen.set(p.id, { error: `Not reached: ${e.message}.` }); }
+    } catch (e) {
+      if (!e.gone || !p.mac) return void seen.set(p.id, { error: `Not reached: ${e.message}.` });
+      // One that can be woken leaves the network when it is off. The packet has no answer, so it goes again until it is back.
+      if (t?.wake && lately(t)) { await stagehand.wake(p.mac).catch(() => {}); return void seen.set(p.id, { power: 'warming', note: 'Waking up' }); }
+      if (t?.wake) { t.wake = false; stagehand.say(`${name(p)} didn't wake up. Check its power and its hardware address.`); }
+      seen.set(p.id, { power: 'off', note: 'Off, or not on the network' });
+    }
   }
 
   function draw() {
@@ -32,7 +43,7 @@ export default function (stagehand) {
     if (!l.length) return stagehand.panel([{ title: 'No projectors yet', note: "Add them in this plugin's settings." }]);
     const off = (id, what, them) => ({ id: 'off', title: 'Off', value: id, confirm: `Turn off ${what}? ${them} to cool down before coming on again.` });
     stagehand.panel([
-      ...l.map(p => { const s = seen.get(p.id); return { title: name(p), note: s?.error ?? SAYS[s?.power] ?? 'Asking…', light: s?.error ? 'red' : LIGHT[s?.power] ?? 'gray', buttons: [{ id: 'on', title: 'On', value: p.id }, off(p.id, name(p), 'It has')] }; }),
+      ...l.map(p => { const s = seen.get(p.id); return { title: name(p), note: s?.error ?? s?.note ?? SAYS[s?.power] ?? 'Asking…', light: s?.error ? 'red' : LIGHT[s?.power] ?? 'gray', buttons: [{ id: 'on', title: 'On', value: p.id }, off(p.id, name(p), 'It has')] }; }),
       ...(l.length > 1 ? [{ title: 'Every projector', buttons: [{ id: 'on', title: 'On', value: 'all' }, off('all', 'every projector', 'They have')] }] : []),
     ]);
   }
@@ -45,7 +56,7 @@ export default function (stagehand) {
     // A newer look has begun since, and it goes on from there.
     if (mine !== round) return;
     draw();
-    const changing = [...told.values()].some(t => Date.now() - t.at < CHANGING) || l.some(p => ['warming', 'cooling'].includes(seen.get(p.id)?.power));
+    const changing = [...told.values()].some(lately) || l.some(p => ['warming', 'cooling'].includes(seen.get(p.id)?.power));
     if (l.length) timer = setTimeout(watch, changing ? EAGER : CALM);
   }
 
@@ -57,7 +68,14 @@ export default function (stagehand) {
     const wrong = (await Promise.all(to.map(async p => {
       try {
         if (!p.host) throw new Error('it has no address yet');
-        await turn(p, () => setPower(stagehand, p, on)); told.set(p.id, { on, at: Date.now() });
+        let wake = false;
+        try { await turn(p, () => setPower(stagehand, p, on)); }
+        catch (e) {
+          if (!e.gone || !p.mac) throw e;
+          // Off the network is off already.
+          if (on) { await stagehand.wake(p.mac); wake = true; }
+        }
+        told.set(p.id, { on, at: Date.now(), wake });
       } catch (e) { return `${name(p)} couldn't be turned ${on ? 'on' : 'off'}: ${e.message}.`; }
     }))).filter(Boolean);
     void watch();
