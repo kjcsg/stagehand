@@ -1,0 +1,8 @@
+:root { color-scheme: dark; }
+body { margin: 0; background: #1c1f22; color: #e8eaec; font: 13px Figtree, system-ui, sans-serif; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 6px; padding: 8px 10px 5px; white-space: nowrap; }
+button { font: inherit; color: inherit; background: #2a2e33; border: 1px solid #33383d; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover:not(:disabled) { background: #353a40; } button:disabled { opacity: .45; } button[aria-pressed=true] { background: #23403a; border-color: #8fd0c0; }
+.address { flex: 1; min-width: 40px; overflow: hidden; text-overflow: ellipsis; color: #a3abb3; background: #131517; border-radius: 6px; padding: 5px 10px; }
+.busy .address { opacity: .6; }
+p { margin: 0; padding: 2px 12px; color: #a3abb3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .good { color: #8fd0c0; } .bad { color: #ff8d80; }

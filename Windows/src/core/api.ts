@@ -1,4 +1,5 @@
 // What the operator window can ask of the main process, and what it is sent.
+import type { SongWindowSite } from './sites.ts';
 import type * as M from './model.ts';
 import type { Moved } from './slides.ts';
 import type { Cue, LiveState } from './live.ts';
@@ -86,7 +87,7 @@ export interface AppState {
   control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState;
 }
 /** A change to part of the state; presentations come one at a time. */
-export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** How far an import has come. */ importing?: string; /** Something to tell the operator. */ say?: string };
+export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** Songs that came from a song site just now. */ arrived?: { added: string[]; failed: string[] }; /** How far an import has come. */ importing?: string; /** Something to tell the operator. */ say?: string };
 
 export type ProPart = 'presentations' | 'services' | 'themes' | 'stage' | 'timers' | 'messages' | 'overlays' | 'macros' | 'colors' | 'media' | 'music' | 'license';
 /** What a ProPresenter library or export has in it. `whole` is a library folder rather than an export. */
@@ -142,6 +143,8 @@ export interface Commands {
   syncChoose(): void; syncNow(sure?: boolean): void; /** Nothing counts as deleted: what either side has comes back to both. */ syncKeep(): void; syncStop(): void;
   /** Looks for a song in the web browser. */
   findSong(site: SongSite, words: string): void;
+  /** SongSelect or MultiTracks in a window of its own, whose downloads go into the library. */
+  songWindow(site: SongWindowSite): void; songSignOut(): void;
   planTypes(): PlanType[]; plans(type: string): PlanInfo[]; planImport(type: PlanType, plan: PlanInfo): PlanResult;
   /** Media the library mentions that can't be found here. */
   missingMedia(): string[];

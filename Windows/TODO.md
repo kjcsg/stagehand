@@ -18,7 +18,7 @@
 - [ ] Turned boxes from ProPresenter, and theme backgrounds past the 16:9 area on other shapes
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
 - [ ] DeckLink, edge-blended canvases (streaming isn't needed: the video switcher does it)
-- [ ] Find the smoothest way to bring songs in from MultiTracks and SongSelect
+- [ ] Signing in and downloading from the real SongSelect and MultiTracks in the song window
 - [ ] Choosing hardware or software decoding for one video: the player gives no such choice
 
 ## To check on real equipment and accounts

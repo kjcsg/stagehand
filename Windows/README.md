@@ -23,6 +23,7 @@ Before version 0.8.0 it was called Church Screens. Settings, libraries, shared f
 - A settings window with test pictures, a copyright line, section colors and keys, slide labels, missing and unused media, media used from outside the library, and a copy of the whole library
 - Bibles: King James inside, free ones to download, and ESV and API.Bible with your own key
 - Songs pasted or dropped in as a lyrics sheet, and services from Planning Center with your own token
+- SongSelect and MultiTracks in a window of their own: what you download there by hand goes straight into the library
 - A remote for phones and tablets, MIDI, OSC, and commands to Obsidian Onyx. All off until turned on in Settings
 - Cameras, capture cards and NDI as inputs, playlists of music, sound routing and delay, and corner pin and color for each output
 - Rooms: one computer can hold several, each with its own library, shared folder and outputs, and take a room that another computer shares (`src/main/rooms.ts`)
@@ -53,7 +54,7 @@ File names that Windows can't hold are changed as media is added or synced from 
 
 ## Not here yet
 
-DeckLink cards, streaming from the app itself, click-by-click builds and edge-blended canvases. ProRes video and HEIC pictures don't play. HEVC depends on the computer's graphics. SongSelect and MultiTracks have no open way in for other programs, so the app opens their site and takes what you copy or download.
+DeckLink cards, streaming from the app itself, click-by-click builds and edge-blended canvases. ProRes video and HEIC pictures don't play. HEVC depends on the computer's graphics. SongSelect and MultiTracks have no open way in for other programs, so their songs can't be searched from inside the library: their site opens in a window instead (`src/main/songsites.ts`).
 
 ## Building
 
