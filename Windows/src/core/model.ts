@@ -8,6 +8,7 @@
 // only the Mac app understands. The fill functions add what is missing; they never remove.
 
 import type { BySize } from './sizes.ts';
+import { pieces, tidy } from './spans.ts';
 export const CANVAS = { w: 1920, h: 1080 };
 
 export interface RGBA { r: number; g: number; b: number; a: number }
@@ -76,6 +77,8 @@ export type ElementBuild = { theme?: object; off?: object; own?: { _0: TextAnima
 export interface TextSpan {
   text: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean;
   color?: RGBA; highlight?: RGBA; scale?: number; font?: string;
+  /** Set higher or lower and smaller than the rest. Only this version draws it. */
+  raise?: 'up' | 'down';
 }
 
 export interface SlideElement {
@@ -476,9 +479,9 @@ export function themeOn(t: Theme, layerID: string, main: string, screenID?: stri
 
 /** The slide as one block of words in the theme's own box, for lower thirds. */
 export function flattened(s: Slide): Slide {
-  const words = s.elements.filter(e => e.kind === 'text' && e.text.trim()).map(e => e.text).join('\n');
+  const l = s.elements.filter(e => e.kind === 'text' && e.text.trim()), words = l.map(e => e.text).join('\n'), spans = tidy(l.flatMap((e, i) => [...(i ? [{ text: '\n' }] : []), ...pieces(e.text, e.spans)]));
   const { background: _, ...rest } = s;
-  return { ...rest, elements: words ? [element({ id: s.id, text: words })] : [] };
+  return { ...rest, elements: words ? [element({ id: s.id, text: words, ...(spans ? { spans } : {}) })] : [] };
 }
 
 export function cased(style: TextStyle, s: string): string {

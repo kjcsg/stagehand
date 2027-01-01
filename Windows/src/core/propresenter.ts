@@ -37,7 +37,7 @@ export function things(base: PB | undefined, find: FindMedia): { things: Thing[]
     // A box with no words, picture or color shows nothing.
     if (!words && !picture && !color && !line) return [];
     const el = M.element({
-      id: ownID(g), name: g.string(2) ?? '', kind: words ? 'text' : picture ? 'media' : 'shape', shape, opacity: g.double(5) ?? 1, text: r?.text ?? '', box: { x: Math.round(x * k + ox), y: Math.round(y * k + oy), w: Math.round(bw * k), h: Math.round(bh * k) },
+      id: ownID(g), name: g.string(2) ?? '', kind: words ? 'text' : picture ? 'media' : 'shape', shape, opacity: g.double(5) ?? 1, text: r?.text ?? '', ...(r?.spans ? { spans: r.spans } : {}), box: { x: Math.round(x * k + ox), y: Math.round(y * k + oy), w: Math.round(bw * k), h: Math.round(bh * k) },
       ...(color ? { fill: color } : !words && !picture ? { fill: M.CLEAR } : {}), ...(picture ? { source: { media: { _0: picture } } } : {}), ...(line ? { stroke: solid(stroke?.message(3)) ?? M.WHITE, strokeWidth: Math.max(1, Math.round((stroke?.double(2) ?? 1) * k)) } : {}),
       ...(words ? { style: M.textStyle({ font: font?.string(9) || fontName.replace(/-.*$/, '') || 'Figtree', weight: l?.bold ? 700 : weightNamed(fontName), italic: l?.italic ?? font?.bool(4) ?? false, size: Math.max(8, Math.round((l?.size ?? font?.double(2) ?? 88) * k)), color: l?.color ?? solid(a?.message(3)) ?? M.WHITE,
         hAlign: l?.align ?? 'center', vAlign: (['top', 'middle', 'bottom'] as const)[t?.int(6) ?? 0] ?? 'middle', uppercase: a?.int(2) === 1, shadow: false,
@@ -52,7 +52,7 @@ export const background = (base: PB) => (base.bool(4) ? colorOf(base.message(5))
 /** Words that show a timer or the time keep doing that. */
 export function counting(t: Thing): M.SlideElement {
   const timer = t.links.map(timerName).find(Boolean);
-  return timer ? { ...t.el, text: `{timer:${timer}}` } : t.links.some(l => l.has(4)) ? { ...t.el, text: '{time}' } : t.el;
+  return timer ? { ...t.el, text: `{timer:${timer}}`, spans: undefined } : t.links.some(l => l.has(4)) ? { ...t.el, text: '{time}', spans: undefined } : t.el;
 }
 
 // MARK: Themes

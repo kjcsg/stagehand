@@ -8,8 +8,8 @@ import type { Trigger } from './commands.ts';
 import type { PluginInfo, ShopPlugin, Values } from './plugins.ts';
 import type { Corners, Route, Tint } from './mix.ts';
 
-export interface DisplayInfo { id: number; name: string; width: number; height: number; hz: number; primary: boolean; operator: boolean }
-export interface DisplayRef { id: number; name: string; width: number; height: number }
+export interface DisplayInfo { id: number; name: string; width: number; height: number; hz: number; primary: boolean; operator: boolean; /** What the system calls it, when it has a name of its own here. */ system?: string; /** The connector it is on, where the system says. */ port?: string }
+export interface DisplayRef { id: number; name: string; width: number; height: number; port?: string }
 /** A screen's place on an output, in the output's own pixels. */
 export interface Region { screenID: string; name?: string; x: number; y: number; w: number; h: number }
 /**
@@ -42,6 +42,8 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   /** How media starts out when it's added. */
   newVideo?: { end?: 'loop' | 'hold' | 'clear'; fit?: 'fill' | 'fit' | 'stretch'; muted?: boolean }; newImage?: { fit?: 'fill' | 'fit' | 'stretch' };
   copyFolder?: string; copiedAt?: number;
+  /** Names of one's own for displays, by connector or else by number. */
+  displayNames?: Record<string, string>;
   /** The Bible last used, and which of API.Bible's this church can and wants to use. */
   bible?: string; onlineBibles?: OnlineBible[];
   /** A number made up for this computer. It says nothing about whose it is. */
@@ -141,6 +143,10 @@ export interface Commands {
   setSurfaces(s: Surface[]): void;
   setScreenOn(screenID: string, on: boolean): void;
   displaySettings(): void;
+  /** A name of one's own for a display; an empty one gives it the system's back. */
+  nameDisplay(id: number, name: string): void;
+  /** Writes on every display which one it is, for a few seconds. */
+  showDisplayNames(): void;
   setPrefs(p: Partial<Prefs>): void;
   /** This computer's outputs and equipment settings, in a file. Gives its name. */
   setupSave(): string | undefined; setupOpen(): SetupFound | undefined;

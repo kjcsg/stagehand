@@ -7,6 +7,7 @@ import { az } from '../core/sort.ts';
 import type { AppState, DisplayRef, Region, Surface } from '../core/api.ts';
 import { Adjust } from './adjust.tsx';
 import { call } from './bridge.ts';
+import { choose, nameKey, refOf } from '../core/displays.ts';
 import { nextName } from '../core/names.ts';
 import { Check, Dialog, editShow, Field, MenuButton, Name, Num, Pick, ThemePicker, perform } from './kit.tsx';
 
@@ -19,10 +20,12 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
   const screen = (id: string, x: Partial<M.ScreenConfig>) => editShow({ screens: show.screens.map(y => (y.id === id ? { ...y, ...x } : y)) });
   const add = (kind: Surface['kind']) => setAll([...surfaces, { id: M.uuid(), name: nextName({ display: 'New Display', ndi: 'New NDI', window: 'New Test Window' }[kind], surfaces.map(o => o.name)), kind, on: true, width: 1920, height: 1080, fps: 60, keying: 'none', regions: [{ screenID: M.uuid(), x: 0, y: 0, w: 1920, h: 1080 }] }]);
   const undoing = useUndo({ surfaces, looks: show.looks, screens: show.screens }, x => void call('setSurfaces', x.surfaces).then(() => call('editShow', { looks: x.looks, screens: x.screens })), undefined, 800);
-  const ref = (v: string): DisplayRef | undefined => { const d = s.displays.find(x => String(x.id) === v); return d && { id: d.id, name: d.name, width: d.width, height: d.height }; };
-  const rate = (o: Surface) => (o.kind === 'display' ? s.displays.find(d => d.id === o.display?.id)?.hz : o.fps) || 60;
+  const ref = (v: string): DisplayRef | undefined => { const d = s.displays.find(x => String(x.id) === v); return d && refOf(d); };
+  /** The one an output is set to, as it is connected now. */
+  const found = (r?: DisplayRef) => r && choose(r, s.displays.map(d => ({ ...d, shown: d.name, name: d.system ?? d.name })), surfaces.flatMap(o => (o.kind === 'display' ? [o.display, o.keying === 'keyfill' ? o.keyDisplay : undefined] : [])).filter(x => x && x !== r) as DisplayRef[]);
+  const rate = (o: Surface) => (o.kind === 'display' ? found(o.display)?.hz : o.fps) || 60;
   const resize = (o: Surface, w: number, h: number): Partial<Surface> => ({ width: w, height: h, regions: o.regions.map(r => ({ ...r, x: Math.round((r.x * w) / o.width), y: Math.round((r.y * h) / o.height), w: Math.round((r.w * w) / o.width), h: Math.round((r.h * h) / o.height) })) });
-  const displays = (value: DisplayRef | undefined, set: (d: DisplayRef) => void, label: string) => <Pick label={label} value={value ? String(value.id) : ''} set={v => { const d = ref(v); if (d) set(d); }} options={[{ id: '', title: 'Choose a display' }, ...s.displays.map(d => ({ id: String(d.id), title: `${d.name}, ${d.width} × ${d.height}, ${d.hz} Hz${d.operator ? ' (this window is here)' : ''}` })), ...(value && !s.displays.some(d => d.id === value.id) ? [{ id: String(value.id), title: `${value.name} (not connected)` }] : [])]} />;
+  const displays = (value: DisplayRef | undefined, set: (d: DisplayRef) => void, label: string) => { const now = found(value); return <Pick label={label} value={now ? String(now.id) : value ? 'gone' : ''} set={v => { const d = ref(v); if (d) set(d); }} options={[{ id: '', title: 'Choose a display' }, ...s.displays.map(d => ({ id: String(d.id), title: `${d.name}${d.system ? ` (${d.system})` : ''}, ${d.width} × ${d.height}, ${d.hz} Hz${d.operator ? ' (this window is here)' : ''}` })), ...(value && !now ? [{ id: 'gone', title: `${s.prefs.displayNames?.[nameKey(value)] ?? value.name} (not connected)` }] : [])]} />; };
   /** Cuts an output into equal parts. Parts it already has keep their names and their place in the looks. */
   const split = (o: Surface, across: number, down: number) => {
     const n = across * down, w = Math.floor(o.width / across), h = Math.floor(o.height / down), side = across === 3 ? ['Left', 'Center', 'Right'] : ['Left', 'Right'];
@@ -35,6 +38,7 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
   return <Dialog title="Outputs" size="wide" loose onClose={onClose} footer={<><Check label="All outputs on" on={s.outputsOn} set={v => void call('setOutputsOn', v)} />{undoing}<span className="grow" /><button onClick={looks}>Looks and layers…</button><button className="primary" onClick={onClose}>Done</button></>}>
     <p className="muted">Each output is a cable or feed out of this computer. One can be split into parts, and each part then has its own picture, name and layers.</p>
     {[s.advice.rate, s.advice.apart].map(t => t && <p key={t} className="muted">{t}</p>)}
+    <DisplayNames s={s} />
     {surfaces.map(o => { const st = s.surfaceStates.find(x => x.id === o.id), parts = o.regions.length > 1, region = (i: number, x: Partial<Region>) => one(o.id, { regions: o.regions.map((r, k) => (k === i ? { ...r, ...x } : r)) }); return <section key={o.id} className="output" aria-label={o.name}>
       <div className="row"><input type="checkbox" aria-label="On" checked={o.on} onChange={e => one(o.id, { on: e.target.checked })} /><Name className="grow" label={o.kind === 'ndi' ? 'NDI name' : 'Output name'} value={o.name} set={name => one(o.id, { name })} /><span className={st?.open ? 'good' : 'muted'}>{st?.open ? 'Sending' : o.kind === 'display' && !o.display ? 'No display chosen' : 'Off'}</span><button className="danger" disabled={surfaces.length < 2} title={surfaces.length < 2 ? 'There has to be one' : undefined} onClick={() => { if (confirm(`Delete the output "${o.name}"? What the looks say about it goes too.`)) setAll(surfaces.filter(x => x.id !== o.id)); }}>Delete</button></div>
       <div className="row"><Field label="Kind"><Pick label="Kind" value={o.kind} set={kind => one(o.id, { kind, keying: kind === 'ndi' ? (o.keying === 'none' ? 'none' : 'alpha') : o.keying === 'none' ? 'none' : 'keyfill' })} options={[{ id: 'display', title: 'Display (HDMI and so on)' }, { id: 'ndi', title: 'NDI' }, { id: 'window', title: 'Test window' }]} /></Field>
@@ -57,6 +61,14 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
     <div className="row"><button onClick={() => add('display')}>Add a display</button><button onClick={() => add('ndi')}>Add NDI</button><button onClick={() => add('window')}>Add a test window</button></div>
     {s.ndi && <p className="error">{s.ndi}</p>}
   </Dialog>;
+}
+
+/** The displays this computer has, named so that two of a kind can be told apart. */
+function DisplayNames({ s }: { s: AppState }) {
+  const live = s.surfaceStates.some(x => x.open) && !!(s.live.slide || s.live.media || s.live.announcement);
+  return <section className="output" aria-label="Displays"><div className="row"><b className="grow">Displays</b><button onClick={() => { if (!live || confirm('This covers what is live on every display for 6 seconds. Show the names now?')) void call('showDisplayNames'); }}>Show names on the displays</button></div>
+    <p className="muted">Give each one a name, such as Fill or Key. It stays with {s.displays.some(d => d.port) ? 'the connector the cable is on' : 'the display'}, and is used wherever a display is chosen.</p>
+    {s.displays.map(d => <div key={d.id} className="row display-name"><Name className="grow" label={`Name of ${d.system ?? d.name}`} value={d.name} set={name => void call('nameDisplay', d.id, name === d.system ? '' : name)} /><span className="muted">{d.system ? `${d.system}, ` : ''}{d.width} × {d.height}, {d.hz} Hz{d.operator ? ', this window is here' : ''}</span>{d.system && <button className="quiet" title="Use the system's name" onClick={() => void call('nameDisplay', d.id, '')}>✕</button>}</div>)}</section>;
 }
 
 export function Looks({ s, onClose, stage }: { s: AppState; onClose: () => void; stage: (id?: string) => void }) {

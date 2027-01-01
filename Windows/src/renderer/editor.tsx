@@ -19,6 +19,7 @@ import { MediaPicker, useLayerDrag } from './pickmedia.tsx';
 import { Measure, useMeasured } from './words.tsx';
 import { boxOf, drawnBox, heldBy, nameOf, newObjects, ObjectLook, OnLayer, placed, turnOf, hasLetters, reordered, sharedOf, shareWith, Together, useNudge } from './object.tsx';
 import { Canvas, Element, Media, Slide } from './slide.tsx';
+import { WordsBox } from './wordsbox.tsx';
 
 const TABS = ['Object', 'Slide', 'Actions', 'Chords'] as const;
 
@@ -68,7 +69,7 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
               <div className="fill"><Canvas top><div className="canvas">{M.themeOn(there, l.id, main, screen?.id).elements?.map(e => <Element key={e.id} e={e} theme={there} themeBox={false} live={false} />)}{l.elements.map(e => <Element key={e.id} e={e} theme={theme} live={false} />)}</div></Canvas></div></div>)}</>} /></Measure></div>
       <div className="props"><Tabs value={tab} set={setTab} options={TABS} />
         {tab === 'Object' && (several.length > 1 && lead ? <Together held={held.filter(h => picks.includes(h.id))} move={move} area={size.area} off={size.off} show={show} style={hasLetters(lead) ? M.styleOf(lead, theme.text) : undefined} look={sharedOf(lead)} set={x => several.forEach(e => editOne(e.id, shareWith(e, x, theme.text)))} order={order} twin={twin} drop={drop} /> : !el ? <p className="muted">Nothing is selected. {CTRL}+click, or drag over an empty place, picks several.</p> : <>
-          {el.kind === 'text' && !el.shows && <Field label="Words"><textarea rows={4} value={el.text} onChange={e => (M.isWords(el) ? set(withWords(x, e.target.value, el.id)) : editEl({ text: e.target.value, spans: undefined }))} /></Field>}
+          {el.kind === 'text' && !el.shows && <WordsBox key={el.id} el={el} rows={4} color={M.styleOf(el, theme.text).color} set={(text, spans) => { if (text === el.text) return editEl({ spans }); if (!M.isWords(el)) return editEl({ text, spans }); const y = withWords(x, text, el.id); set({ ...y, elements: y.elements.map(e => (e.id === el.id ? { ...e, spans } : e)) }); }} />}
           <Field label="Name"><input value={el.name} placeholder={nameOf(el, show)} onChange={e => editEl({ name: e.target.value })} /></Field>
           <OnLayer el={el} set={editEl} show={show} main={main} />
           <Place b={drawnBox(el, theme, measured)} set={box => editEl({ box })} turn={turnOf(el, theme)} setTurn={rotation => editEl({ rotation })} off={size.off} />

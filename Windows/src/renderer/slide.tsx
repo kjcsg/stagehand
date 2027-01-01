@@ -117,14 +117,14 @@ function Shape({ e }: { e: M.SlideElement }) {
   </svg>;
 }
 
-export function Element({ e, theme, themeBox = true, live, start, clock }: { e: M.SlideElement; theme: M.Theme; themeBox?: boolean; live: boolean; start?: number; clock?: Clock }) {
+export function Element({ e, theme, themeBox = true, live, start, clicks, clock }: { e: M.SlideElement; theme: M.Theme; themeBox?: boolean; live: boolean; start?: number; clicks?: number[]; clock?: Clock }) {
   // Words in the usual box follow the theme's, so a lower third theme moves them down.
   const st = M.styleOf(e, theme.text), fit = M.fitOf(st), [high, setHigh] = useState<number>(), follows = themeBox && e.kind === 'text' && M.isSafe(e.box), set = follows ? theme.textBox : e.box, turned = e.rotation || (follows ? theme.textTurn : 0);
   const m = st.margins, pad = e.kind !== 'text' || st.scroll ? undefined : m ? `${m.t}px ${m.r}px ${m.b}px ${m.l}px` : e.fill ? '16px' : '0';
   const b = e.kind === 'text' && !st.scroll && fit === 'box' && high !== undefined ? M.tall(set, st.vAlign, high) : set, r = Math.min(e.cornerRadius, b.w / 2, b.h / 2);
   const src = e.source?.media?._0, ds = e.dropShadow, soft = e.feather * 2;
   const paint = e.kind === 'text' && !e.shows && !st.scroll && st.paint && (st.paint.kind !== 'media' || st.paint.media) ? st.paint : undefined;
-  const words = (s: M.TextStyle, main = false) => <Fit fit={fit} id={main ? e.id : undefined} onHeight={main && fit === 'box' ? h => setHigh(h + (m ? m.t + m.b : e.fill ? 32 : 0)) : undefined} align={V[s.vAlign]} deps={[e.text, e.spans, st, b.w, b.h, pad]}><Words text={e.text} spans={e.spans} style={s} clock={clock} start={live && main ? start : undefined} /></Fit>;
+  const words = (s: M.TextStyle, main = false) => <Fit fit={fit} id={main ? e.id : undefined} onHeight={main && fit === 'box' ? h => setHigh(h + (m ? m.t + m.b : e.fill ? 32 : 0)) : undefined} align={V[s.vAlign]} deps={[e.text, e.spans, st, b.w, b.h, pad]}><Words text={e.text} spans={e.spans} style={s} clock={clock} start={live && main ? start : undefined} clicks={clicks} /></Fit>;
   // Words cut out of it leave the box to be drawn by them.
   const behind = (cut?: CSSProperties) => paint?.kind === 'cut' && !cut ? null : <div className="fill" style={cut}>
     {e.fill && <div className="fill" style={{ background: M.css(e.fill), borderRadius: r }} />}
@@ -159,8 +159,8 @@ function FadesOut({ at, children }: { at: number; children: ReactNode }) {
 /** `slideMedia` draws the media a slide fires under its words, for thumbnails. */
 /** How far back one of the usual layers is. */
 const depth = (e: M.SlideElement) => M.LAYERS.findIndex(l => l.id === e.layerID);
-export const Slide = memo(function Slide({ slide, theme, themeBackground = true, live = false, slideMedia = false, start, themeStart, fades, clock }: {
-  slide: M.Slide; theme: M.Theme; themeBackground?: boolean; live?: boolean; slideMedia?: boolean; start?: number; /** When its theme went up, for the theme's own video. */ themeStart?: number; fades?: number; clock?: Clock;
+export const Slide = memo(function Slide({ slide, theme, themeBackground = true, live = false, slideMedia = false, start, clicks, themeStart, fades, clock }: {
+  slide: M.Slide; theme: M.Theme; themeBackground?: boolean; live?: boolean; slideMedia?: boolean; start?: number; /** When each press of Next came, for words that wait for them. */ clicks?: number[]; /** When its theme went up, for the theme's own video. */ themeStart?: number; fades?: number; clock?: Clock;
 }) {
   const own = slideMedia ? [slide.media, ...Object.values(slide.layerMedia ?? {})].find(m => m && m.kind !== 'audio') : undefined;
   // An output is given one layer's things at a time. A small picture of a slide has them all, those on other layers in front.
@@ -172,7 +172,7 @@ export const Slide = memo(function Slide({ slide, theme, themeBackground = true,
     </>}
     {slide.background && <div className="fill" style={{ background: M.css(slide.background) }} />}
     {things(false)}
-    {slide.elements.map(e => { const x = <Element key={e.id} e={e} theme={theme} live={live} start={start} clock={clock} />; return fades && start && e.id === 'copyright' ? <FadesOut key={`${e.id} ${start} ${fades}`} at={start + fades * 1000}>{x}</FadesOut> : x; })}
+    {slide.elements.map(e => { const x = <Element key={e.id} e={e} theme={theme} live={live} start={start} clicks={clicks} clock={clock} />; return fades && start && e.id === 'copyright' ? <FadesOut key={`${e.id} ${start} ${fades}`} at={start + fades * 1000}>{x}</FadesOut> : x; })}
     {things(true)}
   </div>;
 });

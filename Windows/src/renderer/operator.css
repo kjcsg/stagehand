@@ -174,6 +174,8 @@ dialog[aria-label="AI"] { width: 540px; } .ai .row button { white-space: nowrap;
 .design-grid { position: absolute; } .design-grid line { stroke: #7fd4ff; } .picked-box.several { outline: dashed #fff; } .sweep { position: absolute; outline: solid var(--accent); background: rgb(143 212 193 / .14); }
 .grid-box { position: relative; display: flex; margin-left: auto; } .grid-box > button:first-child { border-radius: 6px 0 0 6px; } .grid-box > button:nth-child(2) { border-radius: 0 6px 6px 0; margin-left: 1px; padding: 0 7px; }
 .grid-options { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 300px; padding: 12px; background: #23282c; border: 1px solid #3a4147; border-radius: 8px; box-shadow: 0 12px 30px rgb(0 0 0 / .5); display: grid; gap: 8px; } .size-bar .grid-options select { min-width: 0; width: 100%; }
+.dress { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: -4px 0 6px; } .dress > button { min-width: 30px; padding: 4px 8px; } .dress fieldset { display: contents; border: 0; } .dress fieldset:disabled label { opacity: .45; } .dress label { display: flex; align-items: center; gap: 4px; } .dress input[type=range] { display: none; } .dress select { width: auto; flex: 1; min-width: 120px; }
+.display-name { margin-top: 5px; } .display-name > input { flex: 0 1 220px; }
 .align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 5px; } .align button { padding: 5px 4px; }
 /* Selected words would be dragged by the browser instead of the thing they are on. */
 .edit-area, .editor .layer-item { user-select: none; -webkit-user-select: none; }

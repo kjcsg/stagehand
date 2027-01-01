@@ -14,7 +14,7 @@ export const shareable = (p: Prefs): Partial<Prefs> => { const r: Partial<Prefs>
 
 type Raw = Record<string, any>;
 const num = (v: unknown, or: number, lo: number, hi: number) => (Number.isFinite(Number(v)) && v !== null ? Math.min(hi, Math.max(lo, Number(v))) : or), str = (v: unknown, or = '') => (typeof v === 'string' ? v.slice(0, 200) : or), obj = (v: unknown): Raw => (v && typeof v === 'object' && !Array.isArray(v) ? v as Raw : {}), list = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []);
-const display = (v: unknown) => { const d = obj(v); return Number.isFinite(d.id) ? { id: d.id as number, name: str(d.name), width: num(d.width, 1920, 1, 16384), height: num(d.height, 1080, 1, 16384) } : undefined; };
+const display = (v: unknown) => { const d = obj(v); return Number.isFinite(d.id) ? { id: d.id as number, name: str(d.name), width: num(d.width, 1920, 1, 16384), height: num(d.height, 1080, 1, 16384), ...(typeof d.port === 'string' ? { port: str(d.port) } : {}) } : undefined; };
 function surface(v: Raw): Surface[] {
   const width = num(v.width, 1920, 16, 16384), height = num(v.height, 1080, 16, 16384), kind = ['display', 'ndi', 'window'].includes(v.kind) ? v.kind : 'window', d = display(v.display), k = display(v.keyDisplay);
   const regions = list(v.regions).filter(r => typeof r.screenID === 'string').map(r => ({ screenID: str(r.screenID), ...(typeof r.name === 'string' ? { name: str(r.name) } : {}), x: num(r.x, 0, 0, 16384), y: num(r.y, 0, 0, 16384), w: num(r.w, width, 1, 16384), h: num(r.h, height, 1, 16384) }));

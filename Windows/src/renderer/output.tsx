@@ -17,7 +17,7 @@ const box = (r: { x: number; y: number; w: number; h: number }): CSSProperties =
 /** The same picture, some seconds later. */
 /** All of it some seconds later. A video is then another showing, as outputs drawn in one window share the player of the same one. */
 function later(v: ScreenView, by: number): ScreenView {
-  const ms = by * 1000, s = (x?: ShownSlide) => x && { ...x, start: x.start + ms, ...(x.themeStart ? { themeStart: x.themeStart + ms } : {}) };
+  const ms = by * 1000, s = (x?: ShownSlide) => x && { ...x, start: x.start + ms, ...(x.themeStart ? { themeStart: x.themeStart + ms } : {}), ...(x.clicks ? { clicks: x.clicks.map(t => t + ms) } : {}) };
   return { ...v, layers: v.layers.map(l => ({ ...l, media: l.media && { ...l.media, play: `${l.media.play ?? l.media.startedAt} ${by}`, startedAt: l.media.startedAt + ms, pausedAt: l.media.pausedAt && l.media.pausedAt + ms }, slide: s(l.slide), announcement: s(l.announcement), extra: s(l.extra), themed: s(l.themed) })) };
 }
 function useDelayed(p: SurfaceView): SurfaceView {

@@ -15,6 +15,7 @@ import { asWindows, readSetup, shareable, type Setup } from '../core/setup.ts';
 import { safeName } from '../core/platform.ts';
 import { libraryIn, settingsIn } from './places.ts';
 import { LOCK, otherHolder, Store, writeWhole } from './store.ts';
+import { nameKey } from '../core/displays.ts';
 import { Outputs } from './outputs.ts';
 import { TEST_PICTURE, type TestPicture } from '../core/api.ts';
 import { frameRate } from '../core/framerate.ts';
@@ -154,7 +155,7 @@ async function start() {
     setArrangement: (pid, aid) => { const p = store.presentations.find(x => x.id === pid); if (p) store.update({ ...p, arrangementID: aid }, false); },
   });
   outputs = new Outputs({
-    preload: path.join(__dirname, 'preload.cjs'), page: path.join(__dirname, 'output.html'), operator: () => (win?.isDestroyed() ? undefined : win),
+    names: () => settings.prefs.displayNames ?? {}, preload: path.join(__dirname, 'preload.cjs'), page: path.join(__dirname, 'output.html'), operator: () => (win?.isDestroyed() ? undefined : win),
     surfaces: () => settings.surfaces, screenOff: id => settings.screensOff.includes(id), view: (id, clear) => screenView(store, live.state, id, clear), sound, changed: () => push({}),
     test: () => test, frameRate: () => !!settings.prefs.frameRate, logo: () => store.show.logo?.path, turned: () => turnings()?.made ?? [],
   });
@@ -187,7 +188,8 @@ async function start() {
       if (c.old.screens !== c.show.screens && !arranging) { arrange(); outputs.sync(); }
       push({ show: c.show });
     }
-    outputs.send(); ai?.libraryChanged();
+    if (!stepping) outputs.send();
+    ai?.libraryChanged();
   };
   store.onProblem = () => push({});
   setInterval(() => live.tick(), 200);
@@ -209,6 +211,7 @@ async function start() {
       files: filesFor({ settings: app.getPath('userData'), library: () => store.root, media: () => store.mediaDir, trash: f => shell.trashItem(f), stop }),
     }),
   });
+  const learned = outputs.learned(settings.surfaces); if (learned) { settings.surfaces = learned; saveSettings(); }
   handleCommands();
   openOperator();
   reach.server.apply();
@@ -218,6 +221,10 @@ async function start() {
 
 /** The shared folder, if it was chosen for the library that is open. Syncing any other would mix the two. */
 const shared = () => { const y = settings.prefs.sync; return y?.library && sameFolder(y.library, store.root) ? y : undefined; };
+
+/** An undo or redo, which can change several presentations. The screens see only how it ends. */
+let stepping = false;
+function through(f: () => void) { stepping = true; try { live.through(f); } finally { stepping = false; } outputs.send(); }
 
 /** Keeps the library's screens matching what this computer sends out. */
 let arranging = false;
@@ -504,7 +511,7 @@ function handleCommands() {
     moveSlides: (changed, moves) => store.within('slides:' + Date.now(), () => changed.forEach((p, i) => { store.update(p); live.edited(p.id); if (!i) live.slidesMoved(moves); })),
     remove: id => store.delete(id, f => shell.trashItem(f)),
     editShow: patch => store.editShow(patch),
-    undo: () => store.undo(), redo: () => store.redo(),
+    undo: () => through(() => store.undo()), redo: () => through(() => store.redo()),
     playback: x => live.playback(x),
     mediaLength: (p, n) => live.mediaLength(p, n), musicClock: x => live.musicClock(x), pauseAudio: audioPaused => live.pauseAudio(audioPaused),
     setSurfaces: s => {
@@ -515,6 +522,11 @@ function handleCommands() {
       arrange(); outputs.sync(); push({});
     },
     setScreenOn: (id, on) => { settings.screensOff = [...settings.screensOff.filter(x => x !== id), ...(on ? [] : [id])]; saveSettings(); outputs.sync(); push({}); },
+    nameDisplay: (id, name) => {
+      const d = outputs.displays().find(x => x.id === id), { [d ? nameKey(d) : '']: _, ...rest } = settings.prefs.displayNames ?? {}; if (!d) return;
+      settings.prefs = { ...settings.prefs, displayNames: name.trim() ? { ...rest, [nameKey(d)]: name.trim() } : rest }; saveSettings(); outputs.sync(); push({});
+    },
+    showDisplayNames: () => outputs.showNames(),
     displaySettings: () => void shell.openExternal(MAC ? 'x-apple.systempreferences:com.apple.Displays-Settings.extension' : 'ms-settings:display-advanced'),
     setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); if (p.control) reach.server.apply(); push({}); },
     setupSave: async () => {

@@ -110,9 +110,9 @@ export function ColorBox({ value, set, label, alpha = true }: { value: M.RGBA; s
     {alpha && <input type="range" aria-label={`${label} strength`} min={0} max={1} step={0.05} value={value.a} onChange={e => set({ ...value, a: Number(e.target.value) })} />}</span>;
 }
 /** A choice from a list. A long one opens with a box to find things in. */
-export function Pick<T extends string>({ value, set, options, label }: { value: T; set: (v: T) => void; options: { id: T; title: string }[]; label: string }) {
-  if (options.length > 14) return <Popover className="picker" name={label} label={<><span className="grow">{options.find(o => o.id === value)?.title}</span>▾</>}>{close => <LongList value={value} options={options} label={label} set={v => { set(v); close(); }} />}</Popover>;
-  return <select aria-label={label} value={value} onChange={e => set(e.target.value as T)}>{options.map(o => <option key={o.id} value={o.id}>{o.title}</option>)}</select>;
+export function Pick<T extends string>({ value, set, options, label, disabled }: { value: T; set: (v: T) => void; options: { id: T; title: string }[]; label: string; disabled?: boolean }) {
+  if (options.length > 14 && !disabled) return <Popover className="picker" name={label} label={<><span className="grow">{options.find(o => o.id === value)?.title}</span>▾</>}>{close => <LongList value={value} options={options} label={label} set={v => { set(v); close(); }} />}</Popover>;
+  return <select aria-label={label} disabled={disabled} value={value} onChange={e => set(e.target.value as T)}>{options.map(o => <option key={o.id} value={o.id}>{o.title}</option>)}</select>;
 }
 function LongList<T extends string>({ value, set, options, label }: { value: T; set: (v: T) => void; options: { id: T; title: string }[]; label: string }) {
   const f = useFind(`Find: ${label}`, { focus: true, enter: () => shown[0] && set(shown[0].id) }), shown = options.filter(o => f.has(o.title)), now = useRef<HTMLButtonElement>(null);
