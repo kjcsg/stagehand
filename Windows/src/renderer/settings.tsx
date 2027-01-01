@@ -16,9 +16,11 @@ import { AIPage } from './ai.tsx';
 import { Card, Row, Secret, Switch } from './card.tsx';
 import { Devices, Inputs, Network } from './reach.tsx';
 import { BiblePage } from './bibles.tsx';
+import { RoomsPage } from './rooms.tsx';
 
 const PAGES: { id: string; icon: string; color: string; words: string; gap?: boolean }[] = [
   { id: 'General', icon: '⚙', color: '#6b747d', words: 'library folder logo copyright ccli license service times transitions fade' },
+  { id: 'Rooms', icon: '⌂', color: '#6b747d', words: 'chapel youth computers library switch change shared join' },
   { id: 'Backups', icon: '⟲', color: '#6b747d', words: 'restore save copy' },
   { id: 'Updates', icon: '↑', color: '#6b747d', words: 'version github new beta' },
   { id: 'Outputs', icon: '▭', color: '#c9573f', words: 'screens launch background frame rate test pattern identify looks layers display hdmi key fill', gap: true },
@@ -48,6 +50,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
       {pages.map(p => <button key={p.id} className={p.gap && !words.length ? 'gap' : ''} aria-pressed={p.id === page} onClick={() => { setPage(p.id); setError(''); }}><i style={{ background: p.color }}>{p.icon}</i>{p.id}</button>)}{!pages.length && <p className="muted">Nothing by that name.</p>}</nav>
     <div className="set-page"><h2>{page}</h2>{error && <p className="error" role="alert">{error}</p>}
       {page === 'General' && <General s={s} />}
+      {page === 'Rooms' && <RoomsPage s={s} say={say} />}
       {page === 'Backups' && <Backups run={run} />}
       {page === 'Updates' && <Updates s={s} set={set} />}
       {page === 'Outputs' && <><Card><Switch title="Turn outputs on when the app opens" note="Off starts with every output closed until you turn them on." on={prefs.outputsAtLaunch !== false} set={outputsAtLaunch => set({ outputsAtLaunch })} />

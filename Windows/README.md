@@ -25,6 +25,7 @@ Before version 0.8.0 it was called Church Screens. Settings, libraries, shared f
 - Songs pasted or dropped in as a lyrics sheet, and services from Planning Center with your own token
 - A remote for phones and tablets, MIDI, OSC, and commands to Obsidian Onyx. All off until turned on in Settings
 - Cameras, capture cards and NDI as inputs, playlists of music, sound routing and delay, and corner pin and color for each output
+- Rooms: one computer can hold several, each with its own library, shared folder and outputs, and take a room that another computer shares (`src/main/rooms.ts`)
 - Syncing between computers through a shared folder. When two change the same thing, both are kept
 - Words that shrink, grow or stay as set, or a box that takes their height; margins, line height and paragraph spacing; lines joined or split; letters filled with a picture or video, cut out, or showing what is behind them reversed or blurred
 - Timers that change color at times you set, and stop at zero or keep counting
@@ -64,7 +65,7 @@ Needs Node 22.18 or later.
     npm run dist         # release/Stagehand-<version>-windows.zip
     npm run installer    # on Windows only, or with Wine
     npm run dist:mac     # on a Mac only: release/Stagehand-<version>-mac-arm64.dmg and -x64.dmg
-    npm run test:app     # opens the built app on a throwaway library and uses it a little
+    npm run test:app     # opens the built app on throwaway libraries and uses it a little, then changes libraries and rooms
 
 To build for both kinds of Mac on one, first run `npm i --no-save --force @koromix/koffi-darwin-arm64@3.6.0 @koromix/koffi-darwin-x64@3.6.0`.
 
