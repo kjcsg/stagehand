@@ -20,6 +20,8 @@ for (const name of ['operator', 'output', 'songbar']) {
   fs.writeFileSync(`${out}/${name}.html`, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><title>Stagehand</title><link rel="stylesheet" href="${name}.css"></head><body class="${name}"><div id="root"></div><script src="fonts.js"></script><script src="${name}.js"></script></body></html>\n`);
 }
 fs.copyFileSync('../Resources/Bibles/KJV.json', `${out}/KJV.json`);
+// What was part of the app before it was a plugin. A computer that used it gets it without going online.
+fs.cpSync('../plugins/onyx', `${out}/plugins/onyx`, { recursive: true, filter: f => !/\.md$|\.test\.mjs$/.test(f) });
 // What the commands take and the settings can be, for the AI to look up.
 fs.writeFileSync(`${out}/types.txt`, ['api', 'model'].map(f => fs.readFileSync(`src/core/${f}.ts`, 'utf8')).join('\n'));
 fs.copyFileSync('src/renderer/tap.js', `${out}/tap.js`);

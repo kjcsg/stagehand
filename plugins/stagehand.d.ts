@@ -18,6 +18,8 @@ export interface Stagehand {
   panel(rows: PanelRow[]): void;
   /** Does what a button on the panel is for. Throw an Error to tell the operator what went wrong. */
   button(id: string, f: (value: any) => unknown): void;
+  /** Gives the choices for the fields in plugin.json that have `offers` with this name, such as what the equipment has just listed. Since Stagehand 0.12: use `stagehand.offer?.(...)` to work in earlier ones too. */
+  offer(name: string, choices: { id: string; title: string }[]): void;
   /** Shows the operator a short note. Use it seldom: someone is running a service. */
   say(text: string): void;
   /** Adds a line to the plugin's log, in Settings, Plugins. */

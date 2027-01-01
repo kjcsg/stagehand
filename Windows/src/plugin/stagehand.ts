@@ -54,7 +54,7 @@ export function makeStagehand(line: Line): { stagehand: Stagehand; begin(first: 
     get settings() { return settings; },
     onSettings: f => void onSettings.push(f), onLive: f => { onLive.push(f); void call('live').then(v => tell([f], v), log); },
     action: (id, f) => void actions.set(id, f), button: (id, f) => void buttons.set(id, f),
-    panel: (rows: PanelRow[]) => void call('panel', JSON.parse(JSON.stringify(rows ?? []))).catch(log), say: t => void call('say', String(t)).catch(log), log,
+    panel: (rows: PanelRow[]) => void call('panel', JSON.parse(JSON.stringify(rows ?? []))).catch(log), offer: (list, l) => void call('offer', String(list), JSON.parse(JSON.stringify(l ?? []))).catch(log), say: t => void call('say', String(t)).catch(log), log,
     save: v => call('save', JSON.stringify(v) ?? 'null'), load: () => call('load').then(t => (t === undefined ? undefined : JSON.parse(t))),
     wake: mac => call('wake', mac),
     connect, udp: ({ host, port, data }) => call('udp', host, port, bytes(data)), http: ask => call('http', { ...ask }), hash: (kind, t) => call('hash', kind, t),

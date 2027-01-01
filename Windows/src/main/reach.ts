@@ -7,7 +7,7 @@ import { catalog, slidesOf, status } from '../core/status.ts';
 import { asPlugin, type Values } from '../core/plugins.ts';
 import { ControlServer } from './control.ts';
 import { secret } from './secrets.ts';
-import { askOnyx, cuelists, sendOut } from './send.ts';
+import { sendOut } from './send.ts';
 import type { Store } from './store.ts';
 
 export interface ReachDeps {
@@ -31,10 +31,9 @@ export class Reach {
     d.live.onSend = a => {
       if (d.quiet()) return this.problem('Not sent to equipment, because these are test windows of another setup.');
       const p = asPlugin(a); if (p) return void d.plugin(p.plugin, p.action, p.values).catch((e: Error) => this.problem(e.message));
-      sendOut(a, { midi: (p, b) => { if (!this.d.midi(p, b)) this.problem('MIDI is off. Turn it on in Settings, Devices.'); }, onyx: () => this.onyx(), problem: t => this.problem(t) });
+      sendOut(a, { midi: (p, b) => { if (!this.d.midi(p, b)) this.problem('MIDI is off. Turn it on in Settings, Devices.'); }, problem: t => this.problem(t) });
     };
   }
-  private onyx() { const o = this.d.control().onyx; return o?.host ? { host: o.host, port: o.port || 2323 } : undefined; }
   /** The same trouble over and over is told once every ten seconds. */
   private problem(t: string) { const now = Date.now(); if (now - (this.lastSaid.get(t) ?? 0) < 10_000) return; this.lastSaid.set(t, now); this.d.live.log(t); this.d.say(t); }
 
@@ -64,13 +63,5 @@ export class Reach {
     const l = parseCommand(words, this.d.store, this.d.live.state).filter(a => !showsInput(a));
     for (const a of l) this.d.live.perform(a, source);
     return l.length > 0;
-  }
-  /** Onyx's own cuelists, so one can be picked by name. */
-  async onyxLists() {
-    const o = this.onyx();
-    if (!o) throw new Error("Add the lighting computer's address first.");
-    let r: string;
-    try { r = await askOnyx(o.host, o.port, 'QLList'); } catch (e) { throw new Error(`Onyx couldn't be reached at ${o.host}, port ${o.port}: ${(e as Error).message}. Check the address, and that Telnet is turned on in Onyx Manager's settings.`); }
-    return { lists: cuelists(r), reply: r.slice(0, 2000) };
   }
 }

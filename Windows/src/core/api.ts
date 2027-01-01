@@ -72,7 +72,8 @@ export interface Control {
   http?: Port; tcp?: Port; udp?: Port; osc?: Port; ross?: Port;
   /** Other computers may use text, OSC and RossTalk; with `hosts`, only those. */
   others?: boolean; hosts?: string[];
-  onyx?: { host: string; port: number };
+  /** Where the lights are, from before that was a plugin. An older version still uses it. `carried` once the plugin has it. */
+  onyx?: { host: string; port: number; carried?: boolean };
   /** `skip` are inputs that aren't listened to, by name. */
   midi?: { on: boolean; skip?: string[] };
 }
@@ -230,7 +231,6 @@ export interface Commands {
   /** Presses a button on its panel. */
   pluginPress(id: string, button: string, value: unknown): void;
   pluginRestart(id: string): void; pluginRemove(id: string): void;
-  onyxLists(): { lists: { n: number; name: string }[]; reply: string };
   /** Opens another room. The app starts again with that room's library, shared folder and outputs. */
   roomOpen(id: string): void;
   roomNew(name: string): void; roomRename(id: string, name: string): void;

@@ -31,7 +31,7 @@ const PAGES: { id: string; icon: string; color: string; words: string; gap?: boo
   { id: 'Audio', icon: '♪', color: '#c9573f', words: 'sound device level volume music video preview' },
   { id: 'Network', icon: '⇄', color: '#5a63c8', words: 'remote phone tablet stage password port tcp udp osc rosstalk companion stream deck' },
   { id: 'Inputs', icon: '◉', color: '#5a63c8', words: 'camera ndi capture video in' },
-  { id: 'Devices', icon: '⌁', color: '#5a63c8', words: 'midi onyx lighting lights controls pedal' },
+  { id: 'Devices', icon: '⌁', color: '#5a63c8', words: 'midi controls pedal' },
   { id: 'Media', icon: '▣', color: '#3d9a7c', words: 'missing files search folders clean up unused', gap: true },
   { id: 'Import', icon: '↓', color: '#3d9a7c', words: 'propresenter songs folder' },
   { id: 'Bibles', icon: '✝', color: '#8d56bd', words: 'translations scripture esv niv nlt csb amp download' },

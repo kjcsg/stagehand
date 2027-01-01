@@ -9,9 +9,11 @@ export const API = 1;
 
 export interface Field {
   id: string; title: string; note?: string; type: 'text' | 'number' | 'switch' | 'choice' | 'address' | 'password' | 'list'; default?: unknown;
-  min?: number; max?: number; options?: { id: string; title: string }[];
+  min?: number; max?: number; step?: number; options?: { id: string; title: string }[];
   /** A choice of the rows in a list in the settings, and what all of them together are called. */
   from?: string; all?: string;
+  /** What the running plugin offers to pick from, by this name. Anything else can still be typed. */
+  offers?: string;
   /** What one row of a list is called, and what is in it. */
   item?: string; fields?: Field[];
 }
@@ -23,9 +25,11 @@ export interface PluginSpec {
 }
 export interface PluginInfo extends Omit<PluginSpec, 'api' | 'main' | 'network' | 'show'> {
   on: boolean; state: 'off' | 'starting' | 'running' | 'stopped'; error?: string; /** What it may do, in words. */ may: string[];
-  /** Passwords are only told as being there. */ values: Values; panel: PanelRow[]; log: string[]; /** The folder it is being worked on in. */ folder?: string;
+  /** Passwords are only told as being there. */ values: Values; panel: PanelRow[]; offers: Offers; log: string[]; /** The folder it is being worked on in. */ folder?: string;
 }
 export interface ShopPlugin { id: string; name: string; version: string; author: string; description: string; may: string[]; /** Only when this version of the app can run it. */ fits: boolean }
+
+export type Offers = Record<string, { id: string; title: string }[]>;
 
 const TYPES = ['text', 'number', 'switch', 'choice', 'address', 'password', 'list'];
 const plain = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -52,7 +56,8 @@ export function readSpec(text: string): PluginSpec {
       const o: Field = { id: f.id, type: f.type, title: words(f.title, `the title of ${at}`, 80) };
       if (f.note !== undefined) o.note = words(f.note, `the note of ${at}`, 400);
       if (f.default !== undefined) { if (f.type === 'password' || f.type === 'list') throw new Error(`plugin.json: ${at} can't have a default.`); o.default = f.default; }
-      for (const k of ['min', 'max'] as const) if (f[k] !== undefined) { if (!Number.isFinite(f[k])) throw new Error(`plugin.json: ${k} of ${at} has to be a number.`); o[k] = f[k]; }
+      for (const k of ['min', 'max', 'step'] as const) if (f[k] !== undefined) { if (!Number.isFinite(f[k])) throw new Error(`plugin.json: ${k} of ${at} has to be a number.`); o[k] = f[k]; }
+      if (f.offers !== undefined) { if (f.type !== 'text' && f.type !== 'number') throw new Error(`plugin.json: only text and numbers can have offers, and ${at} is a ${f.type}.`); o.offers = words(f.offers, `offers of ${at}`, 49); }
       if (f.type === 'choice') {
         if (f.from !== undefined) { o.from = words(f.from, `from of ${at}`, 49); if (f.all !== undefined) o.all = words(f.all, `all of ${at}`, 80); }
         else { o.options = list(f.options, `the options of ${at}`).map(x => ({ id: words(x?.id, `an option's id in ${at}`, 200), title: words(x?.title, `an option's title in ${at}`, 200) })); if (!o.options.length) throw new Error(`plugin.json: ${at} needs options.`); once(o.options, at); }
@@ -135,13 +140,36 @@ export const choices = (f: Field, settings: Field[], values: Values): { id: stri
  * What a plugin does is kept as words to send nowhere. Every version of the library format has those, so the original
  * Mac app and older versions keep them when they save, and can't do anything with them.
  */
-export const pluginAction = (plugin: string, action: string, values: Values = {}): Action => ({ sendTCP: { host: '', port: 1, text: `plugin:${plugin}/${action} ${JSON.stringify(values)}` } });
+export const pluginAction = (plugin: string, action: string, values: Values = {}): Action => (plugin === 'onyx' && toOnyx(action, values)) || ({ sendTCP: { host: '', port: 1, text: `plugin:${plugin}/${action} ${JSON.stringify(values)}` } });
 export function asPlugin(a: Action): { plugin: string; action: string; values: Values } | undefined {
-  const v = a.sendTCP, m = v && !v.host && /^plugin:([a-z0-9-]+)\/([\w-]+)(?: (.*))?$/s.exec(String(v.text ?? ''));
+  const v = a.sendTCP, lights = v && fromOnyx(v); if (lights) return { plugin: 'onyx', ...lights };
+  const m = v && !v.host && /^plugin:([a-z0-9-]+)\/([\w-]+)(?: (.*))?$/s.exec(String(v.text ?? ''));
   if (!m) return undefined;
   let values: unknown; try { values = JSON.parse(m[3] || '{}'); } catch { /* changed by hand */ }
   return { plugin: m[1], action: m[2], values: plain(values) ? values : {} };
 }
+
+/**
+ * Lighting was part of the app before it was a plugin. What it does is still kept the way it was then, so that libraries
+ * shared with an older version go on working on both. Each is a command of Onyx's, and what goes with it.
+ */
+const ONYX: Record<string, { action: string; with?: 'cuelist' | 'cue' | 'level' }> = {
+  GQL: { action: 'go', with: 'cuelist' }, GTQ: { action: 'goto', with: 'cue' }, PQL: { action: 'pause', with: 'cuelist' }, RQL: { action: 'release', with: 'cuelist' }, SQL: { action: 'level', with: 'level' },
+  RAQL: { action: 'releaseAll' }, RAQLDF: { action: 'releaseDimmer' }, RAO: { action: 'releaseOverrides' }, RAQLO: { action: 'releaseBoth' }, CLRCLR: { action: 'clear' },
+};
+function toOnyx(action: string, v: Values): Action | undefined {
+  const [word, x] = Object.entries(ONYX).find(([, y]) => y.action === action) ?? [], n = v.cuelist ?? 1;
+  const text = action === 'command' ? String(v.text ?? '') : !word ? undefined : !x!.with ? word : `${word} ${n}${x!.with === 'cue' ? `,${v.cue ?? 1}` : x!.with === 'level' ? `,${Math.round((v.level ?? 100) * 2.55)}` : ''}`;
+  return text === undefined ? undefined : { sendTCP: { host: '', port: 2323, device: 'onyx', text } };
+}
+function fromOnyx(v: any): { action: string; values: Values } | undefined {
+  const text = String(v.text ?? ''), m = /^([A-Z]+)(?: (\d+)(?:,(\d+(?:\.\d+)?))?)?$/.exec(text.trim()), x = m && Object.hasOwn(ONYX, m[1]) ? ONYX[m[1]] : undefined, whole = x && !!m![2] === !!x.with && !!m![3] === (x.with === 'cue' || x.with === 'level');
+  // The original Mac app leaves out the word that says what it is for.
+  if (v.device !== 'onyx' && (v.device || v.host || v.port !== 2323 || !whole)) return undefined;
+  if (!whole) return { action: 'command', values: { text } };
+  return { action: x.action, values: { ...(m![2] ? { cuelist: Number(m![2]) } : {}), ...(x.with === 'cue' ? { cue: Number(m![3]) } : x.with === 'level' ? { level: Math.min(100, Math.round(Number(m![3]) / 0.255) / 10) } : {}) } };
+}
+
 /** The plugins on this computer, for naming what they do. */
 let here: PluginInfo[] = [];
 export const usePlugins = (l: PluginInfo[]) => { here = l; };
@@ -150,6 +178,6 @@ export function pluginWords(a: Action): string | undefined {
   const x = asPlugin(a); if (!x) return undefined;
   const p = here.find(y => y.id === x.plugin), act = p?.actions.find(y => y.id === x.action);
   if (!p || !act) return `${p?.name ?? x.plugin}: ${x.action} (${p ? 'not in this version of the plugin' : "the plugin isn't on this computer"})`;
-  const v = valuesFor(act.fields, x.values), said = act.fields.flatMap(f => (f.type === 'switch' ? (v[f.id] ? [f.title] : []) : f.type === 'choice' ? [choices(f, p.settings, p.values).find(o => o.id === v[f.id])?.title ?? 'something deleted'] : v[f.id] === '' ? [] : [String(v[f.id])]));
+  const v = valuesFor(act.fields, x.values), said = act.fields.flatMap(f => (f.type === 'switch' ? (v[f.id] ? [f.title] : []) : f.offers ? [p.offers?.[f.offers]?.find(o => o.id === String(v[f.id]))?.title ?? String(v[f.id])] : f.type === 'choice' ? [choices(f, p.settings, p.values).find(o => o.id === v[f.id])?.title ?? 'something deleted'] : v[f.id] === '' ? [] : [String(v[f.id])]));
   return `${p.name}: ${act.title}${said.length ? ` (${said.join(', ')})` : ''}`;
 }

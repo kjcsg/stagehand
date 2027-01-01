@@ -2,6 +2,99 @@
   "plugins": [
     {
       "spec": {
+        "id": "companion",
+        "name": "Companion",
+        "version": "1.0.0",
+        "api": 1,
+        "author": "Stagehand contributors",
+        "description": "Presses buttons in Bitfocus Companion from macros, slides and the Plugins tab, to run what Companion controls: switchers, LED walls, cameras and more.",
+        "license": "Apache-2.0",
+        "network": [
+          "settings"
+        ],
+        "settings": [
+          {
+            "id": "host",
+            "type": "address",
+            "title": "Companion's address",
+            "note": "127.0.0.1 when Companion is on this computer, or its address on the network, like 192.0.2.10",
+            "default": "127.0.0.1"
+          },
+          {
+            "id": "port",
+            "type": "number",
+            "title": "Port",
+            "note": "The one in the address of Companion's own page. 8000 unless it was changed",
+            "default": 8000,
+            "min": 1,
+            "max": 65535
+          },
+          {
+            "id": "buttons",
+            "type": "list",
+            "title": "Buttons",
+            "item": "Button",
+            "fields": [
+              {
+                "id": "name",
+                "type": "text",
+                "title": "Name",
+                "default": "Button"
+              },
+              {
+                "id": "place",
+                "type": "text",
+                "title": "Where it is",
+                "note": "Page/row/column, like 1/0/3. Rows and columns count from 0, and Companion shows this for the button you pick in its Buttons page"
+              },
+              {
+                "id": "ask",
+                "type": "switch",
+                "title": "Ask before pressing it in the Plugins tab",
+                "default": false
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "id": "press",
+            "title": "Press a button",
+            "fields": [
+              {
+                "id": "button",
+                "type": "choice",
+                "title": "Button",
+                "from": "buttons"
+              }
+            ]
+          },
+          {
+            "id": "variable",
+            "title": "Set a custom variable",
+            "fields": [
+              {
+                "id": "name",
+                "type": "text",
+                "title": "Name",
+                "note": "As it is in Companion, without $(custom:)"
+              },
+              {
+                "id": "value",
+                "type": "text",
+                "title": "Value"
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "main.js": "33b62134b9f5c794ffa79e85b8e83d1cc7c78a88ffca664a65a8f1cb39d9fbf9",
+        "plugin.json": "7cac669d06e3bcadd88de9b5d11fd574fb5d123961f119d680d857c4aa358f05"
+      }
+    },
+    {
+      "spec": {
         "id": "live-webhook",
         "name": "Live webhook",
         "version": "1.0.0",
@@ -59,6 +152,165 @@
       "files": {
         "main.js": "7e082f0a8a4beaa9ff363cb4d9b2c140ab53e2e37ff721bc2df9e8c86bc1db95",
         "plugin.json": "982f347face9fc1ccda536e810b4dcca6af5777f0985389bf983e082daec5933"
+      }
+    },
+    {
+      "spec": {
+        "id": "onyx",
+        "name": "Onyx lighting",
+        "version": "1.0.0",
+        "api": 1,
+        "author": "Stagehand contributors",
+        "description": "Starts, pauses and releases cuelists in Obsidian Onyx from macros, slides and the Plugins tab.",
+        "license": "Apache-2.0",
+        "network": [
+          "settings"
+        ],
+        "settings": [
+          {
+            "id": "host",
+            "type": "address",
+            "title": "Lighting computer",
+            "note": "Its address on the network, like 192.0.2.10. Telnet has to be turned on in the settings of Onyx Manager"
+          },
+          {
+            "id": "port",
+            "type": "number",
+            "title": "Port",
+            "note": "The Telnet port in Onyx Manager",
+            "default": 2323,
+            "min": 1,
+            "max": 65535
+          }
+        ],
+        "actions": [
+          {
+            "id": "go",
+            "title": "Go",
+            "fields": [
+              {
+                "id": "cuelist",
+                "type": "number",
+                "title": "Cuelist",
+                "offers": "cuelists",
+                "default": 1,
+                "min": 1,
+                "max": 99999
+              }
+            ]
+          },
+          {
+            "id": "goto",
+            "title": "Go to a cue",
+            "fields": [
+              {
+                "id": "cuelist",
+                "type": "number",
+                "title": "Cuelist",
+                "offers": "cuelists",
+                "default": 1,
+                "min": 1,
+                "max": 99999
+              },
+              {
+                "id": "cue",
+                "type": "number",
+                "title": "Cue",
+                "default": 1,
+                "min": 0,
+                "step": 0.1
+              }
+            ]
+          },
+          {
+            "id": "pause",
+            "title": "Pause",
+            "fields": [
+              {
+                "id": "cuelist",
+                "type": "number",
+                "title": "Cuelist",
+                "offers": "cuelists",
+                "default": 1,
+                "min": 1,
+                "max": 99999
+              }
+            ]
+          },
+          {
+            "id": "release",
+            "title": "Release",
+            "fields": [
+              {
+                "id": "cuelist",
+                "type": "number",
+                "title": "Cuelist",
+                "offers": "cuelists",
+                "default": 1,
+                "min": 1,
+                "max": 99999
+              }
+            ]
+          },
+          {
+            "id": "level",
+            "title": "Set level",
+            "fields": [
+              {
+                "id": "cuelist",
+                "type": "number",
+                "title": "Cuelist",
+                "offers": "cuelists",
+                "default": 1,
+                "min": 1,
+                "max": 99999
+              },
+              {
+                "id": "level",
+                "type": "number",
+                "title": "Level %",
+                "default": 100,
+                "min": 0,
+                "max": 100
+              }
+            ]
+          },
+          {
+            "id": "releaseAll",
+            "title": "Release every cuelist"
+          },
+          {
+            "id": "releaseDimmer",
+            "title": "Release every cuelist, dimmer first"
+          },
+          {
+            "id": "releaseOverrides",
+            "title": "Release all overrides"
+          },
+          {
+            "id": "releaseBoth",
+            "title": "Release every cuelist and override"
+          },
+          {
+            "id": "clear",
+            "title": "Clear the programmer"
+          },
+          {
+            "id": "command",
+            "title": "Another command",
+            "fields": [
+              {
+                "id": "text",
+                "type": "text",
+                "title": "Command, as the Onyx manual has it"
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "main.js": "f5e9fd005530974719ff43a23d4ea3d82f797f29c487eaaba2385feaf931be85",
+        "plugin.json": "d9bd428131f85869dc938594aba27577623a851633efc95733889bb577ab76d8"
       }
     },
     {
@@ -169,6 +421,100 @@
         "main.js": "558db9b8fcdf24b4f77fee6e646d19603b2549eefc19c6b2decc934facd19407",
         "plugin.json": "5635800023652e6e5369118d2f634bd98fa20c4cbf457cb59fd6047147feb5cc",
         "projector.js": "4009a343743d82b8687bcac6e7b1e534734858d80fb7bf586451827822201957"
+      }
+    },
+    {
+      "spec": {
+        "id": "schedule",
+        "name": "Schedule",
+        "version": "1.0.0",
+        "api": 1,
+        "author": "Stagehand contributors",
+        "description": "Runs macros and other commands at the days and times you set, such as turning the projectors on before a service.",
+        "license": "Apache-2.0",
+        "show": "run",
+        "settings": [
+          {
+            "id": "times",
+            "type": "list",
+            "title": "Times",
+            "item": "Time",
+            "fields": [
+              {
+                "id": "on",
+                "type": "switch",
+                "title": "On",
+                "default": true
+              },
+              {
+                "id": "name",
+                "type": "text",
+                "title": "Name",
+                "default": ""
+              },
+              {
+                "id": "day",
+                "type": "choice",
+                "title": "Day",
+                "default": "0",
+                "options": [
+                  {
+                    "id": "0",
+                    "title": "Sundays"
+                  },
+                  {
+                    "id": "1",
+                    "title": "Mondays"
+                  },
+                  {
+                    "id": "2",
+                    "title": "Tuesdays"
+                  },
+                  {
+                    "id": "3",
+                    "title": "Wednesdays"
+                  },
+                  {
+                    "id": "4",
+                    "title": "Thursdays"
+                  },
+                  {
+                    "id": "5",
+                    "title": "Fridays"
+                  },
+                  {
+                    "id": "6",
+                    "title": "Saturdays"
+                  },
+                  {
+                    "id": "week",
+                    "title": "Monday to Friday"
+                  },
+                  {
+                    "id": "all",
+                    "title": "Every day"
+                  }
+                ]
+              },
+              {
+                "id": "time",
+                "type": "text",
+                "title": "Time",
+                "note": "Like 7:30 am or 19:30, by this computer's clock"
+              },
+              {
+                "id": "run",
+                "type": "text",
+                "title": "What to run",
+                "note": "A macro's name, or a command from the list in Settings, Network, like: look Worship"
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "main.js": "27aa9cde3a96264881662c8ceb0d212a9e340eea95148f9e09a2a257ce0442f5",
+        "plugin.json": "481657654b0f399e1780c8331cce1912b81e0da3f52fb2e46ed5f64cc0f32ed2"
       }
     }
   ]

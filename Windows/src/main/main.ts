@@ -306,7 +306,7 @@ function openOperator() {
   });
   menu();
   const w = win;
-  w.once('ready-to-show', () => { if (settings.maximized) w.maximize(); w.show(); outputs.sync(); push({}); plugins.start(); lookForUpdate(); });
+  w.once('ready-to-show', () => { if (settings.maximized) w.maximize(); w.show(); outputs.sync(); push({}); plugins.start(); carryLights(); lookForUpdate(); });
   w.on('moved', () => { outputs.sync(); push({}); });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', e => e.preventDefault());
@@ -514,6 +514,12 @@ async function takeSong(file: string): Promise<string> {
   return `Added ${added.slice(0, 3).map(p => p.name).join(', ')}${added.length > 3 ? ` and ${added.length - 3} more` : ''} to the library.`;
 }
 async function fromBundle(file: string) { const s = await openFile(file); try { await bring(s, ['presentations'], true, store, () => {}); } finally { s.close(); } }
+/** Lighting was part of the app before it was a plugin. A computer that used it gets the plugin, with its address. */
+function carryLights(over = false) {
+  const c = settings.prefs.control, o = c?.onyx; if (!o?.host || o.carried) return;
+  try { plugins.carry('onyx', { host: o.host, port: o.port || 2323 }, over); settings.prefs = { ...settings.prefs, control: { ...c, onyx: { ...o, carried: true } } }; saveSettings(); note('Onyx is a plugin now, with the address it had'); push({}); }
+  catch (e) { note(`The Onyx plugin couldn't be added: ${(e as Error).message}`); push({ say: `The Onyx plugin couldn't be added, so the lights won't answer: ${(e as Error).message}` }); }
+}
 /** Adds a plugin once the person has read what it may do and agreed. */
 async function addPlugin(o: Offer, listed: boolean, folder = false) {
   try {
@@ -571,7 +577,7 @@ function handleCommands() {
       const named = (l: Surface[]) => l.map(o => { const regions = o.regions.map(x => ({ ...x, name: store.show.screens.find(y => y.id === x.screenID)!.name })); return { ...o, regions, name: regions.length === 1 ? regions[0].name : o.name }; });
       if (how === 'windows') { settings.trial = { name: f.name, reach: false, surfaces: settings.surfaces, screensOff: settings.screensOff }; putOutputs(named(asWindows(f.surfaces)), f.screensOff); outputs.on = true; outputs.sync(); push({}); setupFile = undefined; return `${f.name} is open in test windows.`; }
       const kept = path.join(app.getPath('userData'), `setup before ${new Date().toISOString().replace(/[:.]/g, '-')}.json`); writeWhole(kept, JSON.stringify(setupNow(), null, 2));
-      const { device: _, ...prefs } = f.prefs; settings.prefs = { ...settings.prefs, ...prefs }; putOutputs(named(f.surfaces), f.screensOff); reach.server.apply();
+      const { device: _, ...prefs } = f.prefs; settings.prefs = { ...settings.prefs, ...prefs }; putOutputs(named(f.surfaces), f.screensOff); reach.server.apply(); carryLights(true);
       for (const p of f.plugins) if (plugins.list().some(x => x.id === p.id)) plugins.setValues(p.id, p.values);
       setupFile = undefined; return `This computer has the setup of ${f.name}. What it had is in ${kept}.`;
     },
@@ -690,7 +696,6 @@ function handleCommands() {
     },
     pluginShop: () => plugins.shop(), pluginGet: async id => addPlugin(await plugins.fromShop(id), true),
     pluginOn: (id, on) => plugins.setOn(id, on), pluginSet: (id, v) => plugins.setValues(id, v), pluginPress: (id, button, value) => plugins.press(id, button, value), pluginRestart: id => plugins.restart(id), pluginRemove: id => plugins.remove(id),
-    onyxLists: () => reach.onyxLists(),
     roomOpen: id => goTo(id),
     roomNew: name => change(() => { const n = name.trim(); if (!n) throw new Error('Type a name for the room.'); addRoom(settings, n, { library: roomFolder(app.getPath('documents'), n) }); }),
     roomRename: (id, name) => change(() => { const r = settings.rooms?.find(x => x.id === id); if (r && name.trim()) { r.name = name.trim(); r.named = true; } }),

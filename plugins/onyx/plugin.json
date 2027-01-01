@@ -1,0 +1,27 @@
+{
+  "id": "onyx",
+  "name": "Onyx lighting",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "Stagehand contributors",
+  "description": "Starts, pauses and releases cuelists in Obsidian Onyx from macros, slides and the Plugins tab.",
+  "license": "Apache-2.0",
+  "network": ["settings"],
+  "settings": [
+    { "id": "host", "type": "address", "title": "Lighting computer", "note": "Its address on the network, like 192.0.2.10. Telnet has to be turned on in the settings of Onyx Manager" },
+    { "id": "port", "type": "number", "title": "Port", "note": "The Telnet port in Onyx Manager", "default": 2323, "min": 1, "max": 65535 }
+  ],
+  "actions": [
+    { "id": "go", "title": "Go", "fields": [{ "id": "cuelist", "type": "number", "title": "Cuelist", "offers": "cuelists", "default": 1, "min": 1, "max": 99999 }] },
+    { "id": "goto", "title": "Go to a cue", "fields": [{ "id": "cuelist", "type": "number", "title": "Cuelist", "offers": "cuelists", "default": 1, "min": 1, "max": 99999 }, { "id": "cue", "type": "number", "title": "Cue", "default": 1, "min": 0, "step": 0.1 }] },
+    { "id": "pause", "title": "Pause", "fields": [{ "id": "cuelist", "type": "number", "title": "Cuelist", "offers": "cuelists", "default": 1, "min": 1, "max": 99999 }] },
+    { "id": "release", "title": "Release", "fields": [{ "id": "cuelist", "type": "number", "title": "Cuelist", "offers": "cuelists", "default": 1, "min": 1, "max": 99999 }] },
+    { "id": "level", "title": "Set level", "fields": [{ "id": "cuelist", "type": "number", "title": "Cuelist", "offers": "cuelists", "default": 1, "min": 1, "max": 99999 }, { "id": "level", "type": "number", "title": "Level %", "default": 100, "min": 0, "max": 100 }] },
+    { "id": "releaseAll", "title": "Release every cuelist" },
+    { "id": "releaseDimmer", "title": "Release every cuelist, dimmer first" },
+    { "id": "releaseOverrides", "title": "Release all overrides" },
+    { "id": "releaseBoth", "title": "Release every cuelist and override" },
+    { "id": "clear", "title": "Clear the programmer" },
+    { "id": "command", "title": "Another command", "fields": [{ "id": "text", "type": "text", "title": "Command, as the Onyx manual has it" }] }
+  ]
+}

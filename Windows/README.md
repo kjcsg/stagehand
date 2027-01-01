@@ -25,7 +25,7 @@ Before version 0.8.0 it was called Church Screens. Settings, libraries, shared f
 - Songs pasted or dropped in as a lyrics sheet, and services from Planning Center with your own token
 - Slide pictures made ready ahead of time, with their progress, and a clear mark on slides and songs whose media is missing (`src/renderer/ready.ts`)
 - SongSelect and MultiTracks in a window of their own: what you download there by hand goes straight into the library
-- A remote for phones and tablets, MIDI, OSC, and commands to Obsidian Onyx. All off until turned on in Settings
+- A remote for phones and tablets, MIDI and OSC. All off until turned on in Settings
 - Cameras, capture cards and NDI as inputs, playlists of music, sound routing and delay, and corner pin and color for each output
 - Rooms: one computer can hold several, each with its own library, shared folder and outputs, and take a room that another computer shares (`src/main/rooms.ts`)
 - Syncing between computers through a shared folder. When two change the same thing, both are kept

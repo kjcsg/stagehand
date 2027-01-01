@@ -118,6 +118,19 @@ try {
     const gone = app.waitForEvent('close'); await app.evaluate(({ app }) => { setTimeout(() => app.quit(), 50); }); await gone; app = await open(); await ready();
     await until(async () => (await plugin('projector-power'))?.panel[0]?.note === 'Off'); assert.equal((await plugin('projector-power')).panel[0].title, 'Pretend one');
   });
+  await step('a computer that used Onyx before it was a plugin gets the plugin, and its macros go on', async () => {
+    const heard = [], desk = net.createServer(k => { k.on('error', () => {}); k.write('200 Welcome\r\n'); k.on('data', d => { for (const l of String(d).split('\r\n').filter(Boolean)) { heard.push(l); k.write(l === 'QLList' ? '00012 - Walk in\r\n.\r\n' : '200 Ok\r\n.\r\n'); } }); }), at = await listen(desk);
+    const show = (await call('state')).show, id = crypto.randomUUID(), file = path.join(dir, 'user', 'settings.json'); await call('editShow', { macros: [...show.macros, { ...show.macros[0], id, name: 'Lights up', moment: false, actions: [{ sendTCP: { host: '', port: 2323, device: 'onyx', text: 'GQL 12' } }] }] });
+    const again = async () => { const gone = app.waitForEvent('close'); await app.evaluate(({ app }) => { setTimeout(() => app.quit(), 50); }); await gone; };
+    await again(); const s = JSON.parse(fs.readFileSync(file, 'utf8')); s.prefs.control = { ...s.prefs.control, onyx: { host: '127.0.0.1', port: at } }; fs.writeFileSync(file, JSON.stringify(s));
+    app = await open(); await ready(); await until(async () => (await plugin('onyx'))?.panel[1]?.title === '12  Walk in'); assert.deepEqual(await asked(), [], 'nobody is asked anything');
+    await call('perform', { macro: { _0: id } }); await until(() => heard.includes('GQL 12'));
+    await page.getByRole('tab', { name: 'Macros' }).click(); const m = page.locator('.macro-grid button', { hasText: 'Lights up' }); assert.equal(await m.getAttribute('title'), 'Onyx lighting: Go (12  Walk in)');
+    await m.click({ button: 'right' }); await page.getByText('Edit…').click(); await page.getByLabel('Cuelist, by name').waitFor(); await page.screenshot({ path: path.join(shots, 'plugins-onyx.png') }); await page.getByLabel('Cuelist', { exact: true }).fill('3'); await page.getByLabel('Cuelist', { exact: true }).blur();
+    await until(async () => { const v = (await call('state')).show.macros.at(-1).actions[0].sendTCP; return v.device === 'onyx' && v.text === 'GQL 3'; }); await page.getByRole('button', { name: 'Done' }).click();
+    // Taken away, it stays away.
+    await call('pluginRemove', 'onyx'); await again(); app = await open(); await ready(); await until(async () => (await plugin('projector-power'))?.state === 'running'); assert.equal(await plugin('onyx'), undefined); desk.close();
+  });
   await app.close();
 } catch (e) { console.error(e); try { await page.screenshot({ path: path.join(shots, 'plugins-failed.png') }); } catch { /* gone */ } await app.close().catch(() => {}); process.exit(1); }
 fs.rmSync(dir, { recursive: true, force: true }); process.exit(0);

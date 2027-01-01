@@ -43,14 +43,10 @@ function Recent({ s }: P) {
 }
 
 export function Devices({ s }: P) {
-  const [c, set] = useControl(s), midi = c.midi, ports = useMidiPorts(), onyx = c.onyx ?? { host: '', port: 2323 }, [lists, setLists] = useState<{ n: number; name: string }[]>(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const look = () => { setBusy(true); setError(''); void call('onyxLists').then(r => { setLists(r.lists); if (!r.lists.length) setError(`Onyx answered, but not with a list this app could read: ${r.reply.trim().slice(0, 300) || 'nothing'}`); }, e => { setLists(undefined); setError(message(e)); }).finally(() => setBusy(false)); };
+  const [c, set] = useControl(s), midi = c.midi, ports = useMidiPorts();
   return <><Card title="MIDI"><Switch title="Use MIDI" note={ports.trouble || 'For foot pedals, pad controllers, Ableton and lighting desks.'} on={!!midi?.on} set={on => set({ midi: { ...midi, on } })} />
     {midi?.on && <>{ports.inputs.map(n => <Switch key={n} title={n} note="Listen to it" on={!midi.skip?.includes(n)} set={on => set({ midi: { on: true, skip: on ? midi.skip?.filter(x => x !== n) : [...(midi.skip ?? []), n] } })} />)}{!ports.inputs.length && <p className="muted">No MIDI input is connected.</p>}<Row title="Can send to" note={ports.outputs.join(', ') || 'No MIDI output is connected.'} /></>}</Card>
-    <Controls s={s} />
-    <Card title="Obsidian Onyx"><p className="muted">Slides and macros can start and release cuelists. In Onyx Manager, turn on Telnet in the settings and note its port.</p>
-      <Row title="Lighting computer" note="Its address on the network, like 192.168.1.50"><input aria-label="Onyx address" placeholder="192.168.1.50" defaultValue={onyx.host} key={onyx.host} onBlur={e => set({ onyx: { ...onyx, host: e.target.value.trim() } })} /><Num label="Onyx port" value={onyx.port} min={1} max={65535} set={port => set({ onyx: { ...onyx, port } })} /></Row>
-      <Row title="Test the connection" note={lists ? `${lists.length} cuelists` : 'Asks Onyx for its cuelists.'}><button disabled={!onyx.host || busy} onClick={look}>{busy ? 'Asking…' : 'Ask Onyx'}</button></Row>{error && <p className="error">{error}</p>}{!!lists?.length && <div className="files">{lists.map(l => <div key={l.n}>{l.n}  {l.name}</div>)}</div>}</Card></>;
+    <Controls s={s} /></>;
 }
 
 /** Cameras, capture cards and NDI sources, each shown as it is now, to put in the media list. */

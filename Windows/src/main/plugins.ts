@@ -6,7 +6,7 @@ import { BrowserWindow, ipcMain, net, session } from 'electron';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { API, inside, KEPT, macOf, may, passwords, reaches, readSpec, valuesFor, wakes, type PanelRow, type PluginInfo, type PluginSpec, type ShopPlugin, type Values } from '../core/plugins.ts';
+import { API, inside, KEPT, macOf, may, passwords, reaches, readSpec, valuesFor, wakes, type PanelRow, type Offers, type PluginInfo, type PluginSpec, type ShopPlugin, type Values } from '../core/plugins.ts';
 import { newer } from '../core/version.ts';
 import { note } from './log.ts';
 import { Lines, wake } from './reachout.ts';
@@ -29,7 +29,7 @@ export interface PluginDeps {
 }
 /** What is kept for each. `folder` is one being worked on, used where it is. */
 interface Saved { id: string; on: boolean; folder?: string; values?: Values; kept?: string }
-interface Running { window: BrowserWindow; lines: Lines; work: Map<number, (error?: string) => void>; panel: PanelRow[]; state: 'starting' | 'running'; calls: number; since: number; said: number }
+interface Running { window: BrowserWindow; lines: Lines; work: Map<number, (error?: string) => void>; panel: PanelRow[]; offers: Offers; state: 'starting' | 'running'; calls: number; since: number; said: number }
 interface Plugin { saved: Saved; spec: PluginSpec; values: Values; log: string[]; run?: Running; error?: string; fell: number[] }
 export interface Offer { spec: PluginSpec; /** The folder its files are in now. */ at: string; had?: PluginSpec; /** Takes what was unpacked away. */ done(): void }
 
@@ -38,7 +38,7 @@ export class Plugins {
   constructor(d: PluginDeps) { this.d = d; }
   private get file() { return path.join(this.d.folder, 'plugins.json'); }
   private at(p: { saved: Saved }) { return p.saved.folder ?? path.join(this.d.folder, p.saved.id); }
-  private get(id: string) { const p = this.all.find(x => x.saved.id === id); if (!p) throw new Error(`The plugin ${id} isn't on this computer.`); return p; }
+  private get(id: string) { const p = this.all.find(x => x.saved.id === id); if (!p) throw new Error(`The plugin ${id} isn't on this computer. Add it in Settings, Plugins.`); return p; }
 
   /** Reads what is there, and starts those that are on. */
   start() {
@@ -58,7 +58,7 @@ export class Plugins {
     fs.mkdirSync(this.d.folder, { recursive: true }); writeWhole(this.file, JSON.stringify({ plugins: l }, null, 2));
   }
   list(): PluginInfo[] {
-    return this.all.map(({ saved, spec: { api, main, network, show, ...spec }, values, run, error, log }) => ({ ...spec, on: saved.on, state: run?.state ?? (saved.on && error ? 'stopped' : 'off'), error, may: may({ ...spec, api, main, network, show }), values: passwords(spec.settings, values, () => KEPT), panel: run?.panel ?? [], log, folder: saved.folder }));
+    return this.all.map(({ saved, spec: { api, main, network, show, ...spec }, values, run, error, log }) => ({ ...spec, on: saved.on, state: run?.state ?? (saved.on && error ? 'stopped' : 'off'), error, may: may({ ...spec, api, main, network, show }), values: passwords(spec.settings, values, () => KEPT), panel: run?.panel ?? [], offers: run?.offers ?? {}, log, folder: saved.folder }));
   }
   /** Told at most ten times a second, whatever they do. */
   private told() { if (this.going || this.closed) return; this.going = true; setTimeout(() => { this.going = false; if (!this.closed) this.d.changed(); }, 100); }
@@ -75,7 +75,7 @@ export class Plugins {
     if (s.protocol.isProtocolHandled('plugin')) s.protocol.unhandle('plugin');
     s.protocol.handle('plugin', q => this.serve(root, q.url));
     const window = new BrowserWindow({ show: false, paintWhenInitiallyHidden: false, width: 200, height: 200, skipTaskbar: true, webPreferences: { session: s, preload: path.join(this.d.pages, 'plugin-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, webgl: false, spellcheck: false, disableDialogs: true } }), c = window.webContents;
-    const run: Running = { window, work: new Map(), panel: [], state: 'starting', calls: 0, since: 0, said: 0, lines: new Lines(h => reaches(p.spec, p.values, h), m => this.tell(run, m)) };
+    const run: Running = { window, work: new Map(), panel: [], offers: {}, state: 'starting', calls: 0, since: 0, said: 0, lines: new Lines(h => reaches(p.spec, p.values, h), m => this.tell(run, m)) };
     p.run = run;
     c.setWebRTCIPHandlingPolicy('disable_non_proxied_udp'); c.setWindowOpenHandler(() => ({ action: 'deny' })); c.on('will-navigate', e => e.preventDefault()); c.on('will-frame-navigate', e => e.preventDefault());
     c.on('render-process-gone', (_e, d) => { if (p.run === run) this.fell(p, `it stopped by itself (${d.reason})`); });
@@ -119,6 +119,7 @@ export class Plugins {
       case 'failed': return this.failed(p, String(a[0]));
       case 'done': return r.work.get(a[0])?.(a[1] === undefined ? undefined : String(a[1]));
       case 'panel': r.panel = rows(a[0]); return this.told();
+      case 'offer': { const n = String(a[0]).slice(0, 49); if (Object.keys(r.offers).length < 20 || n in r.offers) r.offers = { ...r.offers, [n]: (Array.isArray(a[1]) ? a[1] : []).slice(0, 1000).map((x: any) => ({ id: String(x?.id ?? '').slice(0, 200), title: String(x?.title ?? x?.id ?? '').slice(0, 200) })) }; return this.told(); }
       case 'say': { const t = String(a[0]).slice(0, 300); this.note(p, t); if (now - r.said > 2000) { r.said = now; this.d.say(`${p.spec.name}: ${t}`); } return; }
       case 'log': return this.note(p, String(a[0]));
       case 'save': { const t = String(a[0]); if (t.length > KEEP) throw new Error('that is more than a plugin can keep'); const s = seal(t); if (s === undefined) throw new Error("this computer can't lock it away, so it isn't kept"); p.saved.kept = s; return this.save(); }
@@ -192,6 +193,20 @@ export class Plugins {
     const p = this.read({ ...old, id: o.spec.id, on: true, folder: folder ? o.at : undefined });
     this.broken = this.broken.filter(b => b.id !== p.saved.id); this.all = [...this.all.filter(x => x.saved.id !== p.saved.id), p].sort((a, b) => a.spec.name.localeCompare(b.spec.name));
     this.save(); this.open(p);
+  }
+
+  /**
+   * Gives a computer that used something while it was part of the app the plugin it became, from the app's own copy.
+   * `over` replaces settings it has already.
+   */
+  carry(id: string, values: Values, over = false) {
+    const had = this.all.find(p => p.saved.id === id);
+    if (!had) {
+      // Read and written one by one: the app's files can be inside one large file, which isn't copied as a folder.
+      const from = path.join(this.d.pages, 'plugins', id), at = this.room();
+      try { for (const f of fs.readdirSync(from)) fs.writeFileSync(path.join(at, f), fs.readFileSync(path.join(from, f))); this.take(this.offer(at)); } finally { fs.rmSync(at, { recursive: true, force: true }); }
+    }
+    if (!had || over || had.spec.settings.every(f => !(f.type === 'address' && had.values[f.id]))) this.setValues(id, { ...this.get(id).values, ...values });
   }
 
   // MARK: The list on GitHub

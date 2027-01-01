@@ -1,7 +1,7 @@
 // The boxes for what a plugin asks to have filled in, in its settings and in what it does in macros.
 import { useEffect, useRef, useState } from 'react';
 import * as M from '../core/model.ts';
-import { choices, type Field as F, type Values } from '../core/plugins.ts';
+import { choices, type Field as F, type Offers, type Values } from '../core/plugins.ts';
 import { Card, Row } from './card.tsx';
 import { Check, Num, Pick } from './kit.tsx';
 
@@ -19,10 +19,14 @@ function Words({ f, value, set, small }: { f: F; value: string; set: (v: string)
 }
 
 /** `settings` and `all` are the plugin's own settings, for choices that come from them. `small` is for one line. */
-export function PluginFields({ fields, values, settings, all, set, small }: { fields: F[]; values: Values; settings: F[]; all: Values; set: Change; small?: boolean }) {
+export function PluginFields({ fields, values, settings, all, set, small, offers }: { offers?: Offers; fields: F[]; values: Values; settings: F[]; all: Values; set: Change; small?: boolean }) {
   const box = (f: F) => {
+    const l = (f.offers && offers?.[f.offers]) || [], now = String(values[f.id] ?? f.default ?? '');
+    return <>{plain(f)}{l.length > 0 && <Pick label={`${f.title}, by name`} value={l.some(x => x.id === now) ? now : ''} set={id => { if (id) set(was => ({ ...was, [f.id]: f.type === 'number' ? Number(id) : id })); }} options={[{ id: '', title: 'Choose one…' }, ...l]} />}</>;
+  };
+  const plain = (f: F) => {
     const v = values[f.id], put = (x: unknown) => set(now => ({ ...now, [f.id]: x }));
-    if (f.type === 'number') return <Num label={f.title} value={Number(v ?? f.default ?? f.min ?? 0)} min={f.min ?? -1e9} max={f.max ?? 1e9} set={put} />;
+    if (f.type === 'number') return <Num label={f.title} value={Number(v ?? f.default ?? f.min ?? 0)} min={f.min ?? -1e9} max={f.max ?? 1e9} step={f.step} set={put} />;
     if (f.type === 'choice') { const o = choices(f, settings, all), now = String(v ?? f.default ?? (f.from ? (f.all ? 'all' : '') : o[0]?.id ?? '')); return <Pick label={f.title} value={now} set={put} options={o.some(x => x.id === now) ? o : [{ id: now, title: now ? 'Something deleted' : 'Choose one…' }, ...o]} />; }
     if (f.type === 'password' && v) return <><span className="muted">Saved</span><button onClick={() => put('')}>Remove</button></>;
     return <Words f={f} value={String(v ?? f.default ?? '')} set={put} small={small} />;

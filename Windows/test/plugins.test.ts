@@ -55,6 +55,18 @@ test('what a plugin does is kept in a macro in a way every version can save', ()
   assert.equal(pluginWords(a), 'Sign: Show (Door, Hi)'); assert.deepEqual(choices(spec.actions[0].fields[0], spec.settings, values).map(x => x.title), ['Every sign', 'Door', 'y']); usePlugins([]);
 });
 
+test('lighting from before it was a plugin is the plugin\'s, and stays as it was kept', () => {
+  const light = (text: string, x = {}) => ({ sendTCP: { host: '', port: 2323, device: 'onyx', text, ...x } });
+  for (const [text, action, values] of [['GQL 5', 'go', { cuelist: 5 }], ['GTQ 14,4.1', 'goto', { cuelist: 14, cue: 4.1 }], ['RQL 2', 'release', { cuelist: 2 }], ['RAQLDF', 'releaseDimmer', {}], ['QLActive', 'command', { text: 'QLActive' }], ['GQL 5,6', 'command', { text: 'GQL 5,6' }]] as const) {
+    assert.deepEqual(asPlugin(light(text)), { plugin: 'onyx', action, values }); assert.deepEqual(pluginAction('onyx', action, values), light(text));
+  }
+  for (let n = 0; n < 256; n++) { const x = asPlugin(light(`SQL 1,${n}`))!; assert.deepEqual(pluginAction('onyx', x.action, x.values), light(`SQL 1,${n}`)); }
+  // The original app drops the word for what it is. Anything else that is sent stays what it is.
+  assert.equal(asPlugin({ sendTCP: { host: '', port: 2323, text: 'GQL 5' } })?.action, 'go');
+  for (const v of [{ host: '', port: 2323, text: 'hello' }, { host: '10.0.0.1', port: 2323, text: 'GQL 5' }, { host: '', port: 9000, text: 'GQL 5' }]) assert.equal(asPlugin({ sendTCP: v }), undefined);
+  assert.match(pluginWords(light('GQL 5'))!, /^onyx: go .*isn't on this computer/);
+});
+
 /** A plugin's own side joined to the app's side of the network, as they are in the app. */
 function joined(hosts: string[]) {
   let to: (m: any) => void = () => {}; const done: unknown[] = [], lines = new Lines(h => (hosts.includes(h) ? 'typed' : h === 'localhost' ? 'named' : undefined), m => to(m));

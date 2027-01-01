@@ -15,6 +15,9 @@ Plugins belong to the computer they are added on. They aren't synced. A macro th
 | Plugin | What it does |
 | --- | --- |
 | [Projector power](projector-power) | Turns projectors on and off, and shows how each one is |
+| [Onyx lighting](onyx) | Starts, pauses and releases cuelists in Obsidian Onyx |
+| [Companion](companion) | Presses buttons in Bitfocus Companion, for whatever it controls |
+| [Schedule](schedule) | Runs macros at set days and times |
 | [Live webhook](live-webhook) | Tells another program when another song or slide goes live |
 
 ## Making one
@@ -74,7 +77,7 @@ A field has an `id`, a `title`, a `type`, and if you like a `note` and a `defaul
 
 | Type | |
 | --- | --- |
-| `text`, `number`, `switch` | A number can have `min` and `max` |
+| `text`, `number`, `switch` | A number can have `min`, `max` and `step`. In an action, text and numbers can have `"offers": "scenes"`: what the plugin last gave as `stagehand.offer('scenes', [{ id, title }])` is then there to pick from |
 | `address` | A computer or web address. With `"network": ["settings"]`, the plugin may connect there |
 | `password` | Kept locked to the computer's user account. In settings only |
 | `choice` | From `options`, each an `id` and a `title`. Or `"from": "projectors"`, the rows of a list in the settings, with `"all": "Every projector"` to offer all of them, which gives `"all"` |
