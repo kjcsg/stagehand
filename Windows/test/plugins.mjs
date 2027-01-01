@@ -126,7 +126,8 @@ try {
     await again(); const s = JSON.parse(fs.readFileSync(file, 'utf8')); s.prefs.control = { ...s.prefs.control, onyx: { host: '127.0.0.1', port: at } }; fs.writeFileSync(file, JSON.stringify(s));
     app = await open(); await ready(); await until(async () => (await plugin('onyx'))?.panel[1]?.title === '12  Walk in'); assert.deepEqual(await asked(), [], 'nobody is asked anything');
     await call('perform', { macro: { _0: id } }); await until(() => heard.includes('GQL 12'));
-    await page.getByRole('tab', { name: 'Macros' }).click(); const m = page.locator('.macro-grid button', { hasText: 'Lights up' }); assert.equal(await m.getAttribute('title'), 'Onyx lighting: Go (12  Walk in)');
+    await page.getByRole('tab', { name: 'Macros' }).click(); const m = page.locator('.macro-grid button', { hasText: 'Lights up' }); // The names reach the window a moment after the app has them.
+    await until(async () => await m.getAttribute('title') === 'Onyx lighting: Go (12  Walk in)');
     await m.click({ button: 'right' }); await page.getByText('Edit…').click(); await page.getByLabel('Cuelist, by name').waitFor(); await page.screenshot({ path: path.join(shots, 'plugins-onyx.png') }); await page.getByLabel('Cuelist', { exact: true }).fill('3'); await page.getByLabel('Cuelist', { exact: true }).blur();
     await until(async () => { const v = (await call('state')).show.macros.at(-1).actions[0].sendTCP; return v.device === 'onyx' && v.text === 'GQL 3'; }); await page.getByRole('button', { name: 'Done' }).click();
     // Taken away, it stays away.
