@@ -3,8 +3,8 @@ import { app, net } from 'electron';
 import type { UpdateNews } from '../core/api.ts';
 import { newer } from '../core/version.ts';
 
-/** owner/name of the public repository whose releases are this app's versions. Empty until there is one. */
-export const REPOSITORY = process.env.SCREENS_UPDATES ?? '';
+/** owner/name of the public repository whose releases are this app's versions. */
+export const REPOSITORY = process.env.SCREENS_UPDATES ?? 'kjcsg/stagehand';
 
 export async function checkUpdates(beta: boolean): Promise<UpdateNews> {
   if (!REPOSITORY) return { state: 'nowhere' };

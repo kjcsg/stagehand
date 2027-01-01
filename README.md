@@ -47,7 +47,9 @@
 
 ## Getting it
 
-There is no ready-made download yet, so for now it has to be built. You need [Node.js](https://nodejs.org) 22.18 or later.
+**[Download the newest version](https://github.com/kjcsg/stagehand/releases/latest)** for Windows or Mac. The page says which file to choose and what to do about the warning the first time it opens.
+
+To build it yourself, you need [Node.js](https://nodejs.org) 22.18 or later.
 
 ```sh
 git clone https://github.com/kjcsg/stagehand.git
