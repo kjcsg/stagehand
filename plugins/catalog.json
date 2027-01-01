@@ -118,6 +118,12 @@
                 "max": 65535
               },
               {
+                "id": "mac",
+                "title": "Hardware address",
+                "note": "Its MAC address, like 02:00:5E:00:53:01. Needed if it leaves the network when it's off, to wake it",
+                "type": "text"
+              },
+              {
                 "id": "password",
                 "title": "PJLink password",
                 "note": "Only if the projector asks for one",
@@ -160,9 +166,9 @@
         ]
       },
       "files": {
-        "main.js": "d7e790ef1e11c746ae9a423b258888bc435ca78f69a2aab710a22d985a65c17b",
-        "plugin.json": "d5b2b85744bd15c38642e24c3e9dc201a9c39d2c59a2eabe31528f10c6fe8a44",
-        "projector.js": "5d35f97823b6c0de4f894e7039e4aa2dec826c4a8f3054003d8085df96b6c908"
+        "main.js": "347d4a47968e25b6be7aa6a1cc4b2c1333aab5bbd80b1e32084291aae1d3c952",
+        "plugin.json": "5635800023652e6e5369118d2f634bd98fa20c4cbf457cb59fd6047147feb5cc",
+        "projector.js": "89cb4b974da99dfd0e17768399ed9c724e9ae4341d004358c65ac826d7e01412"
       }
     }
   ]
