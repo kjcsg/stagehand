@@ -41,6 +41,8 @@ Overlays stay on top of the slides until they are taken off: right-click one to 
 Scripture, at the top, or Ctrl+B. King James is built in. Free Bibles can be downloaded, and ESV and API.Bible used with the church's own key, in Settings, Bibles.
 ## Importing from ProPresenter
 Import, From ProPresenter. Choose the whole folder or a backup. Songs are saved at the very end, so let it finish. Importing again skips what is there already and doesn't copy media twice. A checkbox there brings text sizing to what was imported before 0.6.0.
+## Songs from SongSelect and MultiTracks
+Import, From SongSelect or From MultiTracks opens the site in a window of the app. The person signs in with their own account, finds a song and downloads it, and lyrics as text, ChordPro or a ProPresenter file goes straight into the library. PDF charts can't be used. Signing in with Google may be refused there: an email and password work, or the person's own browser, with the file dropped onto the main window. Sign out is at the top of that window.
 ## Syncing
 Settings, Sync. Every computer keeps its own library, and they stay in step through one shared folder. Changes in different places are put together. When the same thing was changed in two places both versions are kept, and an edit wins over a deletion. Outputs aren't synced. The shared folder belongs to the library it was chosen for: another library opened on the same computer isn't synced with it. When many songs would be deleted, here or there, it asks first.
 ## Rooms
@@ -56,5 +58,5 @@ Settings, Audio chooses the sound device, levels, where each kind goes, and dela
 ## The AI
 AI, at the top. It can look through the library, write and edit songs, slides, services, macros, timers, themes and more, and run the screens if it is allowed to. Undo changes takes back everything from its last answer. Which model it uses, and whether it may run the screens, are in Settings, AI. It needs the internet, except with a model that runs on this network. Everything else in the app works without it.
 ## Not in the app
-DeckLink cards, streaming from the app (use the switcher), builds that show one part of a slide at each click, and songs straight from SongSelect or MultiTracks: the app opens their site and takes what is copied or downloaded.
+DeckLink cards, streaming from the app (use the switcher), builds that show one part of a slide at each click, and searching SongSelect or MultiTracks from inside the library: their site opens in a window instead.
 `);

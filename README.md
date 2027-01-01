@@ -31,7 +31,7 @@
 
 **Works with what you have**
 - Brings over songs, services, themes, stage layouts, macros and media from ProPresenter 7
-- Services from Planning Center, and lyrics you paste or drop in
+- Services from Planning Center, and lyrics you paste, drop in, or download from SongSelect or MultiTracks with your own account
 - A remote for phones and tablets, MIDI, OSC and Obsidian Onyx lighting
 - Syncing between computers through a shared folder, with a separate library for each room
 - An optional AI window that finds, writes and edits songs, slides and services

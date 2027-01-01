@@ -20,7 +20,9 @@ import { mediaIn, unlisted, unused, filesIn, isOutside, moved } from '../core/fi
 import { copyLibrary, copyTarget } from './copy.ts';
 import { checkUpdates, releasePage } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
+import { openZip } from './zip.ts';
 import { Stills } from './stills.ts';
+import { SongWindow } from './songsites.ts';
 import { bringPlan, plans, planTypes } from './planning.ts';
 import { ndiProblem } from './ndi.ts';
 import { Bibles } from './bibles.ts';
@@ -414,6 +416,27 @@ function addPaths(paths: string[]) {
   return { added, failed, media };
 }
 
+/** What was downloaded in the song window. A bundle or a zip can hold several songs, and their media. */
+async function takeSong(file: string): Promise<string> {
+  if (store.readOnly) throw new Error('this library was opened without saving');
+  const before = new Set(store.presentations.map(p => p.id)), failed: string[] = [];
+  if (/\.(zip|probundle)$/i.test(file)) {
+    const zip = openZip(file), dir = path.dirname(file), inside = zip.entries.filter(e => !hidden(e.name) && !e.name.startsWith('__MACOSX/'));
+    const pro = inside.some(e => /\.pro$/i.test(e.name)), rest = inside.filter(e => /\.(pro6|txt|cho|chordpro|chopro|crd|xml|probundle)$/i.test(e.name) && e.size < 200_000_000).slice(0, 200);
+    try {
+      if (!pro && !rest.length) throw new Error('there is no song in it that can be read');
+      for (const [i, e] of rest.entries()) { const d = path.join(dir, String(i)), to = path.join(d, path.posix.basename(e.name).replace(/[<>:"|?*\\]/g, '-')); fs.mkdirSync(d); await e.writeTo(to); if (/\.probundle$/i.test(to)) await fromBundle(to); else failed.push(...addPaths([to]).failed); }
+    } finally { zip.close(); }
+    if (pro) await fromBundle(file);
+  } else failed.push(...addPaths([file]).failed);
+  const added = store.presentations.filter(p => !before.has(p.id));
+  if (!added.length) throw new Error(failed[0] ?? 'it is in the library already');
+  push({ arrived: { added: added.map(p => p.id), failed } });
+  return `Added ${added.slice(0, 3).map(p => p.name).join(', ')}${added.length > 3 ? ` and ${added.length - 3} more` : ''} to the library.`;
+}
+async function fromBundle(file: string) { const s = await openFile(file); try { await bring(s, ['presentations'], true, store, () => {}); } finally { s.close(); } }
+const songWindow = new SongWindow(takeSong);
+
 function handleCommands() {
   const mine = (wc: Electron.WebContents) => wc === win?.webContents;
   const c: { [K in CommandName]: (...a: Parameters<Commands[K]>) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
@@ -458,6 +481,7 @@ function handleCommands() {
       void sync.run();
     },
     syncNow: sure => sync.run(sure), syncKeep: () => sync.keepAll(), syncStop: () => { const { sync: _, ...rest } = settings.prefs; settings.prefs = rest; saveSettings(); sync.forget(); push({}); },
+    songWindow: site => songWindow.open(site, win), songSignOut: () => songWindow.signOut(),
     findSong: (site, words) => { const host = { songselect: 'songselect.ccli.com', multitracks: 'multitracks.com', hymnary: 'hymnary.org' }[site]; if (host) void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(`site:${host} ${words}`.trim())}`); },
     planTypes: () => planTypes(), plans: t => plans(t), planImport: async (t, p) => { const r = await bringPlan(store, t, p); live.setFocus(undefined); return r; },
     frameRate: async p => {
