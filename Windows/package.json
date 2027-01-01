@@ -1,7 +1,7 @@
 {
   "name": "stagehand",
   "productName": "Stagehand",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "description": "Stagehand: lyrics, media, LED walls and stage displays for church services. Based on Churchfront Screens.",
   "author": "Stagehand contributors",
   "license": "Apache-2.0",

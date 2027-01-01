@@ -23,6 +23,7 @@ export function filesFor(d: Places): FullApp['files'] {
     const p = open(f), lib = d.library();
     if (within(lib, p) || within(p, lib) && !within(p, d.media())) throw new Error("That belongs to the library that is open. Change it with the app's tools, or it would be written over.");
     if (within(d.settings, p) || within(p, d.settings) && /^settings.*\.json$/i.test(path.basename(p))) throw new Error("Those are the app's own settings. Change them with change_settings.");
+    if (within(p, path.join(d.settings, 'plugins'))) throw new Error("Plugins are added and changed by the person, in Settings, Plugins.");
     return p;
   };
   return {
