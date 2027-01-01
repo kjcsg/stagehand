@@ -82,7 +82,7 @@ try {
     // Filled in as fast as it goes, and closed with the last one still being typed in.
     await box.getByRole('button', { name: 'Add a projector' }).click(); await box.getByRole('button', { name: 'Add a projector' }).click(); const macs = box.getByLabel('Hardware address', { exact: true }), all = ['02:00:5E:00:53:01', '02:00:5E:00:53:02', '02:00:5E:00:53:03']; await macs.nth(2).waitFor();
     for (const [i, m] of all.entries()) { await macs.nth(i).click(); await page.keyboard.insertText(m); } await box.getByRole('button', { name: 'Close' }).click();
-    const saved = async () => (await plugin('projector-power')).values.projectors.map(r => r.mac); await until(async () => JSON.stringify(await saved()) === JSON.stringify(all)); await box.getByRole('button', { name: 'Set up' }).click(); assert.deepEqual(await macs.evaluateAll(l => l.map(x => x.value)), all);
+    const saved = async () => (await plugin('projector-power')).values.projectors.map(r => r.mac); await until(async () => JSON.stringify(await saved()) === JSON.stringify(all)); await box.getByRole('button', { name: 'Set up' }).click(); await until(async () => JSON.stringify(await macs.evaluateAll(l => l.map(x => x.value))) === JSON.stringify(all));
     await macs.nth(0).fill(''); await page.keyboard.press('Escape'); await until(async () => (await saved())[0] === ''); const v = (await plugin('projector-power')).values; await call('pluginSet', 'projector-power', { ...v, projectors: v.projectors.slice(0, 1) });
   });
   await step('its panel and a macro turn it on and off', async () => {
