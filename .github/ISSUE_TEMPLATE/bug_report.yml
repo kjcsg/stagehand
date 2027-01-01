@@ -20,19 +20,19 @@ body:
     id: version
     attributes:
       label: Version
-      description: Churchfront Screens > About, or the commit you built.
+      description: At the bottom of Settings, or the commit you built.
     validations:
       required: true
   - type: input
-    id: macos
+    id: system
     attributes:
-      label: macOS version and Mac
-      placeholder: macOS 15.2, Mac mini M2
+      label: Windows or macOS version, and the computer
+      placeholder: Windows 11, RTX 3060, or macOS 15.2, Mac mini M2
   - type: textarea
     id: outputs
     attributes:
       label: Outputs involved
-      description: Displays, Blackmagic devices, NDI, or none.
+      description: Displays, key and fill, NDI, or none.
   - type: textarea
     id: log
     attributes:
