@@ -1,8 +1,9 @@
-// The connector each display is on, from Windows. Anywhere else, or when Windows doesn't say, there are none and
-// displays are told apart as well as their names and numbers allow.
+// What tells displays of one make apart: on Windows the connector each is on, and on a Mac the lasting name macOS gives
+// each. Anywhere else, or when the system doesn't say, there is none, and their names and numbers have to do.
 import { screen, type Display } from 'electron';
-import { portOf, targets, type Target } from '../core/displays.ts';
+import { portOf, single, targets, type Target } from '../core/displays.ts';
 import { note } from './log.ts';
+import { askNames } from './spaces.ts';
 
 const ACTIVE = 2, NAME = 420;
 let ask: (() => (Target & { port?: string })[]) | undefined | null;
@@ -21,13 +22,15 @@ function load() {
     });
   };
 }
+let mac: ((id: number) => string | undefined) | undefined;
 let known: { of: string; ports: Map<number, string> } | undefined;
 export function ports(all: Display[]): Map<number, string> {
   const none = new Map<number, string>();
-  if (process.platform !== 'win32' || ask === null) return none;
+  if (!['win32', 'darwin'].includes(process.platform) || ask === null) return none;
   const of = JSON.stringify(all.map(d => [d.id, d.label, d.bounds, d.scaleFactor]));
   if (known?.of === of) return known.ports;
   try {
+    if (process.platform === 'darwin') { mac ??= askNames(require('koffi')); const ports = single(all.map(d => [d.id, mac!(d.id)])); known = { of, ports }; return ports; }
     ask ??= load();
     const found = ask(), ports = new Map<number, string>();
     for (const d of all) {
@@ -36,5 +39,5 @@ export function ports(all: Display[]): Map<number, string> {
     }
     known = { of, ports };
     return ports;
-  } catch (e) { ask = null; note(`The connectors of the displays can't be read: ${(e as Error).message}`); return none; }
+  } catch (e) { ask = null; note(`What tells the displays apart can't be read: ${(e as Error).message}`); return none; }
 }

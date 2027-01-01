@@ -40,7 +40,7 @@ try {
     const s = (await state()).surfaces[0]; await call('setSurfaces', [s, { ...s, id: crypto.randomUUID(), name: 'N', kind: 'ndi', regions: [{ ...s.regions[0], screenID: crypto.randomUUID() }] }]);
     const st = await state(); console.log(st.ndi || 'NDI is here'); await call('setSurfaces', [s]);
   });
-  await step('displays are seen', async () => { console.log(JSON.stringify((await state()).displays)); assert.ok((await state()).displays.length); await call('showDisplayNames'); });
+  await step('displays are seen', async () => { if (MAC) assert.ok((await state()).displays.every(d => d.port), 'each has its lasting name'); console.log(JSON.stringify((await state()).displays)); assert.ok((await state()).displays.length); await call('showDisplayNames'); });
   await step('a key for a service is locked away and read back', async () => { await call('setKey', 'esv', 'not-a-real-key'); assert.ok((await state()).keys.includes('esv')); assert.ok(!fs.readFileSync(path.join(dir, 'user', 'keys.json'), 'utf8').includes('not-a-real-key')); });
   await step('quitting closes it and lets go of the library', async () => { const gone = app.waitForEvent('close'); await app.evaluate(({ app }) => { setTimeout(() => app.quit(), 50); }); await gone; assert.ok(!fs.existsSync(path.join(lib, '.cuescreens-open'))); });
 } catch (e) { console.error(e); try { await (await app.firstWindow()).screenshot({ path: path.join(shots, 'failed.png') }); } catch { /* gone */ } await app.close().catch(() => {}); process.exit(1); }

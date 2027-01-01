@@ -9,7 +9,7 @@ import { GUIDE } from '../src/core/guide.ts';
 import { command, copies, forMac, safeName, safePath } from '../src/core/platform.ts';
 import { walls, type Spot } from '../src/core/wall.ts';
 import { resolveIn, Store } from '../src/main/store.ts';
-import { askSpaces } from '../src/main/spaces.ts';
+import { askNames, askSpaces } from '../src/main/spaces.ts';
 import { round } from '../src/main/syncwork.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mac-'));
@@ -49,4 +49,8 @@ test('a Mac says whether its displays have separate Spaces', { skip: process.pla
   const r = askSpaces((await import('koffi')).default as never); t.diagnostic(`separate: ${r}`);
   // The same question, asked by the Mac's own scripting.
   assert.equal(String(r), execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', "ObjC.import('AppKit'); $.NSScreen.screensHaveSeparateSpaces"], { encoding: 'utf8' }).trim());
+});
+test('a Mac gives its display a lasting name', { skip: process.platform !== 'darwin' }, async () => {
+  const koffi = (await import('koffi')).default as any, main = koffi.load('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics').func('uint32_t CGMainDisplayID()')(), name = askNames(koffi);
+  assert.match(name(main) ?? '', /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/); assert.equal(name(main), name(main)); assert.equal(name(0xfffffff0), undefined);
 });

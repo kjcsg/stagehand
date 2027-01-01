@@ -23,6 +23,9 @@ export function choose<T extends Seen>(o: DisplayRef, all: T[], others: DisplayR
 /** The connector in the name Windows has for a monitor: \\?\DISPLAY#BMD0001#5&2f3a1b&0&UID4352#{…}. */
 export const portOf = (path: string) => /^\\\\\?\\DISPLAY#[^#]*#([^#]+)#/i.exec(path)?.[1].toLowerCase();
 
+/** A name that two displays share tells nothing apart. */
+export const single = (l: [number, string | undefined][]) => new Map(l.filter((x): x is [number, string] => !!x[1] && l.filter(y => y[1] === x[1]).length === 1));
+
 const PATH = 72, MODE = 64;
 export interface Target { adapter: Uint8Array; id: number; x: number; y: number; w: number; h: number }
 /** Reads what Windows answers about the displays in use: each monitor with its place on the desktop. */

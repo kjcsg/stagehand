@@ -1,5 +1,5 @@
 // The windows for setting up outputs, and looks and layers.
-import { SYSTEM } from '../core/platform.ts';
+import { MAC, SYSTEM } from '../core/platform.ts';
 import { useState } from 'react';
 import { LibraryUndo, useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
@@ -67,7 +67,7 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
 function DisplayNames({ s }: { s: AppState }) {
   const live = s.surfaceStates.some(x => x.open) && !!(s.live.slide || s.live.media || s.live.announcement);
   return <section className="output" aria-label="Displays"><div className="row"><b className="grow">Displays</b><button onClick={() => { if (!live || confirm('This covers what is live on every display for 6 seconds. Show the names now?')) void call('showDisplayNames'); }}>Show names on the displays</button></div>
-    <p className="muted">Give each one a name, such as Fill or Key. It stays with {s.displays.some(d => d.port) ? 'the connector the cable is on' : 'the display'}, and is used wherever a display is chosen.</p>
+    <p className="muted">Give each one a name, such as Fill or Key. It stays with {!MAC && s.displays.some(d => d.port) ? 'the connector the cable is on' : 'the display'}, and is used wherever a display is chosen.</p>
     {s.displays.map(d => <div key={d.id} className="row display-name"><Name className="grow" label={`Name of ${d.system ?? d.name}`} value={d.name} set={name => void call('nameDisplay', d.id, name === d.system ? '' : name)} /><span className="muted">{d.system ? `${d.system}, ` : ''}{d.width} × {d.height}, {d.hz} Hz{d.operator ? ', this window is here' : ''}</span>{d.system && <button className="quiet" title="Use the system's name" onClick={() => void call('nameDisplay', d.id, '')}>✕</button>}</div>)}</section>;
 }
 
