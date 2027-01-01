@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MOST = 6000, LARGEST = 4 << 20;
+const MOST = 30_000, LARGEST = 4 << 20;
 export type Still = { is: 'here' | 'make'; id: string } | { is: 'missing' };
 
 export class Stills {

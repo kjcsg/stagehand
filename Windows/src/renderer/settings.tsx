@@ -5,6 +5,7 @@ import * as M from '../core/model.ts';
 import { az } from '../core/sort.ts';
 import type { AppState, Backup, TestPicture, UpdateNews } from '../core/api.ts';
 import { call } from './bridge.ts';
+import { lookAgain, useReady } from './ready.ts';
 import { Media } from './slide.tsx';
 import { Check, ClockTime, ColorBox, Dialog, editShow, Field, message, Name, Num, Pick, Slider, TransitionBox } from './kit.tsx';
 import { MediaPicker } from './pickmedia.tsx';
@@ -146,10 +147,13 @@ function Audio({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>) =
 
 function MediaPage({ s, set, run, say }: { s: AppState & { importing?: string }; set: (p: Partial<AppState['prefs']>) => void; run: (p: Promise<unknown>, done?: string) => Promise<void>; say: (t: string) => void }) {
   const [missing, setMissing] = useState<string[]>(), [spare, setSpare] = useState<{ files: string[]; bytes: number }>(), [far, setFar] = useState<string[]>(), [failed, setFailed] = useState<string[]>([]), [busy, setBusy] = useState(false), folders = s.prefs.searchFolders ?? [];
-  const look = () => { void call('missingMedia').then(setMissing); void call('farMedia').then(setFar); };
+  const look = () => { lookAgain(); void call('missingMedia').then(setMissing); void call('farMedia').then(setFar); };
   const bring = () => { setBusy(true); setFailed([]); void run(call('bringMedia').then(r => { setFailed(r.failed); say(`Copied ${r.copied} file${r.copied === 1 ? '' : 's'} into the library.`); })).finally(() => { setBusy(false); look(); }); };
   useEffect(look, [folders.join('|')]);
-  return <><Card title="Missing media"><Row title={!missing ? 'Looking…' : missing.length ? `${missing.length} file${missing.length === 1 ? " isn't" : "s aren't"} on this computer` : 'Every file is here'} note="Files you add are copied into the library, so moving the original does no harm."><button onClick={look}>Look again</button></Row>
+  const ready = useReady();
+  return <><Card title="Slide pictures"><div className="prep"><Row title={ready.busy ? `Preparing ${ready.done.toLocaleString()} of ${ready.total.toLocaleString()}` : 'Ready'} note="Small copies of every picture and video are made when the library opens or changes, so that any service opens at once. They are kept on this computer. It goes slower while something is live." />{ready.busy && <progress max={ready.total} value={ready.done} />}</div>
+      {ready.bad.size > 0 && <><p className="muted">These are here but can't be shown:</p><div className="files">{[...ready.bad].sort().map(f => <div key={f}>{f}</div>)}</div></>}</Card>
+    <Card title="Missing media"><Row title={!missing ? 'Looking…' : missing.length ? `${missing.length} file${missing.length === 1 ? " isn't" : "s aren't"} on this computer` : 'Every file is here'} note="Files you add are copied into the library, so moving the original does no harm."><button onClick={look}>Look again</button></Row>
     {!!missing?.length && <div className="files">{missing.map(f => <div key={f}>{f}</div>)}</div>}
     <Row title="Also look in" note="A file with the same name in one of these folders is used in its place." />{folders.map(f => <div key={f} className="row"><span className="grow">{f}</span><button className="quiet" aria-label={`Stop looking in ${f}`} onClick={() => set({ searchFolders: folders.filter(x => x !== f) })}>✕</button></div>)}<button onClick={() => void call('addSearchFolder')}>Add a folder…</button></Card>
     <Card title="Media outside the library"><Row title={!far ? 'Looking…' : far.length ? `${far.length} file${far.length === 1 ? ' is' : 's are'} used from somewhere else` : 'Everything in use is in the library'} note="Files used from a network share or another drive are slow to come up, and gone when it is. Copying them in leaves the originals alone.">{!!far?.length && <button disabled={busy} onClick={bring}>Copy them in</button>}</Row>
