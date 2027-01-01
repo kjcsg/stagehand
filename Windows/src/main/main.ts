@@ -25,14 +25,15 @@ import { ndiProblem } from './ndi.ts';
 import { Bibles } from './bibles.ts';
 import { Feeds } from './feeds.ts';
 import { Sync, hubIn } from './sync.ts';
-import { sameFolder, SYNC_MARK } from './history.ts';
+import { sameFolder, SYNC_MARK, wasFor } from './history.ts';
 import { swap } from '../core/merge.ts';
+import { addRoom, enter, fitting, lookFor, nameOf, openRoom, roomFolder, startFrom, withLibrary, withShared, type Rooms } from './rooms.ts';
 import { Reach } from './reach.ts';
 import { AI, folderFor } from './ai/ai.ts';
 import { wordsOf, WORD_FILES } from './words.ts';
 import { secret, secretsSet, setSecret, type SecretName } from './secrets.ts';
 
-interface Settings { library?: string; surfaces: Surface[]; screensOff: string[]; prefs: Prefs; outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean }
+interface Settings extends Rooms { outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean }
 
 const TEST = process.env.SCREENS_TEST === '1';
 app.setPath('userData', process.env.SCREENS_USERDATA || settingsIn(app.getPath('appData'), fs.existsSync));
@@ -46,7 +47,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
 const feeds = new Feeds();
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, synced = false, quitting = false, test: TestPicture = TEST_PICTURE;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -61,8 +62,8 @@ async function chooseAtLaunch(): Promise<string | undefined> {
       type: 'warning', message: "Your library isn't where it was", buttons: ['Try Again', 'Choose Another Folder…', `Use ${defaultLibrary()}`, 'Quit'], cancelId: 3, noLink: true,
       detail: `It's set to ${settings.library}, and that folder can't be reached. It may be on a network share that's offline or a drive that's unplugged.`,
     });
-    if (response === 1) { const f = await pickFolder(); if (f) { settings.library = f; saveSettings(); } }
-    if (response === 2) { delete settings.library; saveSettings(); }
+    if (response === 1) { const f = await pickFolder(), r = f && withLibrary(settings, f); if (r) enter(settings, r.id, settings.library); else if (f) settings.library = f; saveSettings(); }
+    if (response === 2) { const r = withLibrary(settings, defaultLibrary()); if (r) enter(settings, r.id, settings.library); else delete settings.library; saveSettings(); }
     if (response === 3) return undefined;
   }
   return settings.library ?? defaultLibrary();
@@ -77,6 +78,7 @@ async function pickFolder() {
 
 async function start() {
   try { settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; settings.prefs = { ...PREFS, ...settings.prefs }; } catch { /* first launch */ }
+  if (settings.open && !process.env.CUESCREENS_LIBRARY) { enter(settings, settings.open, settings.library ?? defaultLibrary()); saveSettings(); }
   const root = await chooseAtLaunch();
   if (!root) return app.quit();
   let readOnly = false;
@@ -95,8 +97,17 @@ async function start() {
     return app.quit();
   }
   store.lock();
-  // Before the library was noted beside the shared folder, it was the one this computer opens.
-  if (settings.prefs.sync && !settings.prefs.sync.library && !process.env.CUESCREENS_LIBRARY) { settings.prefs.sync = { ...settings.prefs.sync, library: root }; saveSettings(); }
+  // Before the library was noted beside the shared folder, it was the one this computer opens, unless the library was changed since.
+  const before = settings.prefs.sync;
+  if (before && !before.library && !process.env.CUESCREENS_LIBRARY) {
+    if (wasFor(path.join(app.getPath('userData'), 'sync-base.json'), store.presentations)) settings.prefs.sync = { ...before, library: root };
+    else {
+      delete settings.prefs.sync;
+      if (!TEST) void dialog.showMessageBox({ type: 'info', message: 'Syncing is off for this library', detail: `The shared folder ${before.folder} was used with another library, and the two would have been mixed. If it is this library's, choose it again in Settings, Sync.`, buttons: ['OK'] });
+    }
+    saveSettings();
+  }
+  if (!process.env.CUESCREENS_LIBRARY && !settings.room) { openRoom(settings); saveSettings(); }
   if (settings.outputs) {
     // The first version kept one display for each screen.
     for (const [screenID, o] of Object.entries(settings.outputs)) {
@@ -170,6 +181,8 @@ async function start() {
   handleCommands();
   openOperator();
   reach.server.apply();
+  // A room that was just joined has nothing in it until then.
+  if (shared()?.auto && !shared()!.at) void sync.run();
 }
 
 /** The shared folder, if it was chosen for the library that is open. Syncing any other would mix the two. */
@@ -202,8 +215,18 @@ function push(p: Patch) {
 }
 const around = () => ({
   displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: shared() ? settings.prefs : { ...settings.prefs, sync: undefined }, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
-  library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
+  rooms: rooms(), library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
+
+/** The rooms to choose from. A library given from outside belongs to none of them. */
+function rooms() {
+  if (process.env.CUESCREENS_LIBRARY) return { now: '', list: [] };
+  const now = openRoom(settings);
+  return { now: now.id, list: settings.rooms!.map(r => ({ id: r.id, name: r.name, library: r === now ? store.root : r.kept!.library, shared: (r === now ? shared() : r.kept!.prefs.sync)?.folder })) };
+}
+function change(f: () => void) { if (process.env.CUESCREENS_LIBRARY) throw new Error('This library was opened on its own, without rooms.'); f(); saveSettings(); push({}); }
+/** Opens another room by starting again. This one is synced and closed first, with its own shared folder, and the change is made at the next start. */
+function goTo(id: string) { if (id === settings.room || !settings.rooms?.some(r => r.id === id && r.kept)) return; goingTo = id; win?.close(); }
 
 function openOperator() {
   const area = screen.getPrimaryDisplay().workAreaSize, b = settings.window;
@@ -223,14 +246,14 @@ function openOperator() {
   w.on('close', e => {
     // Closing this window takes the screens down, so it is asked when they are up.
     if (!quitting && !TEST && outputs.states().some(o => o.open)) {
-      const r = dialog.showMessageBoxSync(w, { type: 'question', message: 'Close Stagehand?', detail: 'The screens will go dark.', buttons: ['Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
-      if (r === 1) return e.preventDefault();
+      const r = dialog.showMessageBoxSync(w, { type: 'question', message: goingTo ? `Open ${settings.rooms?.find(r => r.id === goingTo)?.name}?` : 'Close Stagehand?', detail: goingTo ? 'The screens will go dark while Stagehand starts again.' : 'The screens will go dark.', buttons: [goingTo ? 'Open' : 'Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
+      if (r === 1) { goingTo = undefined; return e.preventDefault(); }
     }
     settings.window = w.getNormalBounds(); settings.maximized = w.isMaximized(); saveSettings();
     store.saveNow();
     if (store.unsaved && !store.readOnly && !TEST) {
       const r = dialog.showMessageBoxSync(w, { type: 'warning', message: "Some changes couldn't be saved", detail: `${store.problems.at(-1) ?? ''}\n\nClosing now loses them.`, buttons: ['Keep Open', 'Close Anyway'], defaultId: 0, cancelId: 0, noLink: true });
-      if (r === 0) return e.preventDefault();
+      if (r === 0) { goingTo = undefined; return e.preventDefault(); }
     }
     // The day's last changes go out before it closes, if the shared folder answers.
     if (!synced && sync.owing) {
@@ -240,7 +263,7 @@ function openOperator() {
     }
     quitting = true;
   });
-  w.on('closed', () => { win = undefined; outputs.closeAll(); app.quit(); });
+  w.on('closed', () => { if (goingTo) { settings.open = goingTo; saveSettings(); app.relaunch(); } win = undefined; outputs.closeAll(); app.quit(); });
   void w.loadFile(path.join(__dirname, 'operator.html'));
 }
 app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
@@ -257,7 +280,7 @@ function menu() {
     ...(MAC ? [{ label: app.name, submenu: [{ role: 'about' }, gap, set, gap, { role: 'services' }, gap, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, gap, { role: 'quit' }] } as Electron.MenuItemConstructorOptions] : []),
     { label: '&File', submenu: [
       { label: 'New Song…', accelerator: 'CmdOrCtrl+N', click: send('new') }, { label: 'Import Songs…', accelerator: 'CmdOrCtrl+I', click: send('import') }, { label: 'Import from ProPresenter…', click: send('pro') }, { label: 'Add Scripture…', accelerator: 'CmdOrCtrl+B', click: send('bible') },
-      { type: 'separator' }, { label: 'AI…', click: send('ai') }, ...(MAC ? [] : [set]), { label: 'Change Library Folder…', click: () => void chooseLibrary() }, { label: 'Show Library Folder', click: () => void shell.openPath(store.root) },
+      { type: 'separator' }, { label: 'AI…', click: send('ai') }, ...(MAC ? [] : [set]), { label: 'Rooms…', click: send('rooms') }, { label: 'Change Library Folder…', click: () => void chooseLibrary() }, { label: 'Show Library Folder', click: () => void shell.openPath(store.root) },
       ...(MAC ? [] : [gap, { role: 'quit', label: 'Exit' } as Electron.MenuItemConstructorOptions])] },
     { label: '&Edit', submenu: [
       // In a text box these undo typing; elsewhere they undo changes to the library. The window decides.
@@ -274,18 +297,21 @@ function menu() {
   win?.on('will-move', send('close'));
 }
 
+/** A room for a library that is already somewhere. */
+const roomOf = (library: string) => { const surfaces = fitting(settings.surfaces, library), ids = new Set(surfaces.flatMap(o => o.regions.map(r => r.screenID))); return addRoom(settings, nameOf(library) ?? 'Room', { library, surfaces: structuredClone(surfaces), screensOff: settings.screensOff.filter(id => ids.has(id)) }).id; };
 async function chooseLibrary() {
+  if (process.env.CUESCREENS_LIBRARY) return;
   const f = await pickFolder();
-  if (!f || path.resolve(f) === path.resolve(store.root)) return;
+  if (!f || sameFolder(f, store.root)) return;
+  const r = withLibrary(settings, f); if (r) return goTo(r.id);
   const has = fs.existsSync(path.join(f, 'show.json')) || fs.existsSync(path.join(f, 'Presentations')), empty = !fs.readdirSync(f).some(x => !x.startsWith('.'));
   const target = has || empty ? f : path.join(f, 'Stagehand');
   const { response } = await dialog.showMessageBox(win!, {
-    type: 'question', message: has ? 'Open this library?' : 'Start a new library here?', detail: `${target}\n\nStagehand will restart. Your current library stays where it is.${shared() ? ' Syncing stays with it: choose a shared folder for this one too if you want it synced.' : ''}`, buttons: ['Restart', 'Cancel'], cancelId: 1, noLink: true,
+    type: 'question', message: has ? 'Open this library?' : 'Start a new library here?', detail: `${target}\n\nStagehand will restart. It opens as a room of its own. ${openRoom(settings).name} stays as it is, with its library${shared() ? ', shared folder' : ''} and outputs, and you can go back to it from the room's name at the top.`, buttons: ['Restart', 'Cancel'], cancelId: 1, noLink: true,
   });
   if (response) return;
   if (!fs.existsSync(target)) fs.mkdirSync(target, { recursive: true });
-  settings.library = target; saveSettings();
-  app.relaunch(); win?.close();
+  const at = roomOf(target); saveSettings(); goTo(at);
 }
 
 /** Where a presentation's media may be on this computer: as written, beside its ProPresenter library, or in this user's folders. */
@@ -409,13 +435,16 @@ function handleCommands() {
     syncChoose: async () => {
       const r = await dialog.showOpenDialog(win!, { ...asks('Choose the shared folder'), properties: ['openDirectory', 'createDirectory'] });
       if (r.canceled) return;
-      const folder = hubIn(r.filePaths[0]); sync.check(folder);
-      const has = fs.existsSync(path.join(folder, 'sync.json')), { response } = await dialog.showMessageBox(win!, { type: 'question', buttons: [has ? 'Join it' : 'Start it', 'Cancel'], cancelId: 1, noLink: true, message: has ? 'Join the library that is shared there?' : 'Start a shared library there?',
-        detail: has ? `${folder}\n\nWhat is there and what is here are put together, on both. This library is backed up first.` : `${folder}\n\nThis library is copied there. Then choose the same folder on the other computers.` });
+      const folder = hubIn(r.filePaths[0]), other = withShared(settings, folder); sync.check(folder);
+      if (other) throw new Error(`${other.name} uses that folder. Each room needs a shared folder of its own.`);
+      const has = fs.existsSync(path.join(folder, 'sync.json')), { response } = await dialog.showMessageBox(win!, { type: 'question', buttons: [has ? 'Join it' : 'Start it', 'Cancel'], cancelId: 1, noLink: true, message: has ? `Join “${nameOf(folder) ?? 'the library'}”, which is shared there?` : 'Start a shared library there?',
+        detail: has ? `${folder}\n\nWhat is there and what is here are put together, on both. Only join it if this is the same room. This library is backed up first.` : `${folder}\n\nThis library is copied there. Then choose the same folder on the other computers.` });
       if (response) return;
       if (shared()?.folder !== folder) sync.forget();
       if (!store.readOnly) store.backupNow('before syncing');
-      settings.prefs = { ...settings.prefs, sync: { folder, auto: settings.prefs.sync?.auto ?? true, library: store.root } }; saveSettings(); push({});
+      settings.prefs = { ...settings.prefs, sync: { folder, auto: settings.prefs.sync?.auto ?? true, library: store.root } };
+      if (!process.env.CUESCREENS_LIBRARY) { const room = openRoom(settings); if (!room.named) room.name = nameOf(folder) ?? room.name; }
+      saveSettings(); push({});
       void sync.run();
     },
     syncNow: sure => sync.run(sure), syncKeep: () => sync.keepAll(), syncStop: () => { const { sync: _, ...rest } = settings.prefs; settings.prefs = rest; saveSettings(); sync.forget(); push({}); },
@@ -487,6 +516,29 @@ function handleCommands() {
     aiSay: (t, f, s) => ai.say(t, f, s), aiStop: () => ai.stop(), aiNew: () => ai.fresh(), aiAnswer: (id, yes) => ai.answer(id, yes), aiUndo: () => ai.undo(), aiReady: () => ai.ready(), aiModels: () => ai.models(), aiSignIn: () => ai.signIn(),
     aiFiles: async () => { const r = await dialog.showOpenDialog(win!, { ...asks('Attach notes'), properties: ['openFile', 'multiSelections'], filters: [{ name: 'Documents', extensions: WORD_FILES }] }); return r.canceled ? [] : r.filePaths.map(wordsOf); },
     onyxLists: () => reach.onyxLists(),
+    roomOpen: id => goTo(id),
+    roomNew: name => change(() => { const n = name.trim(); if (!n) throw new Error('Type a name for the room.'); addRoom(settings, n, { library: roomFolder(app.getPath('documents'), n) }); }),
+    roomRename: (id, name) => change(() => { const r = settings.rooms?.find(x => x.id === id); if (r && name.trim()) { r.name = name.trim(); r.named = true; } }),
+    roomRemove: id => change(() => { if (id !== settings.room) settings.rooms = settings.rooms?.filter(r => r.id !== id); }),
+    roomLook: async () => {
+      const r = await dialog.showOpenDialog(win!, { ...asks('Choose the folder your shared rooms are in'), properties: ['openDirectory'] }); if (r.canceled) return undefined;
+      const found = await lookFor(r.filePaths[0]), mine = shared()?.folder;
+      return { all: found.all, rooms: found.rooms.map(x => ({ ...x, have: !!withShared(settings, x.folder) || (!!mine && sameFolder(mine, x.folder)) })) };
+    },
+    roomJoin: folder => change(() => {
+      const mine = shared()?.folder; if (withShared(settings, folder) || (mine && sameFolder(mine, folder))) throw new Error('This computer already has that room.');
+      if (!fs.existsSync(path.join(folder, 'sync.json'))) throw new Error("That shared folder can't be reached right now.");
+      const name = nameOf(folder) ?? 'Room', library = roomFolder(app.getPath('documents'), name);
+      try { startFrom(folder, library); } catch (e) { fs.rmSync(library, { recursive: true, force: true }); throw e; }
+      addRoom(settings, name, { library, prefs: { sync: { folder, auto: true, library } } });
+    }),
+    roomFrom: async () => {
+      const f = await pickFolder(); if (!f) return undefined;
+      if (sameFolder(f, store.root) || withLibrary(settings, f)) throw new Error('This computer already has that room.');
+      if (fs.existsSync(path.join(f, 'sync.json'))) throw new Error('That is a shared folder, not a library. Use Look for rooms instead.');
+      if (!fs.existsSync(path.join(f, 'show.json'))) throw new Error('There is no library in that folder.');
+      change(() => void roomOf(f)); return settings.rooms!.at(-1)!.name;
+    },
     chooseLibrary: () => void chooseLibrary(),
     openLibraryFolder: () => void shell.openPath(store.root),
   };

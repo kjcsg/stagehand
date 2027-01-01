@@ -7,7 +7,7 @@ import * as M from '../src/core/model.ts';
 import { Store } from '../src/main/store.ts';
 import { round, type Outcome } from '../src/main/syncwork.ts';
 import { merge, swap } from '../src/core/merge.ts';
-import { historyOf, readHistory, sameFolder, SYNC_MARK, writeHistory } from '../src/main/history.ts';
+import { historyOf, readHistory, sameFolder, wasFor, SYNC_MARK, writeHistory } from '../src/main/history.ts';
 import { copyLibrary } from '../src/main/copy.ts';
 
 function place() {
@@ -66,4 +66,8 @@ test('a history is only for the library it was written for', async () => {
   writeHistory(file, lib, h); assert.deepEqual(readHistory(file, lib), h); fs.writeFileSync(path.join(lib, SYNC_MARK), older); assert.equal(readHistory(file, lib), undefined, 'an older copy of the folder');
   assert.ok(sameFolder(lib + path.sep, lib)); assert.ok(!sameFolder(lib, lib + 'b')); assert.equal(historyOf('h', lib + path.sep), historyOf('h', lib));
   await copyLibrary(lib, path.join(dir, 'copy'), [SYNC_MARK]); assert.ok(!fs.existsSync(path.join(dir, 'copy', SYNC_MARK)), 'a copy starts afresh'); fs.rmSync(dir, { recursive: true });
+});
+test('a shared folder chosen before libraries were noted is only kept for the library it was used with', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'was-')), f = path.join(dir, 'sync-base.json'), l = (...n: number[]) => n.map(x => ({ id: `p${x}` })); assert.ok(wasFor(f, l(1)), 'it never synced');
+  fs.writeFileSync(f, JSON.stringify({ base: { presentations: l(1, 2, 3, 4) } })); assert.ok(wasFor(f, l(1, 2, 3, 9))); assert.ok(!wasFor(f, l(1, 9))); assert.ok(!wasFor(f, [])); fs.rmSync(dir, { recursive: true });
 });

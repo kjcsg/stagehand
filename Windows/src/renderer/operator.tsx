@@ -124,6 +124,7 @@ function App() {
     else if (what === 'stage') setModal({ stage: undefined });
     else if (what === 'import') void importSongs();
     else if (what === 'undo' || what === 'redo') { const el = document.activeElement; if (typesItself(el) || (typing(el) && !el?.closest('dialog'))) document.execCommand(what); else undoHere(what, el); }
+    else if (what === 'rooms') { setPage('Rooms'); show('settings'); }
     else if (what === 'screens' || what === 'looks' || what === 'settings' || what === 'ai') show(what);
     else setModal(what as Modal);
   };
@@ -293,6 +294,7 @@ function App() {
     void call('addFiles', [...e.dataTransfer.files].map(f => bridge.pathFor(f))).then(report, x => say(message(x)));
   }}>
     <header className="top"><strong>Stagehand</strong>
+      {s.rooms.list.length > 0 && <button className="room" title="Room" onClick={e => popup(e, [...s.rooms.list.map(r => ({ title: r.name, on: r.id === s.rooms.now, run: () => { if (r.id !== s.rooms.now) { say(`Opening ${r.name}…`); void call('roomOpen', r.id); } } })), { title: 'Rooms…', run: () => { setPage('Rooms'); show('settings'); } }])}>{s.rooms.list.find(r => r.id === s.rooms.now)?.name} ▾</button>}
       <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }, { title: 'From Planning Center…', run: () => setModal('plan') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button><button className={s.ai.busy ? 'busy' : ''} onClick={() => show('ai')}>AI</button>
       <span className="grow" />
       <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button onClick={() => show('settings')}>Settings</button>

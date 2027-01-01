@@ -28,3 +28,11 @@ export function writeHistory(file: string, root: string, h: History) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   writeWhole(file, JSON.stringify({ mark, ...h })); writeWhole(path.join(root, SYNC_MARK), mark);
 }
+/**
+ * Whether the shared folder chosen in 0.8.1 or before was chosen for this library. Nothing said so then, but the one
+ * history there was has the ids of what was synced. Most of them are missing from a library opened since.
+ */
+export function wasFor(old: string, here: { id: string }[]) {
+  let ids: string[]; try { ids = JSON.parse(fs.readFileSync(old, 'utf8')).base.presentations.map((p: { id: string }) => p.id); } catch { return true; }
+  const mine = new Set(here.map(p => p.id)); return !ids.length || ids.filter(id => mine.has(id)).length >= ids.length / 2;
+}
