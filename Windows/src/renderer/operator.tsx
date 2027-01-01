@@ -10,6 +10,7 @@ import * as M from '../core/model.ts';
 import type { AppState, Patch } from '../core/api.ts';
 import { actionMenu, describe } from './actions.tsx';
 import { typesItself, undoHere } from './undo.tsx';
+import { stepsOf } from '../core/view.ts';
 import { mixOf } from '../core/mix.ts';
 import { bridge, call, turnedNow } from './bridge.ts';
 import { moved, pasted, taken, type SlideRef, type Spot } from '../core/slides.ts';
@@ -266,6 +267,7 @@ function App() {
     { title: 'Theme', items: themeMenu(x.themeID, themeID => void call('update', { ...x, themeID })) },
     { title: 'Rename…', run: () => setAsk({ title: 'Rename', start: x.name, ok: name => void call('update', { ...x, name }) }) },
     { title: 'Duplicate', run: () => { const c = copyOf(x); void call('update', c).then(() => open({ pid: c.id })); } }, { title: 'Delete', danger: true, run: () => remove(x) }];
+  const more = live ? Math.max(0, stepsOf({ show: lib, presentations: s.presentations }, live) - (s.live.clicks?.length ?? 0)) : 0;
   const themeMenu = (now: string | undefined, set: (id?: string) => void, none = 'Follow the Theme for Its Type'): MenuItem[] => { const f = az(themeFolders(lib).filter(y => lib.themes.some(t => (t.folder ?? '') === y))), of = (y: string) => az(lib.themes.filter(t => (t.folder ?? '') === y)).map(t => ({ title: t.name, on: t.id === now, run: () => set(t.id) })); return [{ title: none, on: !now, run: () => set(undefined) }, ...(f.length < 2 ? of(f[0] ?? '') : f.map(y => (y ? { title: y, items: of(y) } : { title: 'No folder', items: of('') })))]; };
   const slideMenu = (p: M.Presentation, x: M.PlaySlide): MenuItem[] => { const sl = x.slide; return [
     { title: 'Edit slide…', run: () => setModal({ slide: sl.id }) },
@@ -339,10 +341,10 @@ function App() {
           if (i.kind.media) return <button key={i.id} data-item={i.id} className="flow-media" onClick={() => perform({ triggerPlaylistItem: { playlist: run.id, item: n, slide: 0 } })}>▶ {M.mediaName(i.kind.media._0)}</button>;
           if (!x || !at) return <p key={i.id} data-item={i.id} className="muted pad">{i.label ?? 'Missing presentation'}: this isn't in the library.</p>;
           const own = i.arrangementID && x.arrangements.some(a => a.id === i.arrangementID) ? { ...x, arrangementID: i.arrangementID } : x, picked = sel?.item === i.id;
-          return <div key={i.id} data-item={i.id} onMouseDownCapture={() => { if (!picked) open(at, true); }}><Block p={own} title={i.label ?? x.name} show={lib} picked={picked} lone={false} liveAt={liveIn(x.id, n)} turn={live?.presentationID === x.id ? s.live.slideTurn : s.live.announceTurn} size={size} fire={k => fire(k, at)} tools={<ViewButtons set={setView} />}
+          return <div key={i.id} data-item={i.id} onMouseDownCapture={() => { if (!picked) open(at, true); }}><Block p={own} title={i.label ?? x.name} show={lib} picked={picked} lone={false} liveAt={liveIn(x.id, n)} more={live?.presentationID === x.id ? more : 0} turn={live?.presentationID === x.id ? s.live.slideTurn : s.live.announceTurn} size={size} fire={k => fire(k, at)} tools={<ViewButtons set={setView} />}
             act={{ ...act, update: y => { if (i.arrangementID && y.arrangementID !== own.arrangementID) onService(run.id, { items: run.items.map(z => (z.id === i.id ? { ...z, arrangementID: y.arrangementID } : z)) }); act.update(y); } }} /></div>;
         })}{!run.items.length && <p className="muted pad">This service is empty. Drag presentations into it on the left.</p>}</>
-        : <div data-item={p!.id}><Block key={p!.id} p={p!} show={lib} picked lone liveAt={liveIn(p!.id)} turn={live?.presentationID === p!.id ? s.live.slideTurn : s.live.announceTurn} size={size} fire={fire} act={act} tools={<ViewButtons set={setView} />} /></div>}</div>
+        : <div data-item={p!.id}><Block key={p!.id} p={p!} show={lib} picked lone liveAt={liveIn(p!.id)} more={live?.presentationID === p!.id ? more : 0} turn={live?.presentationID === p!.id ? s.live.slideTurn : s.live.announceTurn} size={size} fire={fire} act={act} tools={<ViewButtons set={setView} />} /></div>}</div>
       <div className="row bottom"><TransitionBar show={lib} p={p} /><span className="grow" /><input type="range" aria-label="Slide size" title="Slide size" min={150} max={520} value={size} onChange={e => setSize(Number(e.target.value))} /></div></>
       : <div className="empty"><h1>Pick a song or service item</h1><p>Click a slide to put it live. Space or the right arrow goes to the next slide, F3 clears the slide, F1 clears everything. Right-click almost anything for more.</p></div>}</main>
 

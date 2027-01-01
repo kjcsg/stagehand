@@ -14,7 +14,7 @@ import type { Engine } from './engine.ts';
 import * as other from './other.ts';
 
 export interface AIDeps {
-  store: Store; live: { readonly state: ReturnType<AIContext['live']>; edited(id: string): void; perform(a: M.Action): void }; prefs(): AIPrefs; secret(k: SecretName): string | undefined; folder: string; version: string;
+  store: Store; live: { readonly state: ReturnType<AIContext['live']>; edited(id: string): void; through(f: () => void): void; perform(a: M.Action): void }; prefs(): AIPrefs; secret(k: SecretName): string | undefined; folder: string; version: string;
   bin(file: string): Promise<void>; scripture: AIContext['scripture']; bibles: AIContext['bibles']; changed(s: AIState): void;
   /** The rest of the app, for when the person gives it full control. */
   full?(stop: () => AbortSignal | undefined, within: <T>(f: () => T) => T): FullApp;
@@ -78,7 +78,7 @@ export class AI {
     const { store, live } = this.d, within = <T>(f: () => T) => { if (this.busy?.signal.aborted) throw new Error('The person stopped this.'); if (store.readOnly) throw new Error('This library was opened without saving, so nothing can be changed.'); return store.within(step, f); };
     return {
       lib: store, live: () => live.state, now: () => Date.now(), update: p => { within(() => store.update(p)); live.edited(p.id); }, editShow: p => within(() => store.editShow(p)), remove: id => within(() => store.delete(id, this.d.bin)),
-      undo: () => { if (!this.can) return false; store.undo(); return true; }, perform: a => live.perform(a), scripture: this.d.scripture, bibles: this.d.bibles, allow: (k, w) => this.allow(k, w),
+      undo: () => { if (!this.can) return false; live.through(() => store.undo()); return true; }, perform: a => live.perform(a), scripture: this.d.scripture, bibles: this.d.bibles, allow: (k, w) => this.allow(k, w),
     };
   }
 
@@ -110,7 +110,7 @@ export class AI {
   stop() { this.busy?.abort(); }
   fresh() { this.stop(); this.turns = []; this.engine = undefined; this.missed = ''; this.busy = undefined; this.changed(true); }
   answer(id: string, yes: boolean) { if (this.asking?.id === id) this.asking.answer(yes); }
-  undo() { if (this.busy || !this.can) return; this.d.store.undo(); this.missed = 'The person took back the last changes you made to the library.'; this.changed(true); }
+  undo() { if (this.busy || !this.can) return; this.d.live.through(() => this.d.store.undo()); this.missed = 'The person took back the last changes you made to the library.'; this.changed(true); }
   close() { this.stop(); this.mcp.stop(); }
 
   async ready(): Promise<AIReady> {

@@ -19,6 +19,8 @@ Before version 0.8.0 it was called Church Screens. Settings, libraries, shared f
 - Video trimmed to the frame, with loops by count or time, soft loops, a delay, cropping and a choice of what follows the end
 - Pictures, video and music with trims, speed, effects and markers
 - A lower third and stage displays
+- Names of your own for displays, a check before the service, and putting back what was live after a crash
+- Words with a look of their own within a box, and words that wait for Next
 - Import of ProPresenter 7 songs, and of a whole ProPresenter folder or its `.proPlaylist`, `.proTheme` and `.probundle` exports: services, themes, stage layouts, timers, messages, props, macros, colors and media (`src/core/propresenter.ts`, `src/main/pro.ts`). Importing again can add text sizing to what an early version brought; and the other formats in `src/core/import.ts`
 - A settings window with test pictures, a copyright line, section colors and keys, slide labels, missing and unused media, media used from outside the library, and a copy of the whole library
 - Bibles: King James inside, free ones to download, and ESV and API.Bible with your own key
