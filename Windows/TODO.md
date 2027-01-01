@@ -14,6 +14,7 @@
 - [ ] ProPresenter text margins and line options: which side or choice each number means isn't known yet
 - [ ] Reversed and blurred letters appear only once a fade has ended
 - [ ] Click-by-click builds
+- [ ] Songs and services changed from a phone or tablet: the remote only runs the screens
 - [ ] Undoing a move of the slide that is live shows the slide that takes its place, not the one that went back
 - [ ] Turned boxes from ProPresenter, and theme backgrounds past the 16:9 area on other shapes
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
@@ -23,6 +24,7 @@
 
 ## To check on real equipment and accounts
 
+- [ ] Rooms on the church's share: three of them, each from its own computer, and one opened from another computer. Restarting into another room on Windows and on a Mac
 - [ ] Key and fill on the ATEM, frame for frame
 - [ ] The upper third on the left and right LED walls, spread to their shape
 - [ ] LED wall: one 2304 x 960 NDI feed split into left and right, and NDI sound

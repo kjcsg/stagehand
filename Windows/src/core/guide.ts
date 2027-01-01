@@ -42,6 +42,8 @@ Scripture, at the top, or Ctrl+B. King James is built in. Free Bibles can be dow
 Import, From ProPresenter. Choose the whole folder or a backup. Songs are saved at the very end, so let it finish. Importing again skips what is there already and doesn't copy media twice. A checkbox there brings text sizing to what was imported before 0.6.0.
 ## Syncing
 Settings, Sync. Every computer keeps its own library, and they stay in step through one shared folder. Changes in different places are put together. When the same thing was changed in two places both versions are kept, and an edit wins over a deletion. Outputs aren't synced. The shared folder belongs to the library it was chosen for: another library opened on the same computer isn't synced with it. When many songs would be deleted, here or there, it asks first.
+## Rooms
+The room's name at the top of the window, or File, Rooms. One computer can hold several rooms, such as a chapel and a youth room. Each has its own library, shared folder and outputs, and they never mix. Opening another room starts the app again. Settings, Rooms adds one: Look for rooms finds those shared on a server, and the room's songs and media are then copied here and kept in step. Outputs start off in a room that is new on a computer. Sound, keys, the remote, MIDI and lighting belong to the computer, whichever room is open.
 ## Backups
 Settings, Backups. One is made each day before the first change and kept for two weeks. Media isn't in them.
 ## Remote, MIDI, OSC and lights

@@ -27,6 +27,10 @@ export interface Surface {
   /** An NDI feed that carries what the room hears. */
   sound?: boolean;
 }
+/** A room on this computer. `shared` is the folder it syncs with. */
+export interface RoomInfo { id: string; name: string; library: string; shared?: string }
+/** A shared room found in a folder, and whether this computer has it. */
+export interface RoomFound { folder: string; name: string; have: boolean }
 export interface SurfaceState { id: string; open: boolean; notes: string[] }
 export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?: string; previewDevice?: string; previewVolume?: number;
   outputsAtLaunch?: boolean; frameRate?: boolean; checkUpdates?: boolean; testVersions?: boolean; searchFolders?: string[]; keepFolders?: boolean; importFolder?: string;
@@ -77,6 +81,8 @@ export interface AppState {
   show: M.ShowConfig; presentations: M.Presentation[]; live: LiveState;
   displays: DisplayInfo[]; surfaces: Surface[]; surfaceStates: SurfaceState[]; screensOff: string[]; outputsOn: boolean; audible: boolean; ndi: string; prefs: Prefs; test: TestPicture;
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
+  /** None when the library was given from outside. */
+  rooms: { now: string; list: RoomInfo[] };
   control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState;
 }
 /** A change to part of the state; presentations come one at a time. */
@@ -175,6 +181,16 @@ export interface Commands {
   /** Asks for documents and gives their words. */
   aiFiles(): { name: string; text: string }[];
   onyxLists(): { lists: { n: number; name: string }[]; reply: string };
+  /** Opens another room. The app starts again with that room's library, shared folder and outputs. */
+  roomOpen(id: string): void;
+  roomNew(name: string): void; roomRename(id: string, name: string): void;
+  /** Takes it off the list. Its files stay. */
+  roomRemove(id: string): void;
+  /** Asks for a folder and gives the shared rooms in it; `all` is false when it was too big to look through. */
+  roomLook(): { rooms: RoomFound[]; all: boolean } | undefined;
+  roomJoin(folder: string): void;
+  /** Asks for a library folder and makes a room of it. */
+  roomFrom(): string | undefined;
   chooseLibrary(): void;
   openLibraryFolder(): void;
 }
