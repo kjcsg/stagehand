@@ -25,6 +25,9 @@ export class Feeds {
     return n[0] && at ? (l.koffi.decode(at, r.source, n[0]) as { p_ndi_name: string }[]).map(s => s.p_ndi_name).sort() : [];
   }
 
+  /** Before the app closes. */
+  close() { for (const f of this.feeds.values()) f.stop = true; this.feeds.clear(); this.watchers.clear(); if (this.finder) { ndiLib()?.receive?.lose(this.finder); this.finder = undefined; } }
+
   /** Gives a window its own line for pictures. */
   attach(wc: WebContents) {
     this.watchers.get(wc.id)?.port.close();

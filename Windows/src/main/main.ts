@@ -287,7 +287,7 @@ function opened() {
   void app.whenReady().then(() => app.getGPUInfo('basic')).then(g => note(`Graphics: ${JSON.stringify((g as { gpuDevice?: unknown }).gpuDevice)}`), () => {});
 }
 app.on('before-quit', e => { if (!quitting && win && !win.isDestroyed() && outputs?.states().some(o => o.open)) { e.preventDefault(); win.close(); } });
-app.on('will-quit', () => { ai?.close(); reach?.server.stop(); store?.close(); endLog(); });
+app.on('will-quit', () => { ai?.close(); feeds.close(); reach?.server.stop(); store?.close(); endLog(); });
 
 function menu() {
   const send = (what: string) => () => win?.webContents.send('patch', { menu: what });

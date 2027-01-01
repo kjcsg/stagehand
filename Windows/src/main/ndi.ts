@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 type Koffi = typeof import('koffi');
-interface Lib { koffi: Koffi; create: any; destroy: any; send: any; sendAudio?: any; frame: any; audio: any; receive?: { find: any; sources: any; source: any; make: any; stop: any; capture: any; freeVideo: any; freeAudio: any } }
+interface Lib { koffi: Koffi; create: any; destroy: any; send: any; sendAudio?: any; frame: any; audio: any; receive?: { find: any; lose: any; sources: any; source: any; make: any; stop: any; capture: any; freeVideo: any; freeAudio: any } }
 
 const fourCC = (s: string) => s.charCodeAt(0) | (s.charCodeAt(1) << 8) | (s.charCodeAt(2) << 16) | (s.charCodeAt(3) << 24);
 const SYNTHESIZE = 0x7fffffffffffffffn;
@@ -20,12 +20,21 @@ function runtimes(): string[] {
   return dirs.map(d => path.join(d, name));
 }
 
+/** NDI stays loaded until the app is gone. Taken down while the app closes, its own clean-up fails and is a crash. */
+function hold(koffi: Koffi, file: string) {
+  try {
+    if (process.platform === 'win32') koffi.load('kernel32.dll').func('LoadLibraryW', 'void *', ['const char16_t *'])(file);
+    else koffi.load(null).func('dlopen', 'void *', ['const char *', 'int'])(file, 2);
+  } catch { /* it works without, except that closing may end badly */ }
+}
+
 function load(): Lib | undefined {
   if (lib) return lib;
   const file = runtimes().find(f => fs.existsSync(f));
   if (!file) { why = "NDI isn't installed on this computer. Install the free NDI Tools from ndi.video, then restart Stagehand."; return undefined; }
   try {
     const koffi: Koffi = require('koffi'), l = koffi.load(file);
+    hold(koffi, file);
     const create = koffi.struct('NDIlib_send_create_t', { p_ndi_name: 'const char *', p_groups: 'const char *', clock_video: 'bool', clock_audio: 'bool' });
     // The notes that come with a frame stay a plain address: read as text and handed back, NDI would be given memory to
     // free that it never made, which takes the whole app down.
@@ -47,7 +56,7 @@ function load(): Lib | undefined {
       const find = l.func('NDIlib_find_create_v2', 'void *', [koffi.pointer(finder)]), make = l.func('NDIlib_recv_create_v3', 'void *', [koffi.pointer(recv)]);
       lib.sendAudio = l.func('NDIlib_send_send_audio_v2', 'void', ['void *', koffi.pointer(audio)]);
       lib.receive = {
-        find, make, source, sources: l.func('NDIlib_find_get_current_sources', 'void *', ['void *', koffi.out(koffi.pointer('uint32_t'))]), stop: l.func('NDIlib_recv_destroy', 'void', ['void *']),
+        find, make, source, lose: l.func('NDIlib_find_destroy', 'void', ['void *']), sources: l.func('NDIlib_find_get_current_sources', 'void *', ['void *', koffi.out(koffi.pointer('uint32_t'))]), stop: l.func('NDIlib_recv_destroy', 'void', ['void *']),
         capture: l.func('NDIlib_recv_capture_v2', 'int', ['void *', koffi.out(koffi.pointer(frame)), koffi.out(koffi.pointer(audio)), 'void *', 'uint32_t']),
         freeVideo: l.func('NDIlib_recv_free_video_v2', 'void', ['void *', koffi.pointer(frame)]), freeAudio: l.func('NDIlib_recv_free_audio_v2', 'void', ['void *', koffi.pointer(audio)]),
       };
