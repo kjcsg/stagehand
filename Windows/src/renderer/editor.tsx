@@ -51,7 +51,7 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
 
   return <Dialog title={`Edit slides: ${d.name}`} size="full" onClose={save} footer={<>{undoing}<span className="grow muted">{pick ? `Drag to move, pull a corner to resize, ${CTRL}+click picks several. Hold ${ALT} to turn snapping off. Arrow keys nudge.` : 'Click something on the slide to change it.'}</span><button onClick={leave}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="editor">
-      <div className="strip">{all.map((y, i) => <button key={y.id} className="slide" aria-pressed={y === x} onClick={() => { setSid(y.id); setPick(undefined); }}><span className="thumb"><Canvas><Slide slide={y} theme={themeFor(show, d, y)} slideMedia /></Canvas></span><small>{i + 1} {y.label}</small></button>)}</div>
+      <div className="strip">{all.map((y, i) => <button key={y.id} className="slide" aria-pressed={y === x} onClick={() => { setSid(y.id); setPick(undefined); }}><span className="thumb"><Canvas small><Slide slide={y} theme={themeFor(show, d, y)} slideMedia /></Canvas></span><small>{i + 1} {y.label}</small></button>)}</div>
       <div className="layers"><h3>Layers</h3>
         {layers.map(l => { const m = mediaOn(l.id), els = x.elements.filter(e => (e.layerID ?? main) === l.id); return <div key={l.id} className={`layer ${drawn(l.id) ? '' : 'faint'}`}>
           <div className="row"><button className="quiet" title={hidden.includes(l.id) ? 'Show while editing' : 'Hide while editing'} onClick={() => setHidden(h => (h.includes(l.id) ? h.filter(y => y !== l.id) : [...h, l.id]))}>{hidden.includes(l.id) ? '○' : '●'}</button><b className="grow">{l.name}</b>{l.id === main && <small>main</small>}

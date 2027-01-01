@@ -45,8 +45,15 @@ export function resolveIn(mediaDir: string, p: string): string | undefined {
   if (!rest) return undefined;
   return onDisk(path.join(mediaDir, ...rest.split(/[\\/]/).filter(x => x !== '..')));
 }
+/** The same without holding anything up while a slow share answers. */
+export async function resolveSoon(mediaDir: string, p: string): Promise<string | undefined> {
+  const there = (f: string) => fs.promises.access(f).then(() => true, () => false), rest = /[\\/]Media[\\/](.+)$/.exec(p)?.[1];
+  for (const f of [path.normalize(p), ...(rest ? [path.join(mediaDir, ...rest.split(/[\\/]/).filter(x => x !== '..'))] : [])]) for (const x of written(f)) if (await there(x)) return x;
+  return undefined;
+}
+const written = (f: string) => [...new Set([f, f.normalize('NFC'), f.normalize('NFD')])];
 /** The file, also when its accented letters were written the other way: a Mac may split them in two, and other systems see that as another name. */
-export const onDisk = (f: string) => [...new Set([f, f.normalize('NFC'), f.normalize('NFD')])].find(x => fs.existsSync(x));
+export const onDisk = (f: string) => written(f).find(x => fs.existsSync(x));
 
 const two = (n: number) => String(n).padStart(2, '0');
 const dayName = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
@@ -372,7 +379,7 @@ export class Store {
    * Where a media file is on this computer. The library stores whole paths, so one made on the Mac or copied from
    * elsewhere points at a folder that isn't here; the part after its Media folder is looked for in this library's.
    */
-  resolveMedia(p: string) { return resolveIn(this.mediaDir, p); }
+  resolveMedia(p: string) { return resolveSoon(this.mediaDir, p); }
 
   /** Copies a file into the library's Media folder, unless it's there, and gives its new path. */
   addMedia(file: string): string {

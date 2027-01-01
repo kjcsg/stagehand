@@ -79,7 +79,7 @@ export function Scripture({ s, more, onClose, onMade }: { s: AppState; more: () 
       <Field label="Bible"><Pick label="Bible" value={bible?.id ?? ''} set={id => (id === '+' ? more() : void call('setPrefs', { bible: id }))} options={[...az(list).map(b => ({ id: b.id, title: `${b.abbreviation}  ${b.name}` })), { id: '+', title: 'Get more Bibles…' }]} /></Field></div>
     <Check label="Show verse numbers" on={numbers} set={setNumbers} />
     {error && <p className="error" role="alert">{error}</p>}
-    {made && <div className="grid small">{made.groups.flatMap(g => g.slides).slice(0, 12).map(x => <div key={x.id} className="thumb still"><Canvas background="#000"><Slide slide={x} theme={themeFor(s.show, made)} /></Canvas></div>)}</div>}
+    {made && <div className="grid small">{made.groups.flatMap(g => g.slides).slice(0, 12).map(x => <div key={x.id} className="thumb still"><Canvas small background="#000"><Slide slide={x} theme={themeFor(s.show, made)} /></Canvas></div>)}</div>}
   </Dialog>;
 }
 

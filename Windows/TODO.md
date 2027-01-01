@@ -32,6 +32,7 @@
 - [ ] Sound on looping videos with several outputs on
 - [ ] Planning Center, ESV and API.Bible with real keys
 - [ ] Syncing over a real shared folder with two computers
+- [ ] Small copies of pictures and videos in the slide lists, with a library whose media is on a real share
 - [ ] MIDI devices, Onyx, a camera or capture card
 - [ ] The AI window with a real Claude Code sign-in on Windows
 - [ ] The phone remote (Windows Firewall asks the first time)

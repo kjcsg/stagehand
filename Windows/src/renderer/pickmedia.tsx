@@ -28,7 +28,7 @@ function Tile({ m, picked, choose }: { m: M.MediaRef; picked: boolean; choose: (
   const ref = useRef<HTMLButtonElement>(null), [near, setNear] = useState(false), [over, setOver] = useState(false);
   useEffect(() => { const o = new IntersectionObserver(l => setNear(l.at(-1)!.isIntersecting), { root: ref.current!.closest('.browse-grid'), rootMargin: '300px 0px' }); o.observe(ref.current!); if (picked) ref.current!.scrollIntoView({ block: 'center' }); return () => o.disconnect(); }, []);
   return <button ref={ref} className="media-item" aria-pressed={picked} title={m.path} onClick={choose} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
-    <span className="media-thumb">{near && <Media m={m} live={false} />}{near && over && m.kind === 'video' && <video className="fill" src={mediaURL(m.path)} muted autoPlay loop playsInline />}<PlayMark l={[m]} /></span><span className="media-name">{M.mediaName(m)}</span></button>;
+    <span className="media-thumb">{near && <Media m={m} small live={false} />}{near && over && m.kind === 'video' && <video className="fill" src={mediaURL(m.path)} muted autoPlay loop playsInline />}<PlayMark l={[m]} /></span><span className="media-name">{M.mediaName(m)}</span></button>;
 }
 
 /** Pictures and videos the library has that aren't in the media list, looked for once wanted. */
@@ -69,7 +69,7 @@ export function MediaPicker({ show, value, set, none = 'None', kinds = ALL, titl
   const [open, setOpen] = useState(false), [look, setLook] = useState(false), [over, setOver] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   return <div className="slot-box"><div className={`slot ${over ? 'takes' : ''}`} onDragOver={e => { if (files(e)) { e.preventDefault(); e.stopPropagation(); setOver(true); } }} onDragLeave={() => setOver(false)}
     onDrop={e => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); setError(''); setBusy(true); void bringIn(e, kinds).then(l => set(own(l[0])), x => setError(message(x))).finally(() => setBusy(false)); }}>
-    <button type="button" className="slot-pick" title={value ? `${M.mediaName(value)}: click to change it, or drop a file here` : 'Click to choose, or drop a file here'} aria-label={value ? M.mediaName(value) : none} onClick={() => setOpen(true)}><span className="media-thumb">{value ? <Media m={value} live={false} /> : <i>+</i>}</span><span className="slot-name">{busy ? 'Adding…' : value ? M.mediaName(value) : none}</span></button>
+    <button type="button" className="slot-pick" title={value ? `${M.mediaName(value)}: click to change it, or drop a file here` : 'Click to choose, or drop a file here'} aria-label={value ? M.mediaName(value) : none} onClick={() => setOpen(true)}><span className="media-thumb">{value ? <Media m={value} small live={false} /> : <i>+</i>}</span><span className="slot-name">{busy ? 'Adding…' : value ? M.mediaName(value) : none}</span></button>
     {value && settings && <button type="button" className="quiet" title="How it fits, plays and looks" onClick={() => setLook(true)}>⚙</button>}{children}{value && <button type="button" className="quiet" title="Take it off" aria-label="Take it off" onClick={() => set(undefined)}>✕</button>}</div>
     {error && <small className="error">{error}</small>}
     {open && <Browser show={show} value={value} kinds={kinds} none={none} title={title} set={set} onClose={() => setOpen(false)} />}

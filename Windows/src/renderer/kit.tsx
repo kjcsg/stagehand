@@ -171,7 +171,7 @@ export function Popover({ label, children, className, title, right }: { label: R
 
 const SAMPLE = M.slide({ id: 'sample', elements: [M.element({ text: 'Amazing grace how\nsweet the sound' })] });
 export const CHECKER = 'repeating-conic-gradient(#1a1a1a 0 25%, #272727 0 50%) 0 0 / 16px 16px';
-export const ThemeThumb = ({ t, slide = SAMPLE }: { t: M.Theme; slide?: M.Slide }) => <span className="thumb"><Canvas background={CHECKER}><Slide slide={slide} theme={t} /></Canvas></span>;
+export const ThemeThumb = ({ t, slide = SAMPLE }: { t: M.Theme; slide?: M.Slide }) => <span className="thumb"><Canvas small background={CHECKER}><Slide slide={slide} theme={t} /></Canvas></span>;
 export const themeFolders = (s: M.ShowConfig) => [...new Set([...(s.themeFolders ?? []), ...s.themes.map(t => t.folder ?? '')])];
 
 /** Themes by folder, each shown as it looks. `none` is offered first when given. */
