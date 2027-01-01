@@ -1,1 +1,9 @@
 plugins/** text eol=lf
+# The original Mac app that Stagehand started from. It stays here, and out of GitHub's count of languages.
+Package.swift linguist-vendored
+Sources/** linguist-vendored
+Tools/** linguist-vendored
+Connector/** linguist-vendored
+Vendor/** linguist-vendored
+Resources/** linguist-vendored
+Design/** linguist-vendored
