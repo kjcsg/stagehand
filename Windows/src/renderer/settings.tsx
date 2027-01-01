@@ -20,7 +20,7 @@ import { RoomsPage } from './rooms.tsx';
 
 const PAGES: { id: string; icon: string; color: string; words: string; gap?: boolean }[] = [
   { id: 'General', icon: '⚙', color: '#6b747d', words: 'library folder logo copyright ccli license service times transitions fade' },
-  { id: 'Rooms', icon: '⌂', color: '#6b747d', words: 'chapel youth computers library switch change shared join' },
+  { id: 'Rooms', icon: '⌂', color: '#6b747d', words: 'hall computers library switch change shared join' },
   { id: 'Backups', icon: '⟲', color: '#6b747d', words: 'restore save copy' },
   { id: 'Updates', icon: '↑', color: '#6b747d', words: 'version github new beta' },
   { id: 'Outputs', icon: '▭', color: '#c9573f', words: 'screens launch background frame rate test pattern identify looks layers display hdmi key fill', gap: true },

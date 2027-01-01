@@ -1,4 +1,4 @@
-// The rooms this computer can open, such as a chapel and a youth room. Each has a library, a shared folder and outputs
+// The rooms this computer can open, such as a large hall and a small one. Each has a library, a shared folder and outputs
 // of its own, and one is open at a time. What belongs to the open one is in the settings themselves, as it was before
 // there were rooms; what belongs to the others is put by with them. Nothing about rooms is in a library.
 import fs from 'node:fs';

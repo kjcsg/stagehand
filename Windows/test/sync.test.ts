@@ -51,10 +51,10 @@ test('many deletions are asked about first', () => {
   assert.equal(fs.readdirSync(path.join(a.store.root, 'Deleted')).length, 30); fs.rmSync(dir, { recursive: true });
 });
 test('another library opened on the same computer never empties the shared folder', () => {
-  const { dir, hub, pc } = place(), chapel = pc('chapel'); for (let i = 0; i < 40; i++) chapel.store.update(M.presentation({ name: `Chapel ${i}` }));
-  done(chapel.go()); const there = () => fs.readdirSync(path.join(hub, 'Presentations')).filter(f => /^Chapel/.test(f)).length; assert.equal(there(), 40);
+  const { dir, hub, pc } = place(), blue = pc('blue'); for (let i = 0; i < 40; i++) blue.store.update(M.presentation({ name: `Blue ${i}` }));
+  done(blue.go()); const there = () => fs.readdirSync(path.join(hub, 'Presentations')).filter(f => /^Blue/.test(f)).length; assert.equal(there(), 40);
   // Even pointed at the wrong shared folder, the other library has no history with it, so nothing there is taken for deleted.
-  const youth = pc('youth'); assert.notEqual(youth.base, chapel.base); done(youth.go()); assert.equal(there(), 40);
+  const yellow = pc('yellow'); assert.notEqual(yellow.base, blue.base); done(yellow.go()); assert.equal(there(), 40);
   // Nor when its folder is put where the first one was.
   const spare = pc('spare'); done(spare.go()); spare.store.close(); fs.rmSync(spare.store.root, { recursive: true }); const fresh = pc('spare'); assert.equal(fresh.base, spare.base); done(fresh.go()); assert.equal(there(), 40);
   fs.rmSync(dir, { recursive: true });
