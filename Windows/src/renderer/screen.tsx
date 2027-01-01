@@ -182,7 +182,7 @@ export function StageItem({ i, s, clock, now, sound, sample }: { sample?: string
       const n = timerValue(t.def, t.run, now, clock.serviceTimes), text = formatTime(n), turned = timerColor(t.def, n);
       return fit(<>
         {(i.showLabel ?? true) && <div style={{ fontSize: '0.3em', color: M.css(i.labelColor ?? M.rgba(0.55, 0.55, 0.55)) }}>{t.def.name.toUpperCase()}</div>}
-        <div style={{ color: turned ? M.css(turned) : n < 0 ? M.css(i.overrunColor ?? M.rgba(1, 0.27, 0.23)) : undefined }}>{text}</div>
+        <div style={{ color: turned ? M.css(turned) : n < 0 ? M.css(i.overrunColor ?? M.rgba(1, 0.27, 0.23)) : undefined }}>{cased(around(text))}</div>
       </>, [digits(text)]);
     }
     case 'videoCountdown': {
