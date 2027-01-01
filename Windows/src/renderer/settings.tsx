@@ -3,6 +3,7 @@ import { BIN } from '../core/platform.ts';
 import { useEffect, useState, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { az } from '../core/sort.ts';
+import { UpdateCard } from './update.tsx';
 import type { AppState, Backup, TestPicture, UpdateNews } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { lookAgain, useReady } from './ready.ts';
@@ -129,11 +130,10 @@ function Backups({ run }: { run: (p: Promise<unknown>, done?: string) => Promise
 
 function Updates({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>) => void }) {
   const [news, setNews] = useState<UpdateNews>(), [busy, setBusy] = useState(false), check = () => { setBusy(true); void call('checkUpdates').then(setNews).finally(() => setBusy(false)); };
-  const says = !news ? '' : { nowhere: "This app's GitHub page isn't set up yet, so there is nowhere to look.", none: 'Nothing has been published yet.', current: 'You have the newest version.', newer: `Version ${news.version} is out.`, failed: `GitHub couldn't be reached. ${news.why ?? ''}` }[news.state];
-  return <><Card><Row title="This version"><span>{s.version}</span></Row><Row title="Look for a new version" note={says}><button disabled={busy} onClick={check}>{busy ? 'Looking…' : 'Check now'}</button></Row></Card>
-    <Card><Switch title="Tell me when there is a new version" note="Asks GitHub once each time the app opens. Nothing installs by itself." on={!!s.prefs.checkUpdates} set={checkUpdates => set({ checkUpdates })} /><Switch title="Include test versions" note="They come sooner and may have faults. Don't run a service on one." on={!!s.prefs.testVersions} set={testVersions => set({ testVersions })} /></Card>
-    <Card title="If something goes wrong"><Row title="Log and crash records" note="What the app did and when, kept on this computer and never sent. It has the names of your outputs and NDI sources. A crash record can hold anything the app had open, so give one only to someone you trust."><button onClick={() => void call('openLogFolder')}>Open the folder</button></Row></Card>
-    {news?.state === 'newer' && <Card title={`Version ${news.version}`}>{news.notes && <pre>{news.notes}</pre>}<button className="primary" onClick={() => void call('openRelease', news.page!)}>Open its download page</button></Card>}</>;
+  const says = !news ? '' : { nowhere: "This app's GitHub page isn't set up yet, so there is nowhere to look.", none: 'Nothing has been published yet.', current: 'You have the newest version.', newer: 'There is a newer version, below.', failed: `GitHub couldn't be reached. ${news.why ?? ''}` }[news.state];
+  return <><Card><Row title="This version"><span>{s.version}</span></Row><Row title="Look for a new version" note={says}><button disabled={busy} onClick={check}>{busy ? 'Looking…' : 'Check now'}</button></Row></Card>{s.update && <UpdateCard u={s.update} />}
+    <Card><Switch title="Tell me when there is a new version" note="Asks GitHub once each time the app opens. Nothing is downloaded or installed until you say so." on={s.prefs.checkUpdates !== false} set={checkUpdates => set({ checkUpdates })} /><Switch title="Include test versions" note="They come sooner and may have faults. Don't run a service on one." on={!!s.prefs.testVersions} set={testVersions => set({ testVersions })} /></Card>
+    <Card title="If something goes wrong"><Row title="Log and crash records" note="What the app did and when, kept on this computer and never sent. It has the names of your outputs and NDI sources. A crash record can hold anything the app had open, so give one only to someone you trust."><button onClick={() => void call('openLogFolder')}>Open the folder</button></Row></Card></>;
 }
 
 function Audio({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>) => void }) {

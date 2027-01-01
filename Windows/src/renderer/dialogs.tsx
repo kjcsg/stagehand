@@ -1,5 +1,5 @@
 import { CTRL } from '../core/platform.ts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
 import { az } from '../core/sort.ts';
@@ -88,6 +88,9 @@ export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
   const [measured, measure] = useMeasured();
   const draft = { ...s.show, themes: list, themeFolders: folders }, names = themeFolders(draft).filter(Boolean), main = M.mainLayer(s.show), mainMedia = M.mainMediaLayer(s.show), layers = [...M.layersOf(s.show)].reverse();
   const swap = (f: (y: M.Theme) => M.Theme) => setList(l => l.map(y => (y.id === t.id ? f(y) : y))), edit = (x: Partial<M.Theme>) => swap(y => ({ ...y, ...x })), words = (x: Parameters<typeof changeTheme>[2]) => swap(y => changeTheme(y, size.key, x));
+  // A plain one, in the folder that is open, with its name ready to be typed over.
+  const nameBox = useRef<HTMLInputElement>(null), [made, setMade] = useState(''), fresh = () => { let name = 'New theme'; for (let i = 2; list.some(x => x.name === name); i++) name = `New theme ${i}`; const n = M.theme({ name, folder: t.folder }); setList([...list, n]); setID(n.id); setPick('words'); setMade(n.id); };
+  useEffect(() => { if (made) { nameBox.current?.focus(); nameBox.current?.select(); } }, [made]);
   const sample = M.element({ id: 'words', text: 'Amazing grace how sweet the sound\nThat saved a wretch like me' }), things = t.elements ?? [], el = things.find(e => e.id === pick), thing = (id: string, x: Partial<M.SlideElement>) => swap(y => ({ ...y, elements: y.elements?.map(e => (e.id === id ? changeElement(e, size.key, x) : e)) }));
   // The background picture is moved by its own settings, so its box comes from them.
   const a = t.media?.adjust ?? {}, z = a.zoom ?? 1, held = t.media && { x: 960 + (a.offsetX ?? 0) - 960 * z, y: 540 + (a.offsetY ?? 0) - 540 * z, w: 1920 * z, h: 1080 * z };
@@ -107,13 +110,13 @@ export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
   const boxes: Held[] = drawing.flatMap(l => [...(l.id === main && held && behind ? [{ id: 'media', box: held, keep: true, alone: true }] : []), ...(l.theme.elements ?? []).map(e => heldBy(e, undefined, measured)), ...(l.id === main ? [{ id: 'words', box: wordsBox, turn: t.textTurn ?? 0 }] : [])]);
   useNudge({ items: boxes, picks, setPicks, move, remove: several.length ? drop : undefined, twin });
   return <Dialog title="Themes" size="full" onClose={save} footer={<>
-    <button onClick={() => { const n = { ...structuredClone(base), id: M.uuid(), name: t.name + ' copy' }; setList([...list, n]); setID(n.id); }}>Duplicate</button>
+    <button onClick={fresh}>New theme</button><button onClick={() => { const n = { ...structuredClone(base), id: M.uuid(), name: t.name + ' copy' }; setList([...list, n]); setID(n.id); }}>Duplicate</button>
     <button className="danger" disabled={list.length < 2} onClick={() => { if (!confirm(`Delete the theme "${t.name}"?`)) return; const l = list.filter(x => x.id !== t.id); setList(l); setID(l[0].id); }}>Delete</button>
     {undoing}<span className="grow muted">Drag things to move them, pull a corner to resize, {CTRL}+click picks several.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="defaults"><div><h3>Default themes</h3><small className="muted">For anything with no theme of its own</small></div>{M.KINDS.map(k => <div key={k.id} className="field"><span>{k.plural} use</span><ThemePicker show={draft} value={types[k.id] ?? list[0].id} set={v => { if (v) setTypes({ ...types, [k.id]: v }); }} /></div>)}</div>
     <div className="editor three"><div className="layers">
       <div className="field"><span>Theme to edit</span><ThemePicker show={draft} value={t.id} set={v => { if (v) { setID(v); setPick('words'); } }} /></div>
-      <Field label="Name"><input value={t.name} onChange={e => edit({ name: e.target.value })} /></Field><Field label="Folder"><Pick label="Folder" value={t.folder ?? ''} set={v => (v === '+' ? setAsking(true) : edit({ folder: v || undefined }))} options={[{ id: '', title: 'No folder' }, ...az(names).map(f => ({ id: f, title: f })), { id: '+', title: 'New folder…' }]} /></Field>
+      <Field label="Name"><input ref={nameBox} value={t.name} onChange={e => edit({ name: e.target.value })} /></Field><Field label="Folder"><Pick label="Folder" value={t.folder ?? ''} set={v => (v === '+' ? setAsking(true) : edit({ folder: v || undefined }))} options={[{ id: '', title: 'No folder' }, ...az(names).map(f => ({ id: f, title: f })), { id: '+', title: 'New folder…' }]} /></Field>
       <div className="row"><h3 className="grow">Layers, front to back</h3><MenuButton label="Add ▾" title={`Add to ${layers.find(l => l.id === (el?.layerID ?? main))?.name}. Each layer has its own + too.`} items={() => newObjects(add, s.show)} /></div>
       {layers.map(l => <div key={l.id} className={`layer ${drawn(l.id) ? '' : 'faint'}`}><div className="row"><button className="quiet" title={hidden.includes(l.id) ? 'Show while editing' : 'Hide while editing'} onClick={() => setHidden(h => (h.includes(l.id) ? h.filter(y => y !== l.id) : [...h, l.id]))}>{hidden.includes(l.id) ? '○' : '●'}</button><b className="grow">{l.name}</b>{l.id === main && <small>main</small>}<MenuButton className="quiet" label="+" title={`Add to ${l.name}`} items={() => newObjects(x => add(x, l.id), s.show)} /></div>
         {l.id === main && <button className="layer-item" aria-pressed={picks.includes('words')} onClick={v => setPick('words', adds(v))}>Words of the slide</button>}{[...things].reverse().filter(e => (e.layerID ?? main) === l.id).map(e => <button key={e.id} className="layer-item" aria-pressed={picks.includes(e.id)} onClick={v => setPick(e.id, adds(v))}>{nameOf(e, s.show)}{e.screenIDs?.length ? ' ◧' : ''}</button>)}

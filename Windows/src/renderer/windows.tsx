@@ -8,7 +8,7 @@ import type { AppState, DisplayRef, Region, Surface } from '../core/api.ts';
 import { Adjust } from './adjust.tsx';
 import { call } from './bridge.ts';
 import { nextName } from '../core/names.ts';
-import { Check, Dialog, editShow, Field, MenuButton, Name, Num, Pick, ThemePicker } from './kit.tsx';
+import { Check, Dialog, editShow, Field, MenuButton, Name, Num, Pick, ThemePicker, perform } from './kit.tsx';
 
 const RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
 const SIZES = ['1920 x 1080', '1280 x 720', '3840 x 2160', '2304 x 960', '1152 x 960', '1080 x 1920'];
@@ -75,6 +75,7 @@ export function Looks({ s, onClose, stage }: { s: AppState; onClose: () => void;
   const own = (c: M.ScreenConfig) => MEDIA_FITS.find(f => f.id === (c.mediaFit ?? ''))!.title, fitOf = (c: M.ScreenConfig) => <Field key={c.id} label={c.name}><Pick label={`${c.name}: media fit`} value={M.lookFor(look, c.id).mediaFit ?? ''} set={v => inLook(c.id, { mediaFit: (v || undefined) as M.ScreenLook['mediaFit'] })} options={[{ id: '', title: `As set for the output (${own(c)})` }, ...MEDIA_FITS.map(f => ({ id: f.id || 'own', title: f.title }))]} /></Field>;
   return <Dialog title="Looks and layers" size="wide" loose onClose={onClose} footer={<><LibraryUndo s={s} /><span className="grow muted">A look decides which layers each output shows.</span><button className="primary" onClick={onClose}>Done</button></>}>
     <div className="row end"><Field label="Look"><Pick label="Look" value={look.id} set={setLook} options={az(show.looks).map(l => ({ id: l.id, title: l.name + (l.id === show.lookID ? ' (live)' : '') }))} /></Field><Field label="Its name"><Name label="Look name" value={look.name} set={name => setLooks(show.looks.map(l => (l.id === look.id ? { ...l, name } : l)))} /></Field>
+      <button className="primary" disabled={look.id === show.lookID} title={look.id === show.lookID ? 'This look is on the screens now' : `Put "${look.name}" on the screens`} onClick={() => perform({ setLook: { _0: look.id } })}>{look.id === show.lookID ? 'Live' : 'Make live'}</button>
       <button onClick={() => { const n = { ...structuredClone(look), id: M.uuid(), name: look.name + ' copy' }; setLooks([...show.looks, n]); setLook(n.id); }}>Duplicate</button><button className="danger" disabled={show.looks.length < 2 || look.id === show.lookID} title={look.id === show.lookID ? 'Switch to another look first' : undefined} onClick={() => { setLooks(show.looks.filter(l => l.id !== look.id)); setLook(show.lookID!); }}>Delete</button></div>
     <h3>Layers, front to back</h3>
     <div className="scroll-x"><table><thead><tr><th>Layer</th>{audience.map(c => <th key={c.id}>{c.name}{splitFrom(c) && <small>part of {splitFrom(c)}</small>}</th>)}<th title="Its words stay when the next slide has none for it">Keeps words</th><th /></tr></thead><tbody>{top.map((l, i) => <tr key={l.id}><td><Name label="Layer name" value={l.name} set={name => setLayers(layers.map(x => (x.id === l.id ? { ...x, name } : x)))} /></td>

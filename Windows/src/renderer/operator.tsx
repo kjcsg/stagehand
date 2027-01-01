@@ -13,6 +13,7 @@ import { typesItself, undoHere } from './undo.tsx';
 import { mixOf } from '../core/mix.ts';
 import { bridge, call, turnedNow } from './bridge.ts';
 import { moved, pasted, taken, type SlideRef, type Spot } from '../core/slides.ts';
+import { UpdateNotice } from './update.tsx';
 import { easeOff, lookAgain, prepare, useReady } from './ready.ts';
 import { Block, dark, LostMark, sideOf, type BlockActions } from './block.tsx';
 import { ChordsTab } from './chords.tsx';
@@ -112,8 +113,6 @@ function App() {
     const r = await call('importSongs').catch(e => { say(message(e)); return undefined; });
     if (r) report(r);
   };
-  // One look at launch, and only when it was asked for.
-  useEffect(() => { if (s?.prefs.checkUpdates) void call('checkUpdates').then(n => { if (n.state === 'newer') say(`Version ${n.version} is out. See Settings, Updates.`); }); }, [!s]);
   const report = (r: { added: string[]; failed: string[] }) => {
     if (r.added.length) open({ pid: r.added[0] });
     const n = r.added.length, parts = [n && `Added ${n} presentation${n === 1 ? '' : 's'}.`, r.failed.length && `${r.failed.length} couldn't be added: ${r.failed.slice(0, 3).join('; ')}`];
@@ -360,6 +359,7 @@ function App() {
     {typeof modal === 'object' && 'slide' in modal && p && <Editor s={s} p={p} slideID={modal.slide} onClose={() => setModal(undefined)} />}
     {ask && <Ask {...ask} onClose={() => setAsk(undefined)} />}
     {menu && <Menu key={`${menu.at.x},${menu.at.y}`} {...menu} close={() => setMenu(undefined)} />}
+    <UpdateNotice s={s} />
     {toast && <div className="toast" role="status">{toast}<button className="quiet" aria-label="Dismiss" onClick={() => setToast('')}>✕</button></div>}
   </div></ClockOf>;
 }

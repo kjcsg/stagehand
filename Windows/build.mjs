@@ -6,7 +6,7 @@ const dev = process.argv.includes('--dev'), out = 'dist';
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out);
 const base = { bundle: true, minify: !dev, sourcemap: dev, logLevel: 'warning', legalComments: 'linked', outdir: out };
-await build({ ...base, platform: 'node', format: 'cjs', target: 'node22', external: ['electron', 'koffi'], outExtension: { '.js': '.cjs' }, entryPoints: { main: 'src/main/main.ts', preload: 'src/preload.ts', syncwork: 'src/main/syncwork.ts', songbar: 'src/songbar.ts', 'plugin-preload': 'src/plugin/preload.ts' } });
+await build({ ...base, platform: 'node', format: 'cjs', target: 'node22', external: ['electron', 'original-fs', 'koffi'], outExtension: { '.js': '.cjs' }, entryPoints: { main: 'src/main/main.ts', preload: 'src/preload.ts', syncwork: 'src/main/syncwork.ts', songbar: 'src/songbar.ts', swap: 'src/main/swap.ts', 'plugin-preload': 'src/plugin/preload.ts' } });
 await build({ ...base, platform: 'browser', format: 'esm', target: 'chrome140', entryPoints: { 'plugin-page': 'src/plugin/page.ts' } });
 await build({ ...base, platform: 'browser', target: 'chrome140', jsx: 'automatic', loader: { '.woff2': 'file' }, define: { 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') }, entryPoints: { operator: 'src/renderer/operator.tsx', output: 'src/renderer/output.tsx', songbar: 'src/renderer/songbar.ts' } });
 await build({ ...base, platform: 'browser', format: 'esm', target: 'chrome140', entryPoints: { turn: 'src/renderer/turn.ts' } });

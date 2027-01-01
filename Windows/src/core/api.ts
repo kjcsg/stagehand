@@ -76,7 +76,9 @@ export interface ControlState { notes: Partial<Record<'http' | 'tcp' | 'udp' | '
 /** A picture for lining up screens. It isn't saved. An empty screen means all of them. */
 export interface TestPicture { on: boolean; names: boolean; screen: string; pattern: 'grid' | 'bars' | 'gray' | 'focus' | 'words' | 'solid' | 'lines' | 'sweep' | 'logo' | 'sync'; color: string; back: string; spacing: number; speed: number; words: string }
 export const TEST_PICTURE: TestPicture = { on: false, names: false, screen: '', pattern: 'grid', color: '#8fd0c0', back: '#000000', spacing: 120, speed: 1, words: '' };
-export interface UpdateNews { state: 'nowhere' | 'none' | 'current' | 'newer' | 'failed'; version?: string; notes?: string; page?: string; date?: string; why?: string }
+export interface UpdateNews { state: 'nowhere' | 'none' | 'current' | 'newer' | 'failed'; why?: string }
+/** A newer version and how far it has come. Without a `size` this copy can't put it in by itself. `closing`: it goes in when the app closes. */
+export interface Update { version: string; notes: string; page: string; date?: string; size?: number; step: 'found' | 'fetching' | 'unpacking' | 'ready' | 'failed'; /** 0 to 1. */ done: number; why?: string; closing: boolean }
 export interface Backup { name: string; at: number }
 
 export interface AppState {
@@ -87,6 +89,8 @@ export interface AppState {
   rooms: { now: string; list: RoomInfo[] };
   control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState; turning?: Turning;
   plugins: PluginInfo[];
+  /** A newer version, once one is found. */
+  update?: Update;
 }
 /** Playable copies being made of videos this kind of app can't play. `failed` says why, by path. */
 export interface Turning { left: number; done: number; of: number; made: string[]; failed: Record<string, string> }
@@ -143,6 +147,10 @@ export interface Commands {
   setTest(t: TestPicture): void;
   checkUpdates(): UpdateNews;
   openRelease(page: string): void;
+  /** Downloads the newer version, and stops that. */
+  updateGet(): void; updateCancel(): void;
+  /** Puts it in: now, which starts the app again, or when the app closes. */
+  updateNow(): void; updateWhenClosing(on: boolean): void;
   /** Asks for the shared folder. */
   syncChoose(): void; syncNow(sure?: boolean): void; /** Nothing counts as deleted: what either side has comes back to both. */ syncKeep(): void; syncStop(): void;
   /** Looks for a song in the web browser. */

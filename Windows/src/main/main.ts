@@ -19,7 +19,7 @@ import { frameRate } from '../core/framerate.ts';
 import { mixOf } from '../core/mix.ts';
 import { mediaIn, unlisted, unused, filesIn, isOutside, moved } from '../core/files.ts';
 import { copyLibrary, copyTarget } from './copy.ts';
-import { checkUpdates, releasePage } from './updates.ts';
+import { releasePage, Updater } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
 import { openZip } from './zip.ts';
 import { Stills } from './stills.ts';
@@ -59,7 +59,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
 const feeds = new Feeds();
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, stills: Stills, turner: Turner, plugins: Plugins, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, stills: Stills, turner: Turner, plugins: Plugins, updater: Updater, updating = false, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -138,6 +138,7 @@ async function start() {
     if (what === 'media') void mayRecord(types?.length ? types : undefined).then(allow, () => allow(false)); else allow(may(what));
   });
   session.defaultSession.setPermissionCheckHandler((_, what) => may(what));
+  updater = new Updater(update => push({ update }));
   stills = new Stills(path.join(app.getPath('userData'), 'stills'), find);
   turner = new Turner({ dir: path.join(app.getPath('userData'), 'playable'), page: path.join(__dirname, 'turn.html'), preload: path.join(__dirname, 'preload.cjs'), find, told: turning => { const n = now?.made.length; now = turning; if (turning.made.length !== (n ?? 0)) outputs.send(); push({ turning }); } });
   let now: AppState['turning']; turnings = () => now;
@@ -266,7 +267,7 @@ function openOperator() {
   });
   menu();
   const w = win;
-  w.once('ready-to-show', () => { if (settings.maximized) w.maximize(); w.show(); outputs.sync(); push({}); plugins.start(); });
+  w.once('ready-to-show', () => { if (settings.maximized) w.maximize(); w.show(); outputs.sync(); push({}); plugins.start(); lookForUpdate(); });
   w.on('moved', () => { outputs.sync(); push({}); });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', e => e.preventDefault());
@@ -274,14 +275,14 @@ function openOperator() {
   w.on('close', e => {
     // Closing this window takes the screens down, so it is asked when they are up.
     if (!quitting && !TEST && outputs.states().some(o => o.open)) {
-      const r = dialog.showMessageBoxSync(w, { type: 'question', message: goingTo ? `Open ${settings.rooms?.find(r => r.id === goingTo)?.name}?` : 'Close Stagehand?', detail: goingTo ? 'The screens will go dark while Stagehand starts again.' : 'The screens will go dark.', buttons: [goingTo ? 'Open' : 'Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
-      if (r === 1) { goingTo = undefined; return e.preventDefault(); }
+      const r = dialog.showMessageBoxSync(w, { type: 'question', message: goingTo ? `Open ${settings.rooms?.find(r => r.id === goingTo)?.name}?` : updating ? 'Update Stagehand now?' : 'Close Stagehand?', detail: goingTo || updating ? 'The screens will go dark while Stagehand starts again.' : 'The screens will go dark.', buttons: [goingTo ? 'Open' : updating ? 'Update' : 'Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
+      if (r === 1) { goingTo = undefined; updating = false; return e.preventDefault(); }
     }
     settings.window = w.getNormalBounds(); settings.maximized = w.isMaximized(); saveSettings();
     store.saveNow();
     if (store.unsaved && !store.readOnly && !TEST) {
       const r = dialog.showMessageBoxSync(w, { type: 'warning', message: "Some changes couldn't be saved", detail: `${store.problems.at(-1) ?? ''}\n\nClosing now loses them.`, buttons: ['Keep Open', 'Close Anyway'], defaultId: 0, cancelId: 0, noLink: true });
-      if (r === 0) { goingTo = undefined; return e.preventDefault(); }
+      if (r === 0) { goingTo = undefined; updating = false; return e.preventDefault(); }
     }
     // The day's last changes go out before it closes, if the shared folder answers.
     if (!synced && sync.owing) {
@@ -291,8 +292,13 @@ function openOperator() {
     }
     quitting = true;
   });
-  w.on('closed', () => { if (goingTo) { settings.open = goingTo; saveSettings(); app.relaunch(); } win = undefined; outputs.closeAll(); plugins.close(); app.quit(); });
+  w.on('closed', () => { if (goingTo) { settings.open = goingTo; saveSettings(); if (updater.state?.closing) updating = true; else app.relaunch(); } win = undefined; outputs.closeAll(); plugins.close(); app.quit(); });
   void w.loadFile(path.join(__dirname, 'operator.html'));
+}
+/** How the last update went, then one look for the next. */
+function lookForUpdate() {
+  const r = updater.last(); if (r) setTimeout(() => push({ say: r.why ? `Version ${r.version} couldn't be put in, so this is still ${app.getVersion()}. ${r.why}` : `Stagehand is now version ${app.getVersion()}.` }), 1500);
+  if (settings.prefs.checkUpdates !== false && (!TEST || process.env.SCREENS_UPDATES_API)) setTimeout(() => void updater.check(!!settings.prefs.testVersions), 4000);
 }
 app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
 app.on('window-all-closed', () => app.quit());
@@ -306,7 +312,7 @@ function opened() {
   void app.whenReady().then(() => app.getGPUInfo('basic')).then(g => note(`Graphics: ${JSON.stringify((g as { gpuDevice?: unknown }).gpuDevice)}`), () => {});
 }
 app.on('before-quit', e => { if (!quitting && win && !win.isDestroyed() && outputs?.states().some(o => o.open)) { e.preventDefault(); win.close(); } });
-app.on('will-quit', () => { ai?.close(); turner?.close(); feeds.close(); reach?.server.stop(); store?.close(); endLog(); });
+app.on('will-quit', () => { ai?.close(); turner?.close(); feeds.close(); reach?.server.stop(); store?.close(); if (updating || updater?.state?.closing) updater.leave(updating); endLog(); });
 
 function menu() {
   const send = (what: string) => () => win?.webContents.send('patch', { menu: what });
@@ -484,7 +490,7 @@ let commands: Table;
 function handleCommands() {
   const mine = (wc: Electron.WebContents) => wc === win?.webContents;
   const c: Table = {
-    state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ai: ai.state, turning: turnings(), plugins: plugins.list(), ...around() }) as AppState,
+    state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ai: ai.state, turning: turnings(), plugins: plugins.list(), update: updater.state, ...around() }) as AppState,
     perform: a => live.perform(a),
     focus: f => live.setFocus(f),
     update: p => { store.update(p); live.edited(p.id); },
@@ -507,7 +513,9 @@ function handleCommands() {
     restore: name => { store.restoreBackup(name); outputs.sync(); },
     showFile: async p => { const f = await find(p); if (f) shell.showItemInFolder(f); },
     setTest: t => { test = t; outputs.send(); push({}); },
-    checkUpdates: () => checkUpdates(!!settings.prefs.testVersions),
+    checkUpdates: () => updater.check(!!settings.prefs.testVersions),
+    updateGet: () => { void updater.get(); }, updateCancel: () => updater.cancel(), updateWhenClosing: on => updater.whenClosing(!!on),
+    updateNow: () => { if (updater.state?.step === 'ready') { updating = true; win?.close(); } },
     openRelease: p => { const u = releasePage(p); if (u) void shell.openExternal(u); },
     syncChoose: async () => {
       const r = await dialog.showOpenDialog(win!, { ...asks('Choose the shared folder'), properties: ['openDirectory', 'createDirectory'] });
