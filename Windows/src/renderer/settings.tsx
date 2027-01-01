@@ -3,6 +3,7 @@ import { BIN } from '../core/platform.ts';
 import { useEffect, useState, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { az } from '../core/sort.ts';
+import { SetupCard } from './setup.tsx';
 import { UpdateCard } from './update.tsx';
 import type { AppState, Backup, TestPicture, UpdateNews } from '../core/api.ts';
 import { call } from './bridge.ts';
@@ -55,7 +56,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
     <div className="set-page"><h2>{page}</h2>{error && <p className="error" role="alert">{error}</p>}
       {page === 'General' && <General s={s} />}
       {page === 'Rooms' && <RoomsPage s={s} say={say} />}
-      {page === 'Backups' && <Backups run={run} />}
+      {page === 'Backups' && <Backups s={s} say={say} run={run} />}
       {page === 'Updates' && <Updates s={s} set={set} />}
       {page === 'Outputs' && <><Card><Switch title="Turn outputs on when the app opens" note="Off starts with every output closed until you turn them on." on={prefs.outputsAtLaunch !== false} set={outputsAtLaunch => set({ outputsAtLaunch })} />
         <Switch title="Show the frame rate on the outputs" note="For finding trouble. Everyone in the room sees it." on={!!prefs.frameRate} set={frameRate => set({ frameRate })} />
@@ -121,11 +122,11 @@ function General({ s }: { s: AppState }) {
       <button onClick={() => editShow({ serviceTimes: [...show.serviceTimes, { id: M.uuid(), weekday: 1, hour: 10, minute: 0 }] })}>Add a service time</button></Card></>;
 }
 
-function Backups({ run }: { run: (p: Promise<unknown>, done?: string) => Promise<void> }) {
+function Backups({ run, s, say }: { s: AppState; say: (t: string) => void; run: (p: Promise<unknown>, done?: string) => Promise<void> }) {
   const [list, setList] = useState<Backup[]>([]), load = () => void call('backups').then(setList);
   useEffect(load, []);
   return <><p className="muted">One is made each day before the first change, and the last 14 are kept. Those made by hand stay until you delete them. Media isn't in them.</p><button className="primary" onClick={() => void run(call('backupNow'), 'Backed up.').then(load)}>Back up now</button>
-    <div className="backups">{list.map(b => <div key={b.name} className="row"><span className="grow">{b.name}</span><button onClick={() => { if (confirm(`Go back to "${b.name}"? Your songs, services and settings are replaced. They're backed up first, and Undo brings them back.`)) void run(call('restore', b.name), 'Restored.').then(load); }}>Restore</button></div>)}</div></>;
+    <div className="backups">{list.map(b => <div key={b.name} className="row"><span className="grow">{b.name}</span><button onClick={() => { if (confirm(`Go back to "${b.name}"? Your songs, services and settings are replaced. They're backed up first, and Undo brings them back.`)) void run(call('restore', b.name), 'Restored.').then(load); }}>Restore</button></div>)}</div><SetupCard s={s} say={say} /></>;
 }
 
 function Updates({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>) => void }) {

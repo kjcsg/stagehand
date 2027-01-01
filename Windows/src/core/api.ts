@@ -1,4 +1,5 @@
 // What the operator window can ask of the main process, and what it is sent.
+import type { SetupFound } from './setup.ts';
 import type { SongWindowSite } from './sites.ts';
 import type * as M from './model.ts';
 import type { Moved } from './slides.ts';
@@ -89,6 +90,8 @@ export interface AppState {
   rooms: { now: string; list: RoomInfo[] };
   control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState; turning?: Turning;
   plugins: PluginInfo[];
+  /** Another computer's outputs, in test windows here. `reach`: messages still go out to equipment. */
+  trial?: { name: string; reach: boolean };
   /** A newer version, once one is found. */
   update?: Update;
 }
@@ -137,6 +140,10 @@ export interface Commands {
   setScreenOn(screenID: string, on: boolean): void;
   displaySettings(): void;
   setPrefs(p: Partial<Prefs>): void;
+  /** This computer's outputs and equipment settings, in a file. Gives its name. */
+  setupSave(): string | undefined; setupOpen(): SetupFound | undefined;
+  /** What was opened: its outputs as test windows, or all of it in place of what is here. Says what was done. */
+  setupUse(how: 'windows' | 'all'): string; setupEnd(): void; setupReach(on: boolean): void;
   backups(): Backup[];
   backupNow(): Backup;
   /** Puts a backup's songs, services and settings in place of the library's, after backing those up. */

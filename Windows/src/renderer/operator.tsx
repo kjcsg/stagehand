@@ -13,6 +13,7 @@ import { typesItself, undoHere } from './undo.tsx';
 import { mixOf } from '../core/mix.ts';
 import { bridge, call, turnedNow } from './bridge.ts';
 import { moved, pasted, taken, type SlideRef, type Spot } from '../core/slides.ts';
+import { TrialBanner } from './setup.tsx';
 import { UpdateNotice } from './update.tsx';
 import { easeOff, lookAgain, prepare, useReady } from './ready.ts';
 import { Block, dark, LostMark, sideOf, type BlockActions } from './block.tsx';
@@ -307,7 +308,7 @@ function App() {
       <span className="grow" /><Prepared turning={s.turning} open={() => { setPage('Media'); show('settings'); }} />
       <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button onClick={() => show('settings')}>Settings</button>
       <OutputsMenu s={s} outputs={() => show('screens')} looks={() => show('looks')} stage={() => setModal({ stage: undefined })} /></header>
-    {(s.library.readOnly || problem) && <div className={s.library.readOnly ? 'banner bad' : 'banner'} role="status">{s.library.readOnly && 'Changes are not being saved: this library was opened without saving. '}{problem}</div>}
+    <div className="banners"><TrialBanner s={s} />{(s.library.readOnly || problem) && <div className={s.library.readOnly ? 'banner bad' : 'banner'} role="status">{s.library.readOnly && 'Changes are not being saved: this library was opened without saving. '}{problem}</div>}</div>
 
     <aside className="left"><section className="tree list" data-testid="tree">
       <div className="tree-head library"><button className="quiet" onClick={() => toggle('lib')}>{shut.includes('lib') ? '▸' : '▾'} Library</button>{folderSort.button}<button className="quiet" title="New library folder" onClick={() => makeFolder()}>+</button></div>

@@ -11,6 +11,8 @@ import { screenView } from '../core/view.ts';
 import { connect, settle, without } from '../core/outs.ts';
 import { importFile, IMPORT_EXTENSIONS } from '../core/import.ts';
 import type { AppState, CommandName, Commands, Patch, Prefs, Surface } from '../core/api.ts';
+import { asWindows, readSetup, shareable, type Setup } from '../core/setup.ts';
+import { safeName } from '../core/platform.ts';
 import { libraryIn, settingsIn } from './places.ts';
 import { LOCK, otherHolder, Store, writeWhole } from './store.ts';
 import { Outputs } from './outputs.ts';
@@ -42,7 +44,7 @@ import { filesFor, seeOutput, seeWindow, useWindow } from './ai/full.ts';
 import { wordsOf, WORD_FILES } from './words.ts';
 import { secret, secretsSet, setSecret, type SecretName } from './secrets.ts';
 
-interface Settings extends Rooms { outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean }
+interface Settings extends Rooms { outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean; /** Another setup's outputs are in test windows, and these are this computer's own. */ trial?: { name: string; reach: boolean; surfaces: Surface[]; screensOff: string[] } }
 
 const TEST = process.env.SCREENS_TEST === '1';
 app.setPath('userData', process.env.SCREENS_USERDATA || settingsIn(app.getPath('appData'), fs.existsSync));
@@ -163,7 +165,7 @@ async function start() {
     store, live, control: () => settings.prefs.control ?? {}, page: n => fs.readFileSync(path.join(__dirname, `${n}.html`), 'utf8'), changed: () => push({}), say: t => push({ say: t }),
     scripture: ref => bibles.scripture(settings.prefs.bible ?? 'KJV', ref, false),
     midi: (port, bytes) => { if (!settings.prefs.control?.midi?.on || !win || win.isDestroyed()) return false; win.webContents.send('midi', { port, bytes }); return true; },
-    plugin: (id, action, values) => plugins.act(id, action, values),
+    plugin: (id, action, values) => plugins.act(id, action, values), quiet: () => !!settings.trial && !settings.trial.reach,
   });
   plugins = new Plugins({
     folder: path.join(app.getPath('userData'), 'plugins'), pages: __dirname, live: () => status(store, live.state, Date.now()), library: () => catalog(store, Date.now()),
@@ -244,7 +246,7 @@ function push(p: Patch) {
 }
 const around = () => ({
   displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: shared() ? settings.prefs : { ...settings.prefs, sync: undefined }, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
-  rooms: rooms(), library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
+  trial: settings.trial && { name: settings.trial.name, reach: settings.trial.reach }, rooms: rooms(), library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
 
 /** The rooms to choose from. A library given from outside belongs to none of them. */
@@ -255,7 +257,12 @@ function rooms() {
 }
 function change(f: () => void) { if (process.env.CUESCREENS_LIBRARY) throw new Error('This library was opened on its own, without rooms.'); f(); saveSettings(); push({}); }
 /** Opens another room by starting again. This one is synced and closed first, with its own shared folder, and the change is made at the next start. */
-function goTo(id: string) { if (id === settings.room || !settings.rooms?.some(r => r.id === id && r.kept)) return; goingTo = id; win?.close(); }
+let setupFile: Setup | undefined;
+const setupNow = (): Setup => ({ stagehandSetup: 1, name: rooms().list.find(r => r.id === settings.room)?.name ?? 'Stagehand', saved: new Date().toISOString(), surfaces: settings.trial?.surfaces ?? settings.surfaces, screensOff: settings.trial?.screensOff ?? settings.screensOff, prefs: shareable(settings.prefs), plugins: plugins.list().map(p => ({ id: p.id, name: p.name, values: p.values })) });
+/** The outputs are this computer's alone, so the library keeps its screens and looks as they are. */
+function putOutputs(surfaces: Surface[], screensOff: string[]) { settings.surfaces = surfaces; settings.screensOff = screensOff; saveSettings(); arrange(); outputs.sync(); push({}); }
+function endTrial() { const t = settings.trial; if (!t) return; delete settings.trial; putOutputs(t.surfaces, t.screensOff); }
+function goTo(id: string) { if (id === settings.room || !settings.rooms?.some(r => r.id === id && r.kept)) return; endTrial(); goingTo = id; win?.close(); }
 
 function openOperator() {
   const area = screen.getPrimaryDisplay().workAreaSize, b = settings.window;
@@ -503,12 +510,35 @@ function handleCommands() {
     setSurfaces: s => {
       const ids = (l: Surface[]) => l.flatMap(o => o.regions.map(r => r.screenID)), now = new Set(ids(s)), gone = ids(settings.surfaces).filter(id => !now.has(id));
       settings.surfaces = s; saveSettings();
-      if (gone.length) { arranging = true; try { store.editShow(without(store.show, gone), false); } finally { arranging = false; } }
+      // Closing one of another place's test windows takes nothing out of the library.
+      if (gone.length && !settings.trial) { arranging = true; try { store.editShow(without(store.show, gone), false); } finally { arranging = false; } }
       arrange(); outputs.sync(); push({});
     },
     setScreenOn: (id, on) => { settings.screensOff = [...settings.screensOff.filter(x => x !== id), ...(on ? [] : [id])]; saveSettings(); outputs.sync(); push({}); },
     displaySettings: () => void shell.openExternal(MAC ? 'x-apple.systempreferences:com.apple.Displays-Settings.extension' : 'ms-settings:display-advanced'),
     setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); if (p.control) reach.server.apply(); push({}); },
+    setupSave: async () => {
+      const now = setupNow(), r = await dialog.showSaveDialog(win!, { ...asks("Save this computer's setup"), defaultPath: path.join(app.getPath('documents'), `${safeName(`Stagehand setup, ${now.name}, ${new Date().toLocaleDateString('en-CA')}`)}.json`), filters: [{ name: 'Stagehand setup', extensions: ['json'] }] });
+      if (r.canceled || !r.filePath) return undefined; writeWhole(r.filePath, JSON.stringify(now, null, 2)); return path.basename(r.filePath);
+    },
+    setupOpen: async () => {
+      const r = await dialog.showOpenDialog(win!, { ...asks('Choose a setup'), properties: ['openFile'], filters: [{ name: 'Stagehand setup', extensions: ['json'] }] }); if (r.canceled) return undefined;
+      if (fs.statSync(r.filePaths[0]).size > 20e6) throw new Error("That file isn't a Stagehand setup.");
+      const f = setupFile = readSetup(fs.readFileSync(r.filePaths[0], 'utf8'), path.parse(r.filePaths[0]).name), has = new Set(store.show.screens.map(x => x.id)), mine = new Set(plugins.list().map(p => p.id));
+      return { name: f.name, saved: f.saved, outputs: f.surfaces.map(o => o.name), here: !!f.prefs.device && f.prefs.device === settings.prefs.device, unknown: f.surfaces.flatMap(o => o.regions.filter(x => !has.has(x.screenID)).map(x => x.name ?? o.name)), plugins: f.plugins.filter(p => mine.has(p.id)).map(p => p.name) };
+    },
+    setupUse: how => {
+      const f = setupFile, has = new Set(store.show.screens.map(x => x.id)); if (!f || settings.trial) throw new Error('Choose a setup first.');
+      if (f.surfaces.some(o => o.regions.some(x => !has.has(x.screenID)))) throw new Error("This library doesn't have those outputs.");
+      // Names follow the library, so bringing an old file in renames nothing there.
+      const named = (l: Surface[]) => l.map(o => { const regions = o.regions.map(x => ({ ...x, name: store.show.screens.find(y => y.id === x.screenID)!.name })); return { ...o, regions, name: regions.length === 1 ? regions[0].name : o.name }; });
+      if (how === 'windows') { settings.trial = { name: f.name, reach: false, surfaces: settings.surfaces, screensOff: settings.screensOff }; putOutputs(named(asWindows(f.surfaces)), f.screensOff); outputs.on = true; outputs.sync(); push({}); setupFile = undefined; return `${f.name} is open in test windows.`; }
+      const kept = path.join(app.getPath('userData'), `setup before ${new Date().toISOString().replace(/[:.]/g, '-')}.json`); writeWhole(kept, JSON.stringify(setupNow(), null, 2));
+      const { device: _, ...prefs } = f.prefs; settings.prefs = { ...settings.prefs, ...prefs }; putOutputs(named(f.surfaces), f.screensOff); reach.server.apply();
+      for (const p of f.plugins) if (plugins.list().some(x => x.id === p.id)) plugins.setValues(p.id, p.values);
+      setupFile = undefined; return `This computer has the setup of ${f.name}. What it had is in ${kept}.`;
+    },
+    setupEnd: () => endTrial(), setupReach: on => { if (settings.trial) { settings.trial.reach = !!on; saveSettings(); push({}); } },
     backups: () => store.backups(), backupNow: () => store.backupNow(),
     restore: name => { store.restoreBackup(name); outputs.sync(); },
     showFile: async p => { const f = await find(p); if (f) shell.showItemInFolder(f); },

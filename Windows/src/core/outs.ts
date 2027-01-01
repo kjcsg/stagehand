@@ -32,6 +32,10 @@ export function settle(show: Pick<M.ShowConfig, 'screens' | 'looks'>, given: Sur
     screens.push(s);
   }
   const looks = show.looks.map(l => copies.reduce((a, [from, to]) => M.withLookFor(a, to, structuredClone(M.lookFor(a, from))), l));
+  // Computers that share a library have their outputs in different orders. The library keeps its own, and a new one goes after the one before it.
+  const order = show.screens.map(x => x.id).filter(id => screens.some(x => x.id === id));
+  screens.forEach((x, i) => { if (!order.includes(x.id)) order.splice(i ? order.indexOf(screens[i - 1].id) + 1 : 0, 0, x.id); });
+  screens.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   return { surfaces, screens, looks, copies };
 }
 

@@ -53,7 +53,7 @@ Stagehand looks for a newer version each time it opens and says so in a corner o
 ## Log and crash records
 Settings, Updates, Open the folder. The log says what the app did and when; crash records are beside it. Nothing is sent anywhere.
 ## Backups
-Settings, Backups. One is made each day before the first change and kept for two weeks. Media isn't in them.
+Settings, Backups. One is made each day before the first change and kept for two weeks. Media isn't in them. This computer's own setup, on the same page, saves its outputs, sound, network, MIDI and plugin settings in a file, without passwords. Opened on another computer with the same library, it shows every output as a test window, and nothing is sent to equipment; Back to my outputs ends that. Use it here puts it in place for good.
 ## Remote, MIDI, OSC and lights
 Settings, Network has a remote for phones and tablets, a stage view in a browser, and text and OSC commands for programs like Companion. Settings, Devices has MIDI, teaching a pedal or key what to do, and Obsidian Onyx. All are off until turned on.
 ## Plugins

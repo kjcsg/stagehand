@@ -14,6 +14,8 @@ export interface ReachDeps {
   store: Store; live: Live; control: () => Control; page: (n: 'remote' | 'stage') => string; changed: () => void;
   scripture: (ref: string) => Promise<M.Presentation>; midi: (port: string, bytes: number[]) => boolean; say: (t: string) => void;
   plugin: (id: string, action: string, values: Values) => Promise<void>;
+  /** Nothing may go out: another place's outputs are being tried here. */
+  quiet: () => boolean;
 }
 export class Reach {
   readonly server: ControlServer;
@@ -27,6 +29,7 @@ export class Reach {
       read: (what, q) => (what === 'status' ? status(d.store, d.live.state, Date.now()) : what === 'presentation' ? slidesOf(d.store, q.get('id') ?? '') : what === 'catalog' ? catalog(d.store, Date.now()) : undefined),
     });
     d.live.onSend = a => {
+      if (d.quiet()) return this.problem('Not sent to equipment, because these are test windows of another setup.');
       const p = asPlugin(a); if (p) return void d.plugin(p.plugin, p.action, p.values).catch((e: Error) => this.problem(e.message));
       sendOut(a, { midi: (p, b) => { if (!this.d.midi(p, b)) this.problem('MIDI is off. Turn it on in Settings, Devices.'); }, onyx: () => this.onyx(), problem: t => this.problem(t) });
     };
