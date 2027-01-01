@@ -58,6 +58,7 @@ The room's name at the top of the window, or File, Rooms. One computer can hold 
 Stagehand looks for a newer version each time it opens and says so in a corner of the window. Update downloads it while work goes on, then Restart now or When I close it puts it in. The screens are dark until it is open again, so not during a service. Settings, Updates looks at any time, and turns the looking off.
 ## Log and crash records
 Settings, Updates, Open the folder. The log says what the app did and when; crash records are beside it. Nothing is sent anywhere.
+Phones and tablets can change a room's services on a web page that runs on the server the shared folders are on. It is set up apart from this app. Ask whoever looks after the server for its address. What is changed there comes in with the next sync. It doesn't run the screens: that is the remote.
 ## Backups
 Settings, Backups. One is made each day before the first change and kept for two weeks. Media isn't in them. This computer's own setup, on the same page, saves its outputs, sound, network, MIDI and plugin settings in a file, without passwords. Opened on another computer with the same library, it shows every output as a test window, and nothing is sent to equipment; Back to my outputs ends that. Use it here puts it in place for good.
 ## Remote, MIDI, OSC and lights

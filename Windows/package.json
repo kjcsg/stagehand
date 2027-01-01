@@ -26,6 +26,7 @@
   "scripts": {
     "build": "node build.mjs",
     "start": "node build.mjs --dev && electron .",
+    "web": "node web/build.mjs",
     "check": "tsc",
     "test": "node --test test/*.test.ts",
     "dist": "node build.mjs && electron-builder --win zip --x64 --publish never",

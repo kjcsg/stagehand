@@ -38,6 +38,7 @@ test('two computers keep in step, with their media', () => {
 test('trouble with the shared folder never looks like a deletion', () => {
   const { dir, hub, pc } = place(), a = pc('A'); done(a.go()); const n = a.store.presentations.length, file = path.join(hub, 'Presentations', fs.readdirSync(path.join(hub, 'Presentations'))[0]), was = fs.readFileSync(file);
   fs.writeFileSync(file, '{ half'); assert.ok('failed' in a.go()); fs.writeFileSync(file, was);
+  const show = path.join(hub, 'show.json'), had = fs.readFileSync(show); fs.writeFileSync(show, '{ half'); assert.ok('failed' in a.go()); assert.equal(fs.readFileSync(show, 'utf8'), '{ half', 'it is not started afresh'); fs.writeFileSync(show, had);
   fs.renameSync(hub, hub + '2'); assert.ok('failed' in a.go()); assert.ok(!fs.existsSync(hub), 'nothing new is started there'); fs.renameSync(hub + '2', hub);
   fs.writeFileSync(path.join(hub, 'sync.lock'), JSON.stringify({ host: 'B', pid: 1 })); assert.deepEqual(a.go(), { wait: 'B is syncing. This computer tries again in a moment.' });
   const old = new Date(Date.now() - 300_000); fs.utimesSync(path.join(hub, 'sync.lock'), old, old); done(a.go()); assert.ok(!fs.existsSync(path.join(hub, 'sync.lock')));

@@ -14,7 +14,8 @@
 - [ ] ProPresenter text margins and line options: which side or choice each number means isn't known yet
 - [ ] Reversed and blurred letters appear only once a fade has ended
 - [x] Click-by-click builds
-- [ ] Songs and services changed from a phone or tablet: the remote only runs the screens
+- [x] Services changed from a phone or tablet (`web/README.md`)
+- [ ] On that page: words and arrangements of songs, new songs pasted in, and pictures and video sent from the phone
 - [x] Undoing a move of the slide that is live shows the slide that takes its place, not the one that went back
 - [ ] Turned boxes from ProPresenter, and theme backgrounds past the 16:9 area on other shapes
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage

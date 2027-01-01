@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#131517"><title>Stagehand</title>
+<style>
+:root { --bg:#131517; --panel:#1c1f22; --raise:#2a2e33; --line:#3a4046; --ink:#e8eaec; --dim:#a3abb3; --accent:#8fd0c0; --bad:#ff9d91; color-scheme:dark; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; } html,body { margin:0; background:var(--bg); color:var(--ink); } [hidden] { display:none !important; }
+body { font:16px/1.4 system-ui,"Segoe UI",sans-serif; padding:0 14px calc(90px + env(safe-area-inset-bottom)); touch-action:manipulation; }
+main,header>div { max-width:760px; margin:0 auto; } header { position:sticky; top:0; z-index:3; background:var(--bg); padding:calc(8px + env(safe-area-inset-top)) 0 8px; }
+h1 { font-size:20px; margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } h2 { font-size:14px; color:var(--dim); font-weight:650; margin:20px 0 7px; } p { margin:10px 0; }
+.row { display:flex; gap:8px; align-items:center; } .dim { color:var(--dim); } small { color:var(--dim); font-size:13.5px; display:block; } .bad { color:var(--bad); }
+button,input,select { font:inherit; color:inherit; background:var(--raise); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-height:46px; } button { cursor:pointer; } button:active { filter:brightness(1.3); } button:disabled { opacity:.5; }
+input,select { background:#0d0f10; width:100%; min-width:0; } input[type=checkbox] { width:22px; min-height:22px; height:22px; flex:none; accent-color:var(--accent); } :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.main { background:var(--accent); color:#0d1b18; border-color:var(--accent); font-weight:650; } .danger { color:var(--bad); } .plain { background:none; border:0; } .back { padding:10px 12px 10px 0; font-size:22px; line-height:1; }
+label { display:block; margin:12px 0; } label span { display:block; font-size:14px; color:var(--dim); margin-bottom:4px; } label.check { display:flex; gap:12px; align-items:center; min-height:44px; margin:0; } label.check span { margin:0; color:var(--ink); font-size:16px; }
+.list { list-style:none; margin:0; padding:0; } .list>button,.list>li { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:var(--panel); border:1px solid var(--line); border-radius:10px; margin:0 0 6px; min-height:54px; } .list>button { padding:9px 14px; } .list .grow { flex:1; min-width:0; overflow-wrap:anywhere; }
+li .open { flex:1; min-width:0; text-align:left; background:none; border:0; padding:9px 0 9px 14px; min-height:54px; overflow-wrap:anywhere; } li .more,li .grip { background:none; border:0; min-height:54px; min-width:46px; padding:0; color:var(--dim); font-size:20px; } li .grip { touch-action:none; cursor:grab; }
+li.heading { background:#2b3a47; border-color:#2b3a47; min-height:44px; margin-top:12px; } li.heading .open { font-weight:650; } li.held { opacity:.6; outline:2px solid var(--accent); } li.new { border-color:var(--accent); }
+nav { display:flex; gap:6px; margin-top:6px; } nav button { flex:1; } [aria-pressed=true] { background:#23403a; border-color:var(--accent); }
+.slide { background:#0b0d0e; border:1px solid var(--line); border-radius:10px; margin:0 0 8px; overflow:hidden; } .slide b { display:block; font-size:13px; padding:3px 12px; color:#fff; text-shadow:0 1px 2px #000; } .slide p { white-space:pre-wrap; margin:0; padding:10px 12px; }
+dialog { color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px; width:min(560px,calc(100vw - 20px)); max-height:88dvh; overflow:auto; } dialog::backdrop { background:#000a; } dialog h1 { white-space:normal; } dialog .acts { display:grid; gap:7px; margin-top:12px; } @media (max-width:600px) { dialog { margin:auto auto calc(10px + env(safe-area-inset-bottom)); } }
+#say { position:fixed; inset:auto 12px calc(14px + env(safe-area-inset-bottom)); z-index:9; margin:0 auto; max-width:560px; background:#e8eaec; color:#16191b; border-radius:12px; padding:8px 8px 8px 16px; min-height:54px; } #say button { background:none; border:0; color:#0c5e4c; font-weight:700; } #say span { flex:1; }
+</style></head><body>
+<header><div><div class="row"><button class="plain back" id="back" aria-label="Back">‹</button><h1 id="title">Stagehand</h1><span id="side" class="row"></span></div></div></header>
+<main id="main"></main><div id="say" class="row" role="status" hidden></div>
+<script>
+(() => {
+  const $ = id => document.getElementById(id), main = $('main'); let me = {}, shown = '', version = '', timer, turn = 0, tab = 'services';
+  /** Makes an element: its tag and classes, what it is like, and what is in it. Words are only ever put in as words. */
+  const el = (tag, set, ...kids) => { const [t, ...cls] = tag.split('.'), e = document.createElement(t); if (cls.length) e.className = cls.join(' '); for (const [k, v] of Object.entries(set || {})) { if (v === undefined || v === false) continue; if (k.startsWith('on')) e[k] = v; else if (k === 'value' || k === 'checked' || k === 'disabled') e[k] = v; else e.setAttribute(k, v); } e.append(...kids.flat().filter(k => k != null && k !== false)); return e; };
+  async function api(path, body) {
+    let r; try { r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); } catch { throw new Error("The server can't be reached. Check your Wi-Fi or Tailscale."); }
+    const j = await r.json().catch(() => ({ error: 'The server gave no answer.' })); if (r.ok) return j;
+    if (r.status === 401 && me.name) { me = {}; draw(); } throw new Error(j.error);
+  }
+  let quiet; function say(text, act, run) { clearTimeout(quiet); const s = $('say'); s.hidden = false; s.replaceChildren(el('span', {}, text), act ? el('button', { onclick: () => { s.hidden = true; run(); } }, act) : el('button', { 'aria-label': 'Close', onclick: () => { s.hidden = true; } }, '✕')); quiet = setTimeout(() => { s.hidden = true; }, act ? 9000 : 6000); }
+  const tried = p => p.catch(e => { say(e.message); return undefined; });
+  const go = h => { location.hash = h; }, at = () => location.hash.slice(2).split('/').map(decodeURIComponent), to = (...l) => '#/' + l.map(encodeURIComponent).join('/');
+  const day = d => d ? new Date(d.slice(0, 10) + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const local = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, sunday = () => { const d = new Date(); d.setDate(d.getDate() + (7 - d.getDay()) % 7); return local(d); };
+  function sheet(title, ...kids) { const d = el('dialog', { 'aria-label': title }, el('div.row', {}, el('h1', {}, title), el('button.plain', { 'aria-label': 'Close', onclick: () => d.close() }, '✕')), ...kids); d.onclose = () => d.remove(); d.onclick = e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) d.close(); } }; document.body.append(d); d.showModal(); return d; }
+  /** A form that says what went wrong in itself, and can't be sent twice. */
+  function form(fields, ok, run) { const err = el('p.bad', { role: 'alert' }), b = el('button.main', {}, ok), f = el('form', {}, ...fields, err, b); f.onsubmit = async e => { e.preventDefault(); b.disabled = true; err.textContent = ''; try { await run(f); } catch (x) { err.textContent = x.message; } b.disabled = false; }; return f; }
+  const field = (name, label, set = {}) => el('label', {}, el('span', {}, label), el('input', { name, ...set }));
+  const val = (f, n) => f.elements[n].value;
+
+  function head(title, back, ...side) { $('title').textContent = title; document.title = title; $('back').hidden = !back; $('back').onclick = () => go(back); $('side').replaceChildren(...side); }
+  async function draw(again) {
+    clearTimeout(timer); const mine = ++turn, [what, room, kind, id] = at(); if (!again) { shown = ''; scrollTo(0, 0); }
+    if (!me.name) return door();
+    try {
+      if (what === 'people' && me.admin) await peoplePage(mine);
+      else if (what === 'room' && kind === 'service') await servicePage(mine, room, id);
+      else if (what === 'room' && kind === 'song') await songPage(mine, room, id);
+      else if (what === 'room') await roomPage(mine, room);
+      else roomsPage();
+      if (what === 'room' && kind !== 'song') watch(mine, room);
+    } catch (e) { if (mine !== turn || !me.name) return; if (again) { say(e.message); watch(mine, room); } else { head('Stagehand', what === 'room' && kind ? to('room', room) : '#/'); main.replaceChildren(el('p', {}, e.message), el('button', { onclick: () => draw() }, 'Try again')); } }
+  }
+  /** Draws again when somebody else changed the room, but not under a finger or an open window. */
+  function watch(mine, room) { clearTimeout(timer); timer = setTimeout(async () => { if (mine !== turn) return; if (!document.hidden && !document.querySelector('dialog,.held') && !(document.activeElement || {}).value) try { const v = await api(`room/${room}/version`); if (mine === turn && v.version !== version) return draw(true); } catch { /* asked again below */ } if (mine === turn) watch(mine, room); }, 5000); }
+  document.addEventListener('visibilitychange', () => { const [what, room, kind] = at(); if (!document.hidden && me.name && what === 'room' && kind !== 'song' && !document.querySelector('dialog')) watch(turn, room); });
+
+  function door() {
+    head('Stagehand', ''); const done = r => { me = r; draw(); }, name = field('name', 'Name', { autocomplete: 'username', autocapitalize: 'words', required: '' });
+    main.replaceChildren(...(me.fresh
+      ? [el('p', {}, 'Set this up by making the first person. The code is in the log of the server this runs on.'), form([field('code', 'Code', { autocomplete: 'off', autocapitalize: 'off', required: '' }), name, field('password', 'Password, at least 8 characters', { type: 'password', autocomplete: 'new-password', minlength: 8, required: '' })], 'Set up', async f => done(await api('first', { code: val(f, 'code'), name: val(f, 'name'), password: val(f, 'password') })))]
+      : [form([name, field('password', 'Password', { type: 'password', autocomplete: 'current-password', required: '' })], 'Sign in', async f => done(await api('in', { name: val(f, 'name'), password: val(f, 'password') })))]));
+  }
+  function roomsPage() {
+    head('Rooms', '', me.admin && el('button', { onclick: () => go(to('people')) }, 'People') || '');
+    main.replaceChildren(el('div.list', {}, me.rooms.map(r => el('button', { onclick: () => { tab = 'services'; go(to('room', r.id)); } }, el('span.grow', {}, r.name), '›'))), !me.rooms.length && el('p.dim', {}, me.admin ? 'No shared rooms were found. On each room’s computer, choose its folder in Settings, Sync.' : 'You have no rooms yet. Ask whoever looks after this page.') || '',
+      el('p', {}, el('button', { onclick: () => tried(api('me').then(r => { me = r; draw(true); })) }, 'Look again'), ' ', el('button', { onclick: () => tried(api('out', {}).then(() => { me = {}; go('#/'); draw(); })) }, `Sign out ${me.name}`)));
+  }
+
+  async function roomPage(mine, room) {
+    const r = await api('room/' + room); if (mine !== turn) return; version = r.version; const typed = ($('find') || {}).value || '';
+    head(r.name, '#/');
+    const tabs = el('nav', {}, ['services', 'songs'].map(t => el('button', { 'aria-pressed': String(t === tab), onclick: () => { tab = t; draw(); } }, t[0].toUpperCase() + t.slice(1))));
+    if (tab === 'services') {
+      const l = [...r.services].sort((a, b) => (b.date || '').localeCompare(a.date || '') || a.name.localeCompare(b.name));
+      main.replaceChildren(tabs, el('p', {}, el('button.main', { onclick: () => newService(room, l) }, 'New service')), el('div.list', {}, l.map(p => el('button', { onclick: () => go(to('room', room, 'service', p.id)) }, el('span.grow', {}, p.name, el('small', {}, [day(p.date), p.folder, `${p.count} item${p.count === 1 ? '' : 's'}`].filter(Boolean).join(' · '))), '›'))), !l.length && el('p.dim', {}, 'No services yet.') || '');
+    } else { const s = songList(room, r.songs, p => go(to('room', room, 'song', p.id)), typed); main.replaceChildren(tabs, el('p'), ...s); }
+  }
+  /** Names are looked through at once, and the words on the slides a moment later. */
+  function songList(room, songs, pick, typed = '') {
+    const box = el('input', { id: 'find', type: 'search', placeholder: 'Find a name or some words', 'aria-label': 'Find a name or some words', value: typed }), list = el('div.list', { style: 'margin-top:10px' }), all = [...songs].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); let later, asked = 0;
+    const show = more => { const w = box.value.toLowerCase().split(/\s+/).filter(Boolean), l = all.filter(p => w.every(x => `${p.name} ${p.author || ''}`.toLowerCase().includes(x)) || more && more.has(p.id));
+      list.replaceChildren(...l.slice(0, 200).map(p => el('button', { onclick: () => pick(p) }, el('span.grow', {}, p.name, el('small', {}, [p.folder, p.author].filter(Boolean).join(' · '))))), l.length > 200 ? el('p.dim', {}, `And ${l.length - 200} more. Type some of the name.`) : l.length ? '' : el('p.dim', {}, 'Nothing found.')); };
+    box.oninput = () => { show(); clearTimeout(later); const n = ++asked; if (box.value.trim().length > 2) later = setTimeout(() => api(`room/${room}/find?q=${encodeURIComponent(box.value)}`).then(r => { if (n === asked) show(new Set(r.found)); }, () => {}), 350); }; show(); if (typed) box.oninput(); return [box, list];
+  }
+  const change = async (room, c) => { const r = await api(`room/${room}/change`, c); version = r.version; return r; };
+  function newService(room, l) {
+    const like = el('select', { name: 'like' }, el('option', { value: '' }, 'Empty'), l.slice(0, 40).map(p => el('option', { value: p.id }, `A copy of ${p.name}${p.date ? `, ${day(p.date)}` : ''}`)));
+    const d = sheet('New service', form([field('name', 'Name', { required: '', maxlength: 200, value: new Date(sunday() + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) }), field('date', 'Date', { type: 'date', required: '', value: sunday() }), el('label', {}, el('span', {}, 'Start with'), like)], 'Make it', async f => { const r = await change(room, { do: 'new', name: val(f, 'name'), date: val(f, 'date'), like: like.value || undefined }); d.close(); go(to('room', room, 'service', r.service)); }));
+  }
+
+  async function servicePage(mine, room, id, fresh) {
+    const s = await api(`room/${room}/service/${id}`); if (mine !== turn) return; version = s.version;
+    const act = (c, then) => tried(change(room, { service: id, ...c }).then(async r => { await draw(true); if (then) then(r); return r; }));
+    head(s.name, to('room', room), el('button', { onclick: () => { const d = sheet('Service', form([field('name', 'Name', { value: s.name, required: '', maxlength: 200 }), field('date', 'Date', { type: 'date', value: (s.date || '').slice(0, 10) })], 'Save', async f => { await change(room, { do: 'name', service: id, name: val(f, 'name'), date: val(f, 'date') || undefined }); d.close(); draw(true); })); } }, 'Edit'));
+    const add = after => pickSong(room, id, after, act), before = n => (n > 0 ? s.items[n - 1].id : undefined);
+    const words = (title, value, run) => { const d = sheet(title, form([field('text', 'Heading', { value, required: '', maxlength: 200, autocapitalize: 'sentences' })], 'Save', async f => { await run(val(f, 'text')); d.close(); await draw(true); })); d.querySelector('input').select(); };
+    const menu = (i, n) => { const d = sheet(i.title, el('div.acts', {}, ...[
+      i.presentation && ['See its slides', () => go(to('room', room, 'song', i.presentation))], i.presentation && ['Arrangement…', () => arrangement(room, id, i, act)],
+      ['heading', 'placeholder'].includes(i.type) && ['Change the words…', () => words('Heading', i.title, text => change(room, { do: 'heading', service: id, item: i.id, text }))],
+      n > 0 && ['Move up', () => act({ do: 'move', item: i.id, after: before(n - 1) })], n < s.items.length - 1 && ['Move down', () => act({ do: 'move', item: i.id, after: s.items[n + 1].id })],
+      ['Add a song after this…', () => add(i.id)], ['Add a heading after this…', () => words('New heading', '', text => change(room, { do: 'add', service: id, heading: text, after: i.id }))],
+      ['Take out of this service', () => act({ do: 'remove', item: i.id }, () => say(`Took out ${i.title}.`, 'Undo', () => act({ do: 'restore', item: i.id }))), true]].filter(Boolean).map(([t, run, danger]) => el(danger ? 'button.danger' : 'button', { onclick: () => { d.close(); run(); } }, t)))); };
+    const list = el('ul.list', { style: 'margin-top:10px' }, s.items.map((i, n) => { const li = el('li' + (i.type === 'heading' ? '.heading' : ''), { 'data-id': i.id, style: i.color && i.type !== 'heading' ? `border-left:5px solid ${i.color}` : undefined },
+      el('button.open', { onclick: () => (i.presentation ? go(to('room', room, 'song', i.presentation)) : menu(i, n)) }, i.title, i.type === 'missing' ? el('small', {}, 'Not in this room’s library') : i.type === 'placeholder' ? el('small', {}, 'To be filled in') : i.arrangement ? el('small', {}, i.arrangement) : ''), el('button.more', { 'aria-label': `Change ${i.title}`, onclick: () => menu(i, n) }, '⋯'), el('button.grip', { 'aria-label': `Drag ${i.title}`, tabindex: -1 }, '≡')); drag(li, li.lastChild, () => { const after = li.previousElementSibling; act({ do: 'move', item: i.id, after: after ? after.dataset.id : undefined }).then(r => { if (!r) draw(true); }); }); return li; }));
+    main.replaceChildren(el('small', {}, day(s.date)), list, !s.items.length && el('p.dim', {}, 'Nothing in it yet.') || '', el('div.row', {}, el('button.main', { onclick: () => add() }, 'Add a song'), el('button', { onclick: () => words('New heading', '', text => change(room, { do: 'add', service: id, heading: text })) }, 'Add a heading')));
+  }
+  function drag(li, grip, done) {
+    grip.onpointerdown = e => {
+      if (e.button) return; e.preventDefault(); const list = li.parentNode, was = li.nextSibling, n = turn; grip.setPointerCapture(e.pointerId); li.classList.add('held'); let y = e.clientY, run = true;
+      // The others step over it. Taken out and put back itself, it would let go of the finger.
+      const before = o => { while (li.nextSibling !== o && li.nextSibling && li.compareDocumentPosition(o || list.lastChild) & 4) list.insertBefore(li.nextSibling, li); while (o && li.compareDocumentPosition(o) & 2) list.insertBefore(li.previousSibling, li.nextSibling); };
+      const place = () => { for (const o of list.children) { if (o === li) continue; const r = o.getBoundingClientRect(); if (y < r.top + r.height / 2) { if (li.nextSibling !== o) before(o); return; } } if (list.lastChild !== li) before(null); };
+      // Near an edge the page goes along, for a service longer than the screen.
+      const roll = () => { if (!run) return; const by = y < 110 ? -9 : y > innerHeight - 90 ? 9 : 0; if (by) { scrollBy(0, by); place(); } requestAnimationFrame(roll); }; roll();
+      grip.onpointermove = m => { y = m.clientY; place(); };
+      const end = ok => { run = false; grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; li.classList.remove('held'); if (!ok) before(was); else if (li.nextSibling !== was && n === turn) done(); };
+      grip.onpointerup = () => end(true); grip.onpointercancel = () => end(false);
+    };
+  }
+  async function pickSong(room, id, after, act) { const r = await tried(api('room/' + room)); if (!r) return; const d = sheet('Add a song', ...songList(room, r.songs, p => { d.close(); act({ do: 'add', presentation: p.id, after }, x => { const li = main.querySelector(`[data-id="${x.item}"]`); if (li) { li.classList.add('new'); li.scrollIntoView({ block: 'center' }); } say(`Added ${p.name}.`); }); })); d.querySelector('input').focus(); }
+  async function arrangement(room, id, i, act) { const p = await tried(api(`room/${room}/song/${i.presentation}`)); if (!p) return; const d = sheet(`Arrangement of ${i.title}`, el('div.acts', {}, [{ name: 'The song’s own' }, ...p.arrangements].map(a => el('button', { 'aria-pressed': String((i.arrangement || undefined) === (a.id ? a.name : undefined)), onclick: () => { d.close(); act({ do: 'arrangement', item: i.id, arrangement: a.id }); } }, a.name))), !p.arrangements.length && el('p.dim', {}, 'This song has no other arrangements. They are made on a computer.') || ''); }
+
+  async function songPage(mine, room, id) { const p = await api(`room/${room}/song/${id}`); if (mine !== turn) return; head(p.name, to('room', room)); $('back').onclick = () => (history.length > 1 ? history.back() : go(to('room', room))); main.replaceChildren(el('p.dim', {}, [p.author, p.key && `Key ${p.key}`].filter(Boolean).join(' · ')), ...p.slides.map(s => el('div.slide', {}, el('b', { style: `background:${s.color}` }, [s.group, s.label].filter(Boolean).join(' · ')), el('p' + (s.text ? '' : '.dim'), {}, s.text || 'No words')))); }
+
+  async function peoplePage(mine, data) {
+    const r = data || await api('people'); if (mine !== turn) return; head('People', '#/');
+    const inRooms = p => el('fieldset', { style: 'border:0;padding:0;margin:0' }, el('h2', {}, 'Rooms they can change'), [{ id: 'all', name: 'Every room' }, ...r.rooms].map(x => el('label.check', {}, el('input', { type: 'checkbox', name: 'room', value: x.id, checked: p ? p.rooms === 'all' ? x.id === 'all' : p.rooms.includes(x.id) : false }), el('span', {}, x.name))));
+    const read = f => { const l = [...f.querySelectorAll('[name=room]:checked')].map(x => x.value); return { admin: f.elements.admin.checked, rooms: l.includes('all') ? 'all' : l }; }, admin = p => el('label.check', {}, el('input', { type: 'checkbox', name: 'admin', checked: !!(p && p.admin) }), el('span', {}, 'Can manage people, and has every room'));
+    const sent = async (path, b, d) => { const x = await api(path, b); d.close(); me = await api('me'); if (me.admin) peoplePage(turn, x); else go('#/'); };
+    const names = p => p.rooms === 'all' ? 'Every room' : r.rooms.filter(x => p.rooms.includes(x.id)).map(x => x.name).join(', ') || 'No rooms';
+    main.replaceChildren(el('div.list', {}, r.people.map(p => el('button', { onclick: () => { const d = sheet(p.name, form([inRooms(p), admin(p), field('password', 'New password, if it should change', { type: 'password', autocomplete: 'new-password', minlength: 8 })], 'Save', f => sent('people/' + p.id, { ...read(f), password: val(f, 'password') || undefined }, d)), p.id !== r.me && el('div.acts', {}, el('button.danger', { onclick: () => { if (confirm(`Take ${p.name} off the list? They are signed out everywhere.`)) tried(sent('people/' + p.id, { remove: true }, d)); } }, 'Take off the list')) || ''); } }, el('span.grow', {}, p.name + (p.id === r.me ? ' (you)' : ''), el('small', {}, names(p) + (p.admin ? ' · Manages people' : ''))), '›'))),
+      el('p', {}, el('button.main', { onclick: () => { const d = sheet('New person', form([field('name', 'Name', { required: '', autocomplete: 'off', maxlength: 60 }), field('password', 'Password to give them, at least 8 characters', { type: 'text', required: '', minlength: 8, autocomplete: 'off', autocapitalize: 'off' }), inRooms(), admin()], 'Add', f => sent('people', { name: val(f, 'name'), password: val(f, 'password'), ...read(f) }, d))); } }, 'Add a person')));
+  }
+  addEventListener('hashchange', () => draw()); api('me').then(r => { me = r; draw(); }, e => { main.replaceChildren(el('p', {}, e.message), el('button', { onclick: () => location.reload() }, 'Try again')); });
+})();
+</script></body></html>

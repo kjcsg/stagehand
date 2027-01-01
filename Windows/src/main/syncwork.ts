@@ -15,9 +15,13 @@ export interface Job { hub: string; /** The library's folder, and the file with 
 export type Told = { doing: string } | { wait: string } | { many: number; /** They were deleted here, and the shared library still has them. */ here?: boolean } | { failed: string } | { done: Outcome };
 export interface Outcome { result?: Library; ids: [string, string][]; stamp: Stamp; notes: string[]; copied: { up: number; down: number }; missing: number }
 
-const NOTE = 'sync.json', LOCK = 'sync.lock', FORMAT = 1;
+export const NOTE = 'sync.json', LOCK = 'sync.lock', FORMAT = 1;
+/** Notes what the shared library is, and that it changed. */
+export const sign = (note: string, s: Stamp) => writeWhole(note, JSON.stringify({ format: FORMAT, ...s, what: 'A library that Stagehand keeps in step between computers. Choose this folder in Settings, Sync.' }, null, 2));
 const tell = (t: Told) => parentPort?.postMessage(t);
 
+/** Opening a library whose settings are damaged starts it afresh. In a shared one, every computer would then lose its services. */
+export const whole = (hub: string) => { try { return !!JSON.parse(fs.readFileSync(path.join(hub, 'show.json'), 'utf8').replace(/^\ufeff/, '')); } catch { return false; } };
 export function round(job: Job): Told {
   const { hub, host } = job, note = path.join(hub, NOTE);
   if (!fs.existsSync(path.dirname(hub))) return { failed: "The shared folder can't be reached right now." };
@@ -35,6 +39,7 @@ export function round(job: Job): Told {
     let mine = job.mine, ids = new Map<string, string>(), theirs: Library, store: Store | undefined;
     tell({ doing: 'Reading the shared library…' });
     if (stamp) {
+      if (!whole(hub)) return { failed: "The shared library's settings couldn't be read, so nothing was synced." };
       store = new Store(hub);
       // Something that can't be read isn't something that was deleted.
       if (store.unread || store.readOnly) return { failed: `Part of the shared library couldn't be read, so nothing was synced. ${store.problems.at(-1) ?? ''}` };
@@ -51,24 +56,24 @@ export function round(job: Job): Told {
     // The files go first, so nothing in the shared library speaks of one that isn't there yet.
     const media = carry(r, job, checked, free.touch);
     tell({ doing: 'Saving…' }); free.touch();
-    const screens = [...theirs.show.screens.filter(s => stamp && !mine.show.screens.some(x => x.id === s.id)), ...mine.show.screens], whole = { show: { ...r.show, screens, lookID: stamp ? theirs.show.lookID : mine.show.lookID }, presentations: r.presentations } as Library;
-    if (store) store.take(whole);
+    const screens = [...theirs.show.screens.filter(s => stamp && !mine.show.screens.some(x => x.id === s.id)), ...mine.show.screens], all = { show: { ...r.show, screens, lookID: stamp ? theirs.show.lookID : mine.show.lookID }, presentations: r.presentations } as Library;
+    if (store) store.take(all);
     else {
       fs.mkdirSync(path.join(hub, 'Presentations'), { recursive: true });
-      writeWhole(path.join(hub, 'show.json'), M.stableJSON(whole.show)); store = new Store(hub); store.take(whole);
+      writeWhole(path.join(hub, 'show.json'), M.stableJSON(all.show)); store = new Store(hub); store.take(all);
     }
     store.saveNow();
     const bad = store.unsaved || store.readOnly ? store.problems.at(-1) ?? 'Not everything could be saved.' : '';
     if (bad) return { failed: `The shared library couldn't be saved. ${bad}` };
     store.close();
     const next: Stamp = { id: stamp?.id ?? M.uuid(), rev: store.changed || !stamp ? M.uuid() : stamp.rev };
-    if (next.rev !== stamp?.rev) writeWhole(note, JSON.stringify({ format: FORMAT, ...next, what: 'A library that Stagehand keeps in step between computers. Choose this folder in Settings, Sync.' }, null, 2));
+    if (next.rev !== stamp?.rev) sign(note, { id: next.id, rev: next.rev });
     return { done: { result: { show: r.show, presentations: r.presentations }, ids: [...ids], stamp: next, notes: r.notes, ...media } };
   } finally { free.let(); }
 }
 
 /** One computer at a time. A lock left behind by one that was switched off runs out in two minutes. */
-function hold(file: string, host: string): string | { touch: () => void; let: () => void } {
+export function hold(file: string, host: string): string | { touch: () => void; let: () => void } {
   const me = JSON.stringify({ host, pid: process.pid }), take = () => { const f = fs.openSync(file, 'wx'); fs.writeSync(f, me); fs.closeSync(f); };
   try { take(); } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
