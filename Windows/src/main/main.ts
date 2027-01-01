@@ -1,8 +1,9 @@
 import { MAC } from '../core/platform.ts';
 import { mayRecord } from './mac.ts';
 import { bring, look, onDisk, openFile, openFolder, place, type ProSource } from './pro.ts';
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import * as M from '../core/model.ts';
 import { Live } from '../core/live.ts';
@@ -22,6 +23,7 @@ import { checkUpdates, releasePage } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
 import { openZip } from './zip.ts';
 import { Stills } from './stills.ts';
+import { endLog, note, startLog } from './log.ts';
 import { SongWindow } from './songsites.ts';
 import { bringPlan, plans, planTypes } from './planning.ts';
 import { ndiProblem } from './ndi.ts';
@@ -41,10 +43,13 @@ interface Settings extends Rooms { outputs?: Record<string, { kind: 'none' | 'wi
 const TEST = process.env.SCREENS_TEST === '1';
 app.setPath('userData', process.env.SCREENS_USERDATA || settingsIn(app.getPath('appData'), fs.existsSync));
 registerScheme();
+// Crash records are kept on this computer and never sent.
+const LOGS = path.join(app.getPath('userData'), 'logs');
+app.setPath('crashDumps', path.join(LOGS, 'crashes')); crashReporter.start({ uploadToServer: false });
 // This has to be said before anything starts, so it is read ahead of the rest.
 try { if (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')).prefs?.decode === 'processor') app.commandLine.appendSwitch('disable-accelerated-video-decode'); } catch { /* first launch */ }
 if (!app.requestSingleInstanceLock()) app.quit();
-else void app.whenReady().then(start);
+else { opened(); void app.whenReady().then(start); }
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
@@ -273,8 +278,16 @@ function openOperator() {
 app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
 app.on('window-all-closed', () => app.quit());
 // Quitting closes every window at once, the screens first on a Mac. This one is asked before any of them.
+function opened() {
+  const fell = startLog(LOGS);
+  note(`${fell ? 'The app stopped last time without closing. ' : ''}Opened: Stagehand ${app.getVersion()}, ${process.platform} ${os.release()} ${process.arch}, ${os.cpus()[0]?.model}, ${Math.round(os.totalmem() / 2 ** 30)} GB`);
+  process.on('uncaughtExceptionMonitor', e => note(`Error: ${e.stack ?? e}`)); process.on('unhandledRejection', e => note(`Error, not waited for: ${(e as Error)?.stack ?? e}`));
+  app.on('render-process-gone', (_, c, d) => note(`A window stopped: ${path.basename(c.getURL().split('?')[0])}, ${d.reason} ${d.exitCode}`));
+  app.on('child-process-gone', (_, d) => note(`A helper stopped: ${d.type} ${d.name ?? ''}, ${d.reason} ${d.exitCode}`));
+  void app.whenReady().then(() => app.getGPUInfo('basic')).then(g => note(`Graphics: ${JSON.stringify((g as { gpuDevice?: unknown }).gpuDevice)}`), () => {});
+}
 app.on('before-quit', e => { if (!quitting && win && !win.isDestroyed() && outputs?.states().some(o => o.open)) { e.preventDefault(); win.close(); } });
-app.on('will-quit', () => { ai?.close(); reach?.server.stop(); store?.close(); });
+app.on('will-quit', () => { ai?.close(); reach?.server.stop(); store?.close(); endLog(); });
 
 function menu() {
   const send = (what: string) => () => win?.webContents.send('patch', { menu: what });
@@ -590,6 +603,7 @@ function handleCommands() {
       change(() => void roomOf(f)); return settings.rooms!.at(-1)!.name;
     },
     chooseLibrary: () => void chooseLibrary(),
+    openLogFolder: () => void shell.openPath(LOGS),
     openLibraryFolder: () => void shell.openPath(store.root),
   };
   ipcMain.handle('command', async (e, name: CommandName, args: unknown[]) => {

@@ -200,6 +200,6 @@ export interface Commands {
   /** Asks for a library folder and makes a room of it. */
   roomFrom(): string | undefined;
   chooseLibrary(): void;
-  openLibraryFolder(): void;
+  openLibraryFolder(): void; openLogFolder(): void;
 }
 export type CommandName = keyof Commands;

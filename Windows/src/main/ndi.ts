@@ -27,11 +27,13 @@ function load(): Lib | undefined {
   try {
     const koffi: Koffi = require('koffi'), l = koffi.load(file);
     const create = koffi.struct('NDIlib_send_create_t', { p_ndi_name: 'const char *', p_groups: 'const char *', clock_video: 'bool', clock_audio: 'bool' });
+    // The notes that come with a frame stay a plain address: read as text and handed back, NDI would be given memory to
+    // free that it never made, which takes the whole app down.
     const frame = koffi.struct('NDIlib_video_frame_v2_t', {
       xres: 'int', yres: 'int', FourCC: 'int', frame_rate_N: 'int', frame_rate_D: 'int', picture_aspect_ratio: 'float', frame_format_type: 'int', timecode: 'int64',
-      p_data: 'uint8_t *', line_stride_in_bytes: 'int', p_metadata: 'const char *', timestamp: 'int64',
+      p_data: 'uint8_t *', line_stride_in_bytes: 'int', p_metadata: 'void *', timestamp: 'int64',
     });
-    const audio = koffi.struct('NDIlib_audio_frame_v2_t', { sample_rate: 'int', no_channels: 'int', no_samples: 'int', timecode: 'int64', p_data: 'float *', channel_stride_in_bytes: 'int', p_metadata: 'const char *', timestamp: 'int64' });
+    const audio = koffi.struct('NDIlib_audio_frame_v2_t', { sample_rate: 'int', no_channels: 'int', no_samples: 'int', timecode: 'int64', p_data: 'float *', channel_stride_in_bytes: 'int', p_metadata: 'void *', timestamp: 'int64' });
     if (!l.func('bool NDIlib_initialize()')()) throw new Error("this computer's processor isn't supported");
     lib = {
       koffi, frame, audio, create: l.func('NDIlib_send_create', 'void *', [koffi.pointer(create)]), destroy: l.func('NDIlib_send_destroy', 'void', ['void *']),
@@ -74,6 +76,8 @@ export function unpremultiply(b: Buffer) {
 export class NdiSender {
   private lib: Lib; private at: unknown; private timer: ReturnType<typeof setInterval>; private busy = false; private closed = false;
   private pic?: { data: Buffer; w: number; h: number };
+  /** The one NDI is reading now. Nothing else holds on to it, and its memory would go to something else when the next comes. */
+  private sending?: { data: Buffer };
   private fps: number; private alpha: boolean;
   constructor(name: string, fps: number, alpha: boolean) {
     const l = load();
@@ -88,12 +92,12 @@ export class NdiSender {
   private push() {
     const p = this.pic;
     if (!p || this.busy || this.closed) return;
-    this.busy = true;
+    this.busy = true; this.sending = p;
     const whole = Number.isInteger(this.fps);
     this.lib.send.async(this.at, {
       xres: p.w, yres: p.h, FourCC: fourCC(this.alpha ? 'BGRA' : 'BGRX'), frame_rate_N: whole ? this.fps * 1000 : Math.round(this.fps) * 1000, frame_rate_D: whole ? 1000 : 1001,
       picture_aspect_ratio: p.w / p.h, frame_format_type: 1, timecode: SYNTHESIZE, p_data: p.data, line_stride_in_bytes: p.w * 4, p_metadata: null, timestamp: 0n,
-    }, () => { this.busy = false; if (this.closed) this.lib.destroy(this.at); });
+    }, () => { this.busy = false; this.sending = undefined; if (this.closed) this.lib.destroy(this.at); });
   }
   /** Sound, each channel's samples after the last's. */
   sound(rate: number, channels: number, samples: Float32Array) {

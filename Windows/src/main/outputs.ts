@@ -1,5 +1,6 @@
 // What this computer sends out: windows that fill its displays, NDI feeds and test windows. Each is sent what to
 // draw and knows nothing else, so trouble in the operator window never reaches the room.
+import { noteChange } from './log.ts';
 import { MAC, SYSTEM } from '../core/platform.ts';
 import { separateSpaces } from './mac.ts';
 import { BrowserWindow, powerSaveBlocker, screen, type Display } from 'electron';
@@ -85,6 +86,7 @@ export class Outputs {
     if (this.wins.size && this.awake === undefined) this.awake = powerSaveBlocker.start('prevent-display-sleep');
     if (!this.wins.size && this.awake !== undefined) { powerSaveBlocker.stop(this.awake); this.awake = undefined; }
     this.send();
+    this.record();
   }
   private shut(id: string, w: Open) { this.wins.delete(id); w.ndi?.close(); if (!w.win.isDestroyed()) w.win.destroy(); }
 
@@ -159,6 +161,11 @@ export class Outputs {
   has(wc: Electron.WebContents) { return [...this.wins.values()].some(w => !w.win.isDestroyed() && w.win.webContents === wc); }
 
   states(): SurfaceState[] { return this.deps.surfaces().map(s => ({ id: s.id, open: [...this.wins.values()].some(w => w.parts.some(p => p.surface.id === s.id)), notes: this.notes.get(s.id) ?? [] })); }
+  /** What is sent where, for the log. */
+  private record() {
+    const on = this.states().filter(x => x.open || x.notes.length).map(x => { const s = this.deps.surfaces().find(y => y.id === x.id)!; return `${s.name} (${s.kind}${s.display && s.kind === 'display' ? ` ${s.display.name}` : ''} ${s.width}x${s.height}, ${s.fps} fps${s.keying === 'none' ? '' : `, ${s.keying}`}${s.delay ? `, ${Math.round(s.delay)} ms late` : ''})${x.open ? '' : ' not open'}${x.notes.length ? `: ${x.notes.join('; ')}` : ''}`; });
+    noteChange(`Displays: ${this.displays().map(d => `${d.name} ${d.width}x${d.height} ${d.hz} Hz`).join(', ')}. Outputs: ${on.join(', ') || 'none'}`);
+  }
   closeAll() { for (const [id, w] of [...this.wins]) this.shut(id, w); }
 }
 
