@@ -166,9 +166,9 @@
         ]
       },
       "files": {
-        "main.js": "347d4a47968e25b6be7aa6a1cc4b2c1333aab5bbd80b1e32084291aae1d3c952",
+        "main.js": "558db9b8fcdf24b4f77fee6e646d19603b2549eefc19c6b2decc934facd19407",
         "plugin.json": "5635800023652e6e5369118d2f634bd98fa20c4cbf457cb59fd6047147feb5cc",
-        "projector.js": "89cb4b974da99dfd0e17768399ed9c724e9ae4341d004358c65ac826d7e01412"
+        "projector.js": "4009a343743d82b8687bcac6e7b1e534734858d80fb7bf586451827822201957"
       }
     }
   ]
