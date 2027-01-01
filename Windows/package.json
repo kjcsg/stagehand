@@ -30,7 +30,7 @@
     "dist": "node build.mjs && electron-builder --win zip --x64 --publish never",
     "installer": "node build.mjs && electron-builder --win nsis --x64 --publish never",
     "dist:mac": "node build.mjs && electron-builder --mac --publish never",
-    "test:app": "node test/app.mjs && node test/libraries.mjs"
+    "test:app": "node test/app.mjs && node test/libraries.mjs && node test/relaunch.mjs"
   },
   "build": {
     "appId": "app.stagehand.desktop",
