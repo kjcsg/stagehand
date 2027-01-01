@@ -47,7 +47,8 @@ try {
   await until(() => !runs(first), 'the first one to close');
   if (setup) {
     await until(() => { try { return fs.statSync(licence).size > 0; } catch { return false; } }, 'the installer to put its files in');
-    const open = () => run('powershell', ['-NoProfile', '-Command', `Get-Process Stagehand -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | ForEach-Object { $_.Id }`]).toString().trim().split(/\s+/).filter(Boolean);
+    // PowerShell ends with an error when no such program is open, which here only means not yet.
+    const open = () => run('powershell', ['-NoProfile', '-Command', `Get-Process Stagehand -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | ForEach-Object { $_.Id }; exit 0`]).toString().trim().split(/\s+/).filter(Boolean);
     await until(() => open().length, 'it to open again'); await new Promise(r => setTimeout(r, 4000)); assert.ok(open().length, 'it stays open'); for (const pid of open()) try { process.kill(Number(pid)); } catch { /* it went with the first */ }
   } else {
     last = await until(() => { const h = holder(); return h !== first && h; }, 'it to open again'); await until(() => log().includes(`Updated to ${next}`), 'it to say so');
