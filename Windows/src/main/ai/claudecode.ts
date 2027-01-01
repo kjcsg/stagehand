@@ -1,5 +1,5 @@
 // Runs the Claude Code that is installed on this computer, as it is, signed in the way its owner signed it in. The app
-// never sees or keeps that sign-in. It gets the app's own tools and web search, and none of its usual ones for files and commands.
+// never sees or keeps that sign-in. It gets the app's own tools and web search, and none of its usual ones for files and commands: with full control, the app's are the ones it uses.
 import { MAC } from '../../core/platform.ts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -59,7 +59,8 @@ export class ClaudeCode implements Engine {
     fs.mkdirSync(this.folder, { recursive: true });
     // The word that opens the tools is passed along, not written down.
     const config = at('tools.json', JSON.stringify({ mcpServers: { screens: { type: 'http', url, headers: { Authorization: 'Bearer ${CHURCH_SCREENS_WORD}' } } } })), system = at('about.txt', t.system);
-    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--restricted', '--strict-mcp-config', '--mcp-config', config, '--tools', 'WebSearch', '--allowedTools', 'mcp__screens', 'WebSearch', '--permission-mode', 'dontAsk', '--disable-slash-commands', '--system-prompt-file', system, ...(t.model ? ['--model', t.model] : []), ...(this.session ? ['--resume', this.session] : [])];
+    const web = t.full ? ['WebSearch', 'WebFetch'] : ['WebSearch'];
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--restricted', '--strict-mcp-config', '--mcp-config', config, '--tools', ...web, '--allowedTools', 'mcp__screens', ...web, '--permission-mode', 'dontAsk', '--disable-slash-commands', '--system-prompt-file', system, ...(t.model ? ['--model', t.model] : []), ...(this.session ? ['--resume', this.session] : [])];
     const p: ChildProcess = spawn(exe, args, { cwd: this.folder, env: { ...environment(), CHURCH_SCREENS_WORD: this.mcp.word, MCP_TOOL_TIMEOUT: '180000' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const stop = () => p.kill(); t.stop.addEventListener('abort', stop, { once: true }); if (t.stop.aborted) stop();
     let wrong = '', signedOut = false, ended: Any, failed: Error | undefined, noTools = false;
@@ -73,7 +74,7 @@ export class ClaudeCode implements Engine {
         // It would go on trying for minutes. A sign-in that has run out doesn't come back by itself.
         else if (m.subtype === 'api_retry' && m.attempt >= 2) { if (m.error === 'authentication_failed') { signedOut = true; p.kill(); break; } if (m.attempt === 2) t.step(m.error === 'rate_limit' ? 'Waiting: too much was asked in a short time' : 'Waiting for Anthropic to answer'); }
         else if (m.type === 'stream_event' && !m.parent_tool_use_id) { const e = m.event; if (e.type === 'content_block_start' && e.content_block?.type === 'text') t.part(); else if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') t.say(e.delta.text); }
-        else if (m.type === 'assistant') { for (const b of m.message?.content ?? []) if (b.type === 'tool_use' && b.name === 'WebSearch') t.step(`Searched the web for "${b.input?.query ?? ''}"`); }
+        else if (m.type === 'assistant') { for (const b of m.message?.content ?? []) if (b.type === 'tool_use') { if (b.name === 'WebSearch') t.step(`Searched the web for "${b.input?.query ?? ''}"`); else if (b.name === 'WebFetch') t.step(`Read ${b.input?.url ?? 'a web page'}`); } }
         else if (m.type === 'result') { ended = m; this.session = m.session_id ?? this.session; }
       }
       await closed;

@@ -138,7 +138,7 @@ dl { display: grid; grid-template-columns: 70px 1fr; gap: 4px 10px; } dt { color
 .bottom { gap: 4px; padding: 6px 8px; } .bottom .quick { gap: 4px; margin-right: 2px; } .bottom .quick button { padding: 3px 7px; } .bottom > input { width: 70px; } .bottom .quick input[type=range] { width: 44px; min-width: 0; } .bottom .quick input:not([type=range]) { width: 46px; }
 .block-head { flex-wrap: wrap; row-gap: 4px; }
 .slide.takes { outline: 3px solid var(--accent); outline-offset: -1px; } .hint { font-size: 12.5px; }
-.files.tall { max-height: 300px; } .files .row { padding: 2px 0; } .pickable { user-select: text; } .way + .way { border-top: 1px solid var(--line); } .way .field, .set-card > .field { max-width: 130px; padding-bottom: 8px; } .set-row .field { margin: 0; }
+.files.tall { max-height: 300px; } .files .row { padding: 2px 0; } .pickable { user-select: text; } .way + .way { border-top: 1px solid var(--line); } .way .field, .set-card > .field { max-width: 130px; padding-bottom: 8px; } .set-card > .field:has(> .row) { max-width: none; } .set-card > .field > .row select { width: 190px; } .set-card > .field > .row input[type="number"] { width: 78px; } .set-row .field { margin: 0; }
 .came { padding: 3px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .commands { white-space: pre-wrap; user-select: text; font-size: 12.5px; line-height: 1.7; } .control { border-bottom: 1px solid var(--line); padding: 8px 0; } .control .row { margin-bottom: 5px; } .control .grow { min-width: 0; text-align: left; }
 .action { flex-wrap: wrap; } .fields { width: 100%; align-items: end; flex-wrap: wrap; padding: 3px 0 7px; gap: 6px; } .fields input { min-width: 90px; width: 110px; } .fields input.grow { flex: 1; width: auto; } .fields .field { margin: 0; } .fields input[type="number"] { width: 78px; min-width: 0; } .set-row input[type="number"] { width: 78px; }
 .tracks { margin: 6px 0; } .tracks .row-button, .track-list { width: 100%; } .tracks .live { border-color: var(--live); } .track-list { margin-bottom: 4px; }
@@ -184,3 +184,4 @@ dialog[aria-label="AI"] { width: 540px; } .ai .row button { white-space: nowrap;
 .media-thumb .missing b { font-size: 2em; margin: 0; }
 /* Pointing at the slide shows what is under the mark. */
 .lost { transition: opacity .15s; } .slide:hover .lost { opacity: .12; }
+.ai-full { border-color: #e0a030; color: #ffd27a; }

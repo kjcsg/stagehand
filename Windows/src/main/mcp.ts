@@ -5,7 +5,7 @@ import http from 'node:http';
 import type { Tool } from '../core/aitools.ts';
 
 type Any = any;
-export interface MCPDeps { tools: Tool[]; version: string; run: (name: string, input: unknown) => Promise<{ text: string; failed?: boolean }> }
+export interface MCPDeps { tools: () => Tool[]; version: string; run: (name: string, input: unknown) => Promise<{ text: string; failed?: boolean; picture?: string }> }
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
 export class MCP {
@@ -36,13 +36,13 @@ export class MCP {
     const reply = (x: object) => JSON.stringify({ jsonrpc: '2.0', id: m.id, ...x });
     if (m.method !== 'tools/call') {
       const result = m.method === 'initialize' ? { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'screens', version: this.d.version } }
-        : m.method === 'ping' ? {} : m.method === 'tools/list' ? { tools: this.d.tools.map(t => ({ name: t.name, description: t.description, inputSchema: t.input_schema })) } : undefined;
+        : m.method === 'ping' ? {} : m.method === 'tools/list' ? { tools: this.d.tools().map(t => ({ name: t.name, description: t.description, inputSchema: t.input_schema })) } : undefined;
       r.writeHead(200, { 'content-type': 'application/json' });
       return void r.end(reply(result ? { result } : { error: { code: -32601, message: 'Not known here' } }));
     }
     // Someone may take a while to say yes, so the line is kept open.
     r.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); r.write(': waiting\n\n');
     const keep = setInterval(() => r.write(': waiting\n\n'), 10_000);
-    try { const x = await this.d.run(String(m.params?.name), m.params?.arguments); r.end(`event: message\ndata: ${reply({ result: { content: [{ type: 'text', text: x.text }], ...(x.failed ? { isError: true } : {}) } })}\n\n`); } finally { clearInterval(keep); }
+    try { const x = await this.d.run(String(m.params?.name), m.params?.arguments); r.end(`event: message\ndata: ${reply({ result: { content: [{ type: 'text', text: x.text }, ...(x.picture ? [{ type: 'image', data: x.picture, mimeType: 'image/jpeg' }] : [])], ...(x.failed ? { isError: true } : {}) } })}\n\n`); } finally { clearInterval(keep); }
   }
 }

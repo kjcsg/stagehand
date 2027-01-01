@@ -20,13 +20,13 @@ export interface AIContext {
 }
 export interface Tool { name: string; description: string; input_schema: { type: 'object'; properties: Record<string, Any>; required?: string[]; additionalProperties: false }; run(c: AIContext, i: Any): Promise<Done> | Done }
 /** What the model is told, and what the person sees that it did. Nothing `did` means it only looked. */
-export interface Done { text: string; did?: string }
+export interface Done { text: string; did?: string; /** A JPEG of what it looked at, as base64. */ picture?: string }
 
 const LISTS = { macro: 'macros', timer: 'timers', theme: 'themes', overlay: 'props', message: 'messages', look: 'looks', stage_layout: 'stageLayouts', lower_third: 'lowerThirds' } as const;
 type Kind = keyof typeof LISTS;
 const KINDS = Object.keys(LISTS) as Kind[], said = (k: string) => k.replace(/_/g, ' ');
 const str = (description: string) => ({ type: 'string', description }), num = (description: string) => ({ type: 'number', description }), bool = (description: string) => ({ type: 'boolean', description });
-const tool = (name: string, description: string, properties: Record<string, Any>, required: string[], run: Tool['run']): Tool => ({ name, description, input_schema: { type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false }, run });
+export const tool = (name: string, description: string, properties: Record<string, Any>, required: string[], run: Tool['run']): Tool => ({ name, description, input_schema: { type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false }, run });
 
 // MARK: Reading and writing values
 
@@ -186,8 +186,8 @@ function written(c: AIContext, p: M.Presentation) {
     })),
   };
 }
-const LONG = 60_000;
-const show = (v: unknown) => { const t = JSON.stringify(v, (_, x) => (x === undefined || x === '' ? undefined : x)); return t.length > LONG ? `${t.slice(0, LONG)}\n(cut short here: ask for less)` : t; };
+export const LONG = 60_000;
+export const show = (v: unknown) => { const t = JSON.stringify(v, (_, x) => (x === undefined || x === '' ? undefined : x)); return t.length > LONG ? `${t.slice(0, LONG)}\n(cut short here: ask for less)` : t; };
 
 // MARK: Services
 
@@ -402,8 +402,8 @@ export function misfit(schema: Any, v: Any, at = ''): string | undefined {
   }
   return undefined;
 }
-export async function runTool(c: AIContext, name: string, input: unknown): Promise<Done & { failed?: boolean }> {
-  const t = TOOLS.find(x => x.name === name), i = input ?? {};
+export async function runTool(c: AIContext, name: string, input: unknown, tools = TOOLS): Promise<Done & { failed?: boolean }> {
+  const t = tools.find(x => x.name === name), i = input ?? {};
   if (!t) return { text: `There is no tool called ${name}.`, failed: true };
   try { const bad = misfit(t.input_schema, i); if (bad) throw new Error(bad); return await t.run(c, i); } catch (e) { return { text: (e as Error).message, failed: true }; }
 }

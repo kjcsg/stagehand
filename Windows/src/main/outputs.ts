@@ -23,7 +23,7 @@ export class Outputs {
   private deps: {
     preload: string; page: string; operator: () => BrowserWindow | undefined; surfaces: () => Surface[]; screenOff: (id: string) => boolean;
     view: (screenID: string, transparent: boolean) => ScreenView | undefined; sound: () => Sound; changed: () => void;
-    test: () => TestPicture; frameRate: () => boolean; logo: () => string | undefined;
+    test: () => TestPicture; frameRate: () => boolean; logo: () => string | undefined; turned: () => string[];
   };
   constructor(deps: Outputs['deps']) { this.deps = deps; }
 
@@ -143,7 +143,7 @@ export class Outputs {
     const loud = this.loud, sound = this.deps.sound(), t = this.deps.test();
     for (const w of this.wins.values()) {
       if (!w.ready || w.win.isDestroyed()) continue;
-      const s0 = w.parts[0].surface, v: WallView = { ...(s0.kind === 'window' ? { shape: (s0.width * (w.parts[0].matte ? 2 : 1)) / s0.height } : {}), sound, frameRate: this.deps.frameRate(), logo: this.deps.logo(), parts: w.parts.map(({ surface: s, at, matte, key }) => {
+      const s0 = w.parts[0].surface, v: WallView = { ...(s0.kind === 'window' ? { shape: (s0.width * (w.parts[0].matte ? 2 : 1)) / s0.height } : {}), sound, frameRate: this.deps.frameRate(), logo: this.deps.logo(), turned: this.deps.turned(), parts: w.parts.map(({ surface: s, at, matte, key }) => {
         const transparent = s.keying !== 'none';
         return {
           id: s.id + (key ? ':key' : ''), at, matte, key, transparent, straight: s.straight && s.keying === 'keyfill', corners: s.corners, tint: s.tint, delay: (s.delay ?? 0) / 1000,
@@ -158,6 +158,8 @@ export class Outputs {
   heard(source: string, piece: Float32Array) { this.mixer.add(source, piece); }
   /** An output page has loaded and wants its picture. */
   ready(wc: Electron.WebContents) { for (const w of this.wins.values()) if (w.win.webContents === wc) { w.ready = true; this.send(); } }
+  /** The window an output is drawn in. */
+  page(id: string) { return [...this.wins.values()].find(w => !w.win.isDestroyed() && w.parts.some(p => p.surface.id === id && !p.key))?.win.webContents; }
   has(wc: Electron.WebContents) { return [...this.wins.values()].some(w => !w.win.isDestroyed() && w.win.webContents === wc); }
 
   states(): SurfaceState[] { return this.deps.surfaces().map(s => ({ id: s.id, open: [...this.wins.values()].some(w => w.parts.some(p => p.surface.id === s.id)), notes: this.notes.get(s.id) ?? [] })); }

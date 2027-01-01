@@ -3,8 +3,8 @@ import type { Tool } from '../../core/aitools.ts';
 
 export interface Turn {
   /** The person's words, with what the app adds about this moment. */
-  text: string; system: string; tools: Tool[]; model?: string; stop: AbortSignal;
-  run(name: string, input: unknown): Promise<{ text: string; failed?: boolean }>;
+  text: string; system: string; tools: Tool[]; /** The person gave it full control. */ full?: boolean; model?: string; stop: AbortSignal;
+  run(name: string, input: unknown): Promise<{ text: string; failed?: boolean; picture?: string }>;
   /** More of the answer, and the start of another part of it. */
   say(more: string): void; part(): void;
   /** Something it did without the app's tools, like searching the web. */

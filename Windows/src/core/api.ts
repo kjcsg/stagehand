@@ -53,7 +53,7 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   decode?: 'auto' | 'processor';
 }
 export type AIEngine = 'claude-code' | 'claude' | 'other';
-export interface AIPrefs { engine?: AIEngine; /** By engine; none is the usual one. */ models?: Partial<Record<AIEngine, string>>; /** Where another model is asked. */ url?: string; live?: 'no' | 'ask' | 'yes' }
+export interface AIPrefs { engine?: AIEngine; /** By engine; none is the usual one. */ models?: Partial<Record<AIEngine, string>>; /** Where another model is asked. */ url?: string; live?: 'no' | 'ask' | 'yes'; /** Every setting, file and command, without asking. Only the person turns it on. */ full?: boolean }
 export interface AITurn { who: 'you' | 'ai'; text: string; /** What it did on the way, and what failed. */ steps?: { text: string; kind: 'did' | 'looked' | 'failed' }[]; files?: string[]; error?: string }
 export interface AIState { busy: boolean; turns: AITurn[]; ask?: { id: string; kind: 'live' | 'delete' | 'send'; what: string }; /** Its last changes are still the latest, so they can be taken back together. */ undo: boolean }
 export interface AIReady { ok: boolean; /** What is there, or what to do about it. */ note: string; /** Claude Code is here and not signed in. */ signIn?: boolean }
@@ -84,8 +84,10 @@ export interface AppState {
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
   /** None when the library was given from outside. */
   rooms: { now: string; list: RoomInfo[] };
-  control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState;
+  control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState; turning?: Turning;
 }
+/** Playable copies being made of videos this kind of app can't play. `failed` says why, by path. */
+export interface Turning { left: number; done: number; of: number; made: string[]; failed: Record<string, string> }
 /** A change to part of the state; presentations come one at a time. */
 export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** Songs that came from a song site just now. */ arrived?: { added: string[]; failed: string[] }; /** How far an import has come. */ importing?: string; /** Something to tell the operator. */ say?: string };
 

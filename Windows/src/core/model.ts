@@ -161,8 +161,12 @@ export const mainScreen = (s: ShowConfig) => s.screens.find(x => x.role === 'aud
 export interface ScreenConfig {
   id: string; name: string; role: 'audience' | 'stage'; output: Record<string, unknown>; width: number; height: number; enabled: boolean;
   stageLayoutID?: string; slideTransition?: Transition; mediaTransition?: Transition;
+  /** In place of what each picture and video says. */
+  mediaFit?: MediaFit;
 }
-export interface ScreenLook { layers: string[]; themeID?: string; stageLayoutID?: string; lowerThirdID?: string; songsWordsOnly: boolean }
+/** How media fills an output that isn't the shape of the media. */
+export type MediaFit = 'fill' | 'fit' | 'stretch' | 'blur';
+export interface ScreenLook { /** In place of the output's own. */ mediaFit?: MediaFit | 'own'; layers: string[]; themeID?: string; stageLayoutID?: string; lowerThirdID?: string; songsWordsOnly: boolean }
 export interface Look { id: string; name: string; screens: (string | ScreenLook)[] }
 
 /** Where a stage item's own value goes among the words around it. */
@@ -209,7 +213,10 @@ export interface LowerThird {
 
 /** `key` is the letter that jumps to a section of this name. */
 export interface NamedColor { name: string; color: RGBA; key?: string }
-export interface Copyright { on: boolean; where: 'first' | 'last' | 'both' | 'every'; license: string; size: number;
+/** Where it shows: `start` is the first slide whatever is on it, and the others count only slides with words. */
+export interface Copyright { on: boolean; where: 'start' | 'first' | 'last' | 'both' | 'every'; license: string; size: number;
+  /** Seconds until it fades out. Without them it stays as long as the slide does. */
+  seconds?: number;
   /** How it looks and what it says, once it has been designed. */
   words?: string; style?: TextStyle; box?: Box; fill?: RGBA; rotation?: number; bySize?: BySize }
 export const copyrightOf = (s: ShowConfig): Copyright => ({ on: false, where: 'first', license: '', size: 24, ...s.copyright });
