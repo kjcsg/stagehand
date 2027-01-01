@@ -1,6 +1,6 @@
 import { MAC } from '../core/platform.ts';
 import { mayRecord } from './mac.ts';
-import { bring, look, openFile, openFolder, type ProSource } from './pro.ts';
+import { bring, look, onDisk, openFile, openFolder, place, type ProSource } from './pro.ts';
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,10 +16,11 @@ import { Outputs } from './outputs.ts';
 import { TEST_PICTURE, type TestPicture } from '../core/api.ts';
 import { frameRate } from '../core/framerate.ts';
 import { mixOf } from '../core/mix.ts';
-import { mediaIn, unlisted, unused } from '../core/files.ts';
+import { mediaIn, unlisted, unused, filesIn, isOutside, moved } from '../core/files.ts';
 import { copyLibrary, copyTarget } from './copy.ts';
 import { checkUpdates, releasePage } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
+import { Stills } from './stills.ts';
 import { bringPlan, plans, planTypes } from './planning.ts';
 import { ndiProblem } from './ndi.ts';
 import { Bibles } from './bibles.ts';
@@ -47,7 +48,7 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
 const feeds = new Feeds();
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, stills: Stills, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -126,7 +127,8 @@ async function start() {
     if (what === 'media') void mayRecord(types?.length ? types : undefined).then(allow, () => allow(false)); else allow(may(what));
   });
   session.defaultSession.setPermissionCheckHandler((_, what) => may(what));
-  serveMedia(find);
+  stills = new Stills(path.join(app.getPath('userData'), 'stills'), find);
+  serveMedia(find, id => stills.file(id));
   M.useSections(store.show.sections);
 
   live = new Live({
@@ -332,27 +334,35 @@ function findMedia(from: string) {
   };
 }
 
-/** Files in the extra folders to look in, by name. Read once for each choice of folders. */
-let extra: { of: string; files: Map<string, string> } | undefined;
-function find(p: string): string | undefined {
-  const here = store.resolveMedia(p), folders = settings.prefs.searchFolders ?? [];
+/** Files in the extra folders to look in, by name. Read once for each choice of folders, and never so that the screens wait for it. */
+let extra: { of: string; files: Promise<Map<string, string>> } | undefined;
+async function namesIn(folders: string[]) {
+  const files = new Map<string, string>();
+  for (const root of folders) {
+    let level = [root];
+    while (level.length && files.size < 100_000) {
+      const next: string[] = [];
+      for (let i = 0; i < level.length; i += 16) for (const [dir, list] of await Promise.all(level.slice(i, i + 16).map(async d => [d, await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [] as fs.Dirent[])] as const)))
+        for (const e of list) { const f = path.join(dir, e.name); if (e.isDirectory()) next.push(f); else if (M.kindOfFile(e.name) && !hidden(e.name) && !files.has(key(e.name))) files.set(key(e.name), f); }
+      level = next;
+    }
+  }
+  return files;
+}
+async function find(p: string): Promise<string | undefined> {
+  const here = await store.resolveMedia(p), folders = settings.prefs.searchFolders ?? [];
   if (here || !folders.length) return here;
   const of = folders.join('|');
-  if (extra?.of !== of) {
-    const files = new Map<string, string>();
-    for (const root of folders) {
-      const todo = [root];
-      while (todo.length && files.size < 100_000) {
-        const dir = todo.pop()!;
-        let list: fs.Dirent[] = [];
-        try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
-        for (const e of list) { const f = path.join(dir, e.name); if (e.isDirectory()) todo.push(f); else if (M.kindOfFile(e.name) && !hidden(e.name) && !files.has(key(e.name))) files.set(key(e.name), f); }
-      }
-    }
-    extra = { of, files };
-  }
-  const hit = extra.files.get(key(p.split(/[\\/]/).pop()!));
-  return hit && fs.existsSync(hit) ? hit : undefined;
+  if (extra?.of !== of) extra = { of, files: namesIn(folders) };
+  const hit = (await extra.files).get(key(p.split(/[\\/]/).pop()!));
+  return hit && (await fs.promises.access(hit).then(() => hit, () => undefined));
+}
+/** What `f` gives for each, a few at a time. */
+async function each<T, R>(l: T[], f: (x: T) => Promise<R>, n = 16) { const out: R[] = []; for (let i = 0; i < l.length; i += n) out.push(...(await Promise.all(l.slice(i, i + n).map(f)))); return out; }
+/** Files that something here uses and that aren't in the library's Media folder. */
+async function far() {
+  const l = filesIn(everything()).filter(p => isOutside(store.mediaDir, p)), at = await each(l, find);
+  return l.flatMap((p, i) => (at[i] && isOutside(store.mediaDir, at[i]!) ? [{ p, file: at[i]! }] : []));
 }
 /** A Mac leaves a hidden twin (._name) beside each file it puts on a share or a drive that isn't its own kind. */
 const hidden = (f: string) => path.basename(f).startsWith('.');
@@ -428,7 +438,7 @@ function handleCommands() {
     setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); if (p.control) reach.server.apply(); push({}); },
     backups: () => store.backups(), backupNow: () => store.backupNow(),
     restore: name => { store.restoreBackup(name); outputs.sync(); },
-    showFile: p => { const f = find(p); if (f) shell.showItemInFolder(f); },
+    showFile: async p => { const f = await find(p); if (f) shell.showItemInFolder(f); },
     setTest: t => { test = t; outputs.send(); push({}); },
     checkUpdates: () => checkUpdates(!!settings.prefs.testVersions),
     openRelease: p => { const u = releasePage(p); if (u) void shell.openExternal(u); },
@@ -451,12 +461,28 @@ function handleCommands() {
     findSong: (site, words) => { const host = { songselect: 'songselect.ccli.com', multitracks: 'multitracks.com', hymnary: 'hymnary.org' }[site]; if (host) void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(`site:${host} ${words}`.trim())}`); },
     planTypes: () => planTypes(), plans: t => plans(t), planImport: async (t, p) => { const r = await bringPlan(store, t, p); live.setFocus(undefined); return r; },
     frameRate: async p => {
-      const file = find(p);
+      const file = await find(p);
       if (!file) return undefined;
       const f = await fs.promises.open(file);
       try { return await frameRate(async (at, n) => { const b = Buffer.alloc(n), r = await f.read(b, 0, n, at); return b.subarray(0, r.bytesRead); }, (await f.stat()).size); } catch { return undefined; } finally { await f.close(); }
     },
-    missingMedia: () => { extra = undefined; return [...new Set(mediaIn(everything()).map(m => m.path))].filter(p => !find(p)).sort(); },
+    missingMedia: async () => { extra = undefined; const l = [...new Set(mediaIn(everything()).map(m => m.path))], at = await each(l, find); return l.filter((_, i) => !at[i]).sort(); },
+    still: (p, at) => stills.look(p, at), keepStill: (id, b) => stills.keep(id, b),
+    farMedia: async () => (await far()).map(x => x.p).sort(),
+    bringMedia: async () => {
+      if (store.readOnly) throw new Error("This library was opened without saving, so nothing can be added to it.");
+      const to = new Map<string, string>(), failed: string[] = [], l = await far(); let copied = 0;
+      try {
+        for (const [i, { p, file }] of l.entries()) {
+          push({ importing: `Copying media ${i + 1} of ${l.length}: ${path.basename(file)}` });
+          try { const r = await place(onDisk(path.dirname(file), path.basename(file)), path.basename(file), store.mediaDir); to.set(p, r.file.replace(/\\/g, '/')); if (r.fresh) copied++; }
+          catch (e) { failed.push(`${path.basename(file)}: ${(e as NodeJS.ErrnoException).code === 'ENOSPC' ? 'the drive is full' : (e as Error).message}`); if ((e as NodeJS.ErrnoException).code === 'ENOSPC') break; }
+        }
+      } finally { push({ importing: '' }); }
+      // Taken from the library as it is by now: it may have been worked on meanwhile.
+      if (to.size) { const show = moved(store.show, to), patch = Object.fromEntries(Object.entries(show).filter(([k, v]) => v !== store.show[k as keyof M.ShowConfig])); store.addAll(store.presentations.flatMap(x => { const n = moved(x, to); return n === x ? [] : [n]; }), patch); }
+      return { copied, failed };
+    },
     addSearchFolder: async () => {
       const r = await dialog.showOpenDialog(win!, { ...asks('Choose a folder to look for media in'), properties: ['openDirectory'] });
       if (!r.canceled) { settings.prefs = { ...settings.prefs, searchFolders: [...new Set([...(settings.prefs.searchFolders ?? []), r.filePaths[0]])] }; saveSettings(); push({}); }

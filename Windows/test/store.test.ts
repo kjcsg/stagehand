@@ -64,11 +64,11 @@ test('the lock says who has it', () => {
   fs.writeFileSync(lock, JSON.stringify({ host: 'Booth Mac', pid: 1, at: Date.now() / 1000 - 600 })); assert.equal(otherHolder(root), undefined);
 });
 
-test('media from a Mac library is found in this one', () => {
+test('media from a Mac library is found in this one', async () => {
   const root = temp(), s = new Store(root), f = path.join(root, 'loop.mp4');
   fs.mkdirSync(path.join(s.mediaDir, 'Loops')); fs.writeFileSync(path.join(s.mediaDir, 'Loops', 'sky.mp4'), 'x'); fs.writeFileSync(f, 'y');
-  assert.equal(s.resolveMedia('/Users/booth/Documents/CueScreens/Media/Loops/sky.mp4'), path.join(s.mediaDir, 'Loops', 'sky.mp4'));
-  assert.equal(s.resolveMedia('/Users/booth/Media/../../show.json'), undefined);
+  assert.equal(await s.resolveMedia('/Users/booth/Documents/CueScreens/Media/Loops/sky.mp4'), path.join(s.mediaDir, 'Loops', 'sky.mp4'));
+  assert.equal(await s.resolveMedia('/Users/booth/Media/../../show.json'), undefined);
   const a = s.addMedia(f); assert.equal(a, path.join(s.mediaDir, 'loop.mp4')); assert.equal(s.addMedia(f), a); assert.equal(s.addMedia(a), a);
   fs.writeFileSync(f, 'z'); assert.equal(s.addMedia(f), path.join(s.mediaDir, 'loop 2.mp4'));
 });

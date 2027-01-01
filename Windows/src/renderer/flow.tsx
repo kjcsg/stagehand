@@ -51,7 +51,7 @@ function Row({ s, n, theme, save, split, join, remove, step, focus, focused, edi
       if (e.key === 'Backspace' && none && !at && join) { e.preventDefault(); clearTimeout(timer.current); latest.current.words = t; join(t); }
       if (e.key === 'ArrowUp' && none && !t.slice(0, at).includes('\n')) { e.preventDefault(); step(-1); }
       if (e.key === 'ArrowDown' && none && !t.slice(at).includes('\n')) { e.preventDefault(); step(1); }
-    }} />{s.elements.filter(M.isWords).slice(1).map(e => <More key={e.id} text={e.text} save={t => save(t, e.id)} />)}</div><button className="slide" title="Open in the slide editor" onClick={edit}><span className="thumb"><Canvas><Slide slide={t === words ? s : withWords(s, t)} theme={theme} slideMedia /></Canvas></span></button>
+    }} />{s.elements.filter(M.isWords).slice(1).map(e => <More key={e.id} text={e.text} save={t => save(t, e.id)} />)}</div><button className="slide" title="Open in the slide editor" onClick={edit}><span className="thumb"><Canvas small><Slide slide={t === words ? s : withWords(s, t)} theme={theme} slideMedia /></Canvas></span></button>
     <div className="flow-side"><b>{n}</b><button className="quiet" aria-label={`Delete slide ${n}`} onClick={remove}>✕</button></div></div>;
 }
 

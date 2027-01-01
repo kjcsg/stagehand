@@ -1,5 +1,5 @@
 // Serves the library's pictures, video and sound to the windows as media://file/<path>, with byte ranges so video
-// can start anywhere. Only media files are served.
+// can start anywhere, and their small copies as media://still/<id>. Only media files are served.
 import { protocol } from 'electron';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
@@ -13,10 +13,12 @@ const TYPES: Record<string, string> = {
 
 export const registerScheme = () => protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
-export function serveMedia(resolve: (p: string) => string | undefined) {
+export function serveMedia(resolve: (p: string) => Promise<string | undefined>, still: (id: string) => string | undefined) {
   protocol.handle('media', async req => {
     try {
-      const asked = decodeURIComponent(new URL(req.url).pathname.slice(1)), file = kindOfFile(asked) && resolve(asked);
+      const url = new URL(req.url), asked = decodeURIComponent(url.pathname.slice(1));
+      if (url.hostname === 'still') { const f = still(asked); return f ? new Response(new Uint8Array(await fs.promises.readFile(f)), { headers: { 'content-type': 'image/webp' } }) : new Response(null, { status: 404 }); }
+      const file = kindOfFile(asked) && (await resolve(asked));
       if (!file) return new Response(null, { status: 404 });
       const { size } = await fs.promises.stat(file), type = TYPES[file.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream';
       const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '');

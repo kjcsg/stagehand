@@ -20,7 +20,7 @@ Before version 0.8.0 it was called Church Screens. Settings, libraries, shared f
 - Pictures, video and music with trims, speed, effects and markers
 - A lower third and stage displays
 - Import of ProPresenter 7 songs, and of a whole ProPresenter folder or its `.proPlaylist`, `.proTheme` and `.probundle` exports: services, themes, stage layouts, timers, messages, props, macros, colors and media (`src/core/propresenter.ts`, `src/main/pro.ts`). Importing again can add text sizing to what an early version brought; and the other formats in `src/core/import.ts`
-- A settings window with test pictures, a copyright line, section colors and keys, slide labels, missing and unused media, and a copy of the whole library
+- A settings window with test pictures, a copyright line, section colors and keys, slide labels, missing and unused media, media used from outside the library, and a copy of the whole library
 - Bibles: King James inside, free ones to download, and ESV and API.Bible with your own key
 - Songs pasted or dropped in as a lyrics sheet, and services from Planning Center with your own token
 - A remote for phones and tablets, MIDI, OSC, and commands to Obsidian Onyx. All off until turned on in Settings

@@ -7,6 +7,7 @@ import { bridge, mediaURL } from './bridge.ts';
 import { Deck, type Sound } from './deck.ts';
 import { Camera, NDI } from './feeds.tsx';
 import { Stenciled, stencil } from './paint.tsx';
+import { useStill } from './stills.ts';
 import { LiveOne } from './things.tsx';
 import { Fit, Scrolling, V, Words, type Clock } from './words.tsx';
 
@@ -16,6 +17,8 @@ const ending = (d: Deck, m: M.MediaRef) => { d.onEnd = () => { if (afterOf(m) !=
 
 /** On where several screens are drawn in one window: a video on more than one of them is played once and copied to each in the same frame. */
 export const SharedVideo = createContext(false);
+/** On inside the small slides of a list, which show small copies of their pictures. */
+const Small = createContext(false);
 const decks = new Map<string, Deck>();
 /** A canvas, or two with the blurred copy behind, that a shared player draws on. */
 function Drawn({ m, play, startedAt, pausedAt, sound, clock, bad }: { m: M.MediaRef; clock?: string; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound; bad: () => void }) {
@@ -67,8 +70,9 @@ export function Framed({ m, back, children }: { m: M.MediaRef; back?: (s: CSSPro
 }
 
 /** A picture, video or color filling its frame. A live video follows the clock, so every screen shows the same moment. */
-export const Media = memo(function Media({ m, live, play, startedAt, pausedAt, sound, clock }: { m: M.MediaRef; live: boolean; clock?: string; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound }) {
-  const a = m.adjust ?? {}, ref = useRef<HTMLVideoElement>(null), [bad, setBad] = useState(false), deck = useRef<Deck>(undefined), src = mediaURL(m.path);
+export const Media = memo(function Media({ m, live, small, play, startedAt, pausedAt, sound, clock }: { m: M.MediaRef; live: boolean; /** Shown small, in a list. */ small?: boolean; clock?: string; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound }) {
+  const a = m.adjust ?? {}, ref = useRef<HTMLVideoElement>(null), [bad, setBad] = useState(false), deck = useRef<Deck>(undefined), src = mediaURL(m.path), at = m.thumbAt ?? (a.inPoint ?? 0) + 0.5;
+  const tiny = (useContext(Small) || !!small) && !live && (m.kind === 'image' || m.kind === 'video'), still = useStill(m, at, tiny);
   useEffect(() => setBad(false), [m.path]);
   // One screen on its own plays the video itself; copying it is only for sharing, soft loops and the blurred copy.
   const many = useContext(SharedVideo), drawn = live && m.kind === 'video' && (many || !!a.softLoop || !!a.blurFill), own = live && m.kind === 'video' && !drawn && !bad;
@@ -83,12 +87,19 @@ export const Media = memo(function Media({ m, live, play, startedAt, pausedAt, s
   if (live && m.kind === 'ndi') return <NDI m={m} sound={sound} />;
   if (m.kind === 'camera' || m.kind === 'ndi') return <div className="fill input"><span>◉</span>{M.mediaName(m)}</div>;
   // A missing file is black in the room and named in the operator's previews.
-  if (bad || (m.kind !== 'image' && m.kind !== 'video')) return live ? null : <div className="fill missing">{bad ? 'Missing: ' : ''}{M.mediaName(m)}</div>;
+  if (bad || still.missing || (m.kind !== 'image' && m.kind !== 'video')) return live ? null : <div className="fill missing">{bad || still.missing ? 'Missing: ' : ''}{M.mediaName(m)}</div>;
   if (drawn) return <Drawn m={m} play={play} startedAt={startedAt} pausedAt={pausedAt} clock={clock} sound={sound} bad={() => setBad(true)} />;
+  if (tiny && !still.whole) return still.src ? <Framed m={m} back={a.blurFill ? s => <img src={still.src} style={s} draggable={false} /> : undefined}>{s => <img src={still.src} style={s} onError={() => setBad(true)} draggable={false} />}</Framed> : null;
   const pic = (s: CSSProperties) => (m.kind === 'image' ? <img src={src} style={s} onError={() => setBad(true)} draggable={false} />
-    : <video crossOrigin="anonymous" ref={live ? ref : undefined} src={src + (live ? '' : `#t=${m.thumbAt ?? (a.inPoint ?? 0) + 0.5}`)} style={s} muted playsInline preload={live ? 'auto' : 'metadata'} onError={() => setBad(true)} />);
+    : <video crossOrigin="anonymous" ref={live ? ref : undefined} src={src + (live ? '' : `#t=${at}`)} style={s} muted playsInline preload={live ? 'auto' : 'metadata'} onError={() => setBad(true)} />);
   return <Framed m={m} back={a.blurFill ? pic : undefined}>{pic}</Framed>;
 });
+
+/** A picture placed on a slide. */
+function Picture({ path, live }: { path: string; live: boolean }) {
+  const tiny = useContext(Small) && !live, s = useStill({ id: path, path, kind: 'image', loop: false, muted: true }, 0, tiny), src = tiny && !s.whole && !s.missing ? s.src : mediaURL(path);
+  return src ? <img src={src} className="fill" style={{ objectFit: 'contain' }} draggable={false} /> : null;
+}
 
 function Shape({ e }: { e: M.SlideElement }) {
   const { w, h } = e.box, line = e.shape === 'line', lw = line ? Math.max(2, e.strokeWidth) : e.strokeWidth, i = lw / 2;
@@ -128,7 +139,7 @@ export function Element({ e, theme, themeBox = true, live, start, clock }: { e: 
         {paint && <Stenciled deps={[e.text, e.spans, st, b.w, b.h, pad]} words={<div className="fill" style={{ padding: pad }}>{words({ ...st, color: M.WHITE, shadow: false, glow: undefined, gradient: undefined, lineBox: undefined, outline: 0, animation: undefined })}</div>}>
           {url => (!url ? null : paint.kind === 'cut' ? behind(stencil(url, true)) : paint.kind === 'media' ? <div className="fill" style={stencil(url)}><Media m={paint.media!} live={live} startedAt={start} /></div>
             : <div className="fill" style={{ ...stencil(url), backdropFilter: paint.kind === 'invert' ? 'invert(1)' : `blur(${paint.amount ?? 20}px)` }} />)}</Stenciled>}</>)}
-    {e.kind === 'image' && e.imagePath && <img src={mediaURL(e.imagePath)} className="fill" style={{ objectFit: 'contain' }} draggable={false} />}
+    {e.kind === 'image' && e.imagePath && <Picture path={e.imagePath} live={live} />}
     {e.kind === 'media' && e.media && <div className="fill" style={{ borderRadius: r, overflow: 'hidden' }}><Media m={e.media} live={live} startedAt={start} /></div>}
   </div>;
 }
@@ -155,7 +166,7 @@ export const Slide = memo(function Slide({ slide, theme, themeBackground = true,
 });
 
 /** Fits the 1920 by 1080 canvas in its frame. */
-export function Canvas({ children, background, top = false }: { children: ReactNode; background?: string; /** Shows what reaches past the canvas, on a screen of another shape. */ top?: boolean }) {
+export function Canvas({ children, background, small = false, top = false }: { children: ReactNode; background?: string; /** One of the small slides in a list. */ small?: boolean; /** Shows what reaches past the canvas, on a screen of another shape. */ top?: boolean }) {
   const ref = useRef<HTMLDivElement>(null), [s, set] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current!, size = () => set(Math.min(el.clientWidth / M.CANVAS.w, el.clientHeight / M.CANVAS.h));
@@ -165,6 +176,6 @@ export function Canvas({ children, background, top = false }: { children: ReactN
     return () => o.disconnect();
   }, []);
   return <div ref={ref} className="fill" style={{ background, overflow: top ? 'visible' : 'hidden' }}>
-    <div style={{ position: 'absolute', left: '50%', top: '50%', width: M.CANVAS.w, height: M.CANVAS.h, transform: `translate(-50%, -50%) scale(${s})` }}>{s > 0 && children}</div>
+    <div style={{ position: 'absolute', left: '50%', top: '50%', width: M.CANVAS.w, height: M.CANVAS.h, transform: `translate(-50%, -50%) scale(${s})` }}>{s > 0 && <Small.Provider value={small}>{children}</Small.Provider>}</div>
   </div>;
 }

@@ -19,7 +19,7 @@ const plain = (s: string) => { let p = s; try { p = decodeURIComponent(s); } cat
 const last = (s: string) => s.slice(s.lastIndexOf('/') + 1);
 const ZIPPED = 'pro-export:/';
 
-const onDisk = (root: string, name: string): Item => { const file = path.join(root, name); return { name: name.replace(/\\/g, '/'), path: file, get size() { return fs.statSync(file).size; }, read: () => fs.promises.readFile(file), writeTo: to => fs.promises.copyFile(file, to) }; };
+export const onDisk = (root: string, name: string): Item => { const file = path.join(root, name); return { name: name.replace(/\\/g, '/'), path: file, get size() { return fs.statSync(file).size; }, read: () => fs.promises.readFile(file), writeTo: to => fs.promises.copyFile(file, to) }; };
 /** Every file under a folder. Many folders are listed at once, as a backup may be on a slow drive, and nothing here may hold up the screens. */
 async function under(root: string, dir: string): Promise<string[]> {
   try {
@@ -200,7 +200,7 @@ export async function bring(s: ProSource, parts: ProPart[], copy: boolean, store
 }
 
 /** Copies a file into the library's media, unless one like it is there. */
-async function place(f: Item, name: string, dir: string): Promise<{ file: string; fresh: boolean }> {
+export async function place(f: Item, name: string, dir: string): Promise<{ file: string; fresh: boolean }> {
   fs.mkdirSync(dir, { recursive: true });
   const ext = path.extname(name), base = path.basename(name, ext).replace(/[<>:"|?*\u0000-\u001f]/g, '-'), part = path.join(dir, `${M.uuid()}.part`);
   for (let n = 1; ; n++) {

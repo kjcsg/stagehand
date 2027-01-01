@@ -9,7 +9,6 @@
 
 ## Next
 
-- [ ] Updates from GitHub: needs a public repository, then a Windows build and installer made there
 - [ ] Formatting for part of the words in a box: bold, color, raised and lowered
 - [ ] ProPresenter text margins and line options: which side or choice each number means isn't known yet
 - [ ] Reversed and blurred letters appear only once a fade has ended
@@ -32,6 +31,7 @@
 - [ ] Sound on looping videos with several outputs on
 - [ ] Planning Center, ESV and API.Bible with real keys
 - [ ] Syncing over a real shared folder with two computers
+- [ ] Small copies of pictures and videos in the slide lists, with a library whose media is on a real share
 - [ ] MIDI devices, Onyx, a camera or capture card
 - [ ] The AI window with a real Claude Code sign-in on Windows
 - [ ] The phone remote (Windows Firewall asks the first time)

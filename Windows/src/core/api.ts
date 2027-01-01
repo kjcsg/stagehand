@@ -145,6 +145,11 @@ export interface Commands {
   planTypes(): PlanType[]; plans(type: string): PlanInfo[]; planImport(type: PlanType, plan: PlanInfo): PlanResult;
   /** Media the library mentions that can't be found here. */
   missingMedia(): string[];
+  /** The small copy of a picture, or of a moment of a video, that slides in a list show. */
+  still(path: string, at: number): { is: 'here' | 'make'; id: string } | { is: 'missing' };
+  keepStill(id: string, bytes: Uint8Array): void;
+  /** Files that are used from outside the library, such as on a share, and copying them in. */
+  farMedia(): string[]; bringMedia(): { copied: number; failed: string[] };
   addSearchFolder(): void;
   /** Copies the library and its media elsewhere; asks where when told to or when there is nowhere yet. */
   copyLibrary(ask: boolean): { copied: number; same: number } | undefined;

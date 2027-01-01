@@ -1,0 +1,111 @@
+name: Stagehand downloads
+
+# Builds and tries the app on Windows and on both kinds of Mac. A version tag, such as v0.9.1, also puts it on the
+# Releases page, and only when everything passed.
+on:
+  push:
+    branches: [windows]
+    tags: ['v*']
+    paths: ['Windows/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: downloads-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+defaults:
+  run:
+    working-directory: Windows
+    shell: bash
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The tag is the app's version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: node build.mjs && npx electron-builder --win zip nsis --x64 --publish never
+      - name: Use the packaged app
+        run: |
+          app="$(cygpath -m "$PWD/release/win-unpacked/Stagehand.exe")"
+          node test/app.mjs "$app"
+          node test/libraries.mjs "$app"
+          node test/relaunch.mjs "$app"
+      - name: Install it, and use that one
+        shell: pwsh
+        run: |
+          Start-Process (Get-ChildItem release/Stagehand-Setup-*.exe).FullName -ArgumentList '/S', "/D=$env:RUNNER_TEMP\installed" -Wait
+          node test/app.mjs "$env:RUNNER_TEMP\installed\Stagehand.exe"; exit $LASTEXITCODE
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pictures-windows, path: Windows/test-pictures, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: download-windows, path: "Windows/release/Stagehand-*.*", if-no-files-found: error, retention-days: 7 }
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      # Both kinds of Mac are built here, so the part that talks to NDI is needed for both.
+      - run: npm i --no-save --force @koromix/koffi-darwin-arm64@3.6.0 @koromix/koffi-darwin-x64@3.6.0
+      - run: npm test
+      - run: npm run dist:mac
+      - name: The signature is whole
+        run: for a in release/mac-arm64/*.app release/mac/*.app; do codesign --verify --deep --strict --verbose=2 "$a"; done
+      - name: Use the packaged app
+        run: |
+          app="$(ls -d "$PWD"/release/mac-arm64/*.app/Contents/MacOS/*)"
+          node test/app.mjs "$app"
+          node test/libraries.mjs "$app"
+          node test/relaunch.mjs "$app"
+      - uses: actions/upload-artifact@v4
+        with: { name: download-mac, path: "Windows/release/*.dmg", if-no-files-found: error, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: intel-app, path: "Windows/release/*x64.zip", if-no-files-found: error, retention-days: 1 }
+  intel:
+    needs: mac
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: intel-app, path: Windows/intel }
+      - run: ditto -x -k intel/*.zip intel/app
+      - name: Use the packaged app
+        run: |
+          app="$(ls -d "$PWD"/intel/app/*.app/Contents/MacOS/*)"
+          node test/app.mjs "$app"
+          node test/libraries.mjs "$app"
+          node test/relaunch.mjs "$app"
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows, mac, intel]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: download-*, path: Windows/out, merge-multiple: true }
+      - name: Put it on the Releases page
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v="${GITHUB_REF_NAME#v}"; cd out; rm -f *.blockmap; ls -l
+          sha256sum Stagehand-* > SHA256SUMS.txt
+          { cat "../releases/$v.md" 2>/dev/null || true; echo; sed "s/VERSION/$v/g" ../releases/which.md; } > /tmp/notes.md
+          gh release create "$GITHUB_REF_NAME" Stagehand-* SHA256SUMS.txt --verify-tag --latest --title "Stagehand $v" --notes-file /tmp/notes.md

@@ -23,3 +23,18 @@ export function unused(files: string[], data: unknown): string[] {
   walk(data);
   return files.filter(f => !named.has(last(f)));
 }
+
+/** Every file something here uses, each once: media, pictures on slides and logos. */
+export function filesIn(data: unknown): string[] {
+  const out = new Set(mediaIn(data).map(m => m.path)), walk = (v: unknown) => { if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if ((k === 'imagePath' || k === 'logoPath') && typeof x === 'string' && x) out.add(x); else walk(x); };
+  walk(data); return [...out];
+}
+/** Whether a file is somewhere else than in this folder. */
+export function isOutside(dir: string, p: string) { const n = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '').normalize('NFC').toLowerCase(); return !n(p).startsWith(n(dir) + '/'); }
+/** The same things with files at their new places. What doesn't change stays the very same object. */
+export function moved<T>(v: T, to: Map<string, string>): T {
+  if (typeof v === 'string') return (to.get(v) ?? v) as T;
+  if (Array.isArray(v)) { const n = v.map(x => moved(x, to)); return n.some((x, i) => x !== v[i]) ? (n as T) : v; }
+  if (v && typeof v === 'object') { let n: Record<string, unknown> | undefined; const old = v as Record<string, unknown>; for (const [k, x] of Object.entries(v)) { const y = moved(x, to); if (y !== x) (n ??= { ...old })[k] = y; } return (n as T) ?? v; }
+  return v;
+}
