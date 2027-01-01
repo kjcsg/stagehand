@@ -1,0 +1,67 @@
+name: Stagehand for Mac
+
+on:
+  push:
+    branches: [macos]
+    paths: ['Windows/**', '.github/workflows/mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: Windows
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      # Both kinds of Mac are built here, so the part that talks to NDI is needed for both.
+      - run: npm i --no-save --force @koromix/koffi-darwin-arm64@3.6.0 @koromix/koffi-darwin-x64@3.6.0
+      - run: npm run check
+      - run: npm test
+      - run: npm run dist:mac
+      - name: The signature is whole
+        run: for a in release/mac-arm64/*.app release/mac/*.app; do codesign --verify --deep --strict --verbose=2 "$a"; codesign -d --entitlements - "$a"; done
+      - name: Use the packaged app
+        run: |
+          app="$(ls -d "$PWD"/release/mac-arm64/*.app/Contents/MacOS/*)"
+          node test/app.mjs "$app"
+          node test/libraries.mjs "$app"
+          node test/relaunch.mjs "$app"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pictures-apple-silicon, path: Windows/test-pictures, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-builds, path: "Windows/release/*.dmg", retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        with: { name: intel-zip, path: "Windows/release/*x64.zip", retention-days: 1 }
+  intel:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: intel-zip, path: Windows/intel }
+      - run: ditto -x -k intel/*.zip intel/app
+      - name: Use the packaged app
+        run: |
+          app="$(ls -d "$PWD"/intel/app/*.app/Contents/MacOS/*)"
+          node test/app.mjs "$app"
+          node test/libraries.mjs "$app"
+          node test/relaunch.mjs "$app"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pictures-intel, path: Windows/test-pictures, if-no-files-found: ignore }
