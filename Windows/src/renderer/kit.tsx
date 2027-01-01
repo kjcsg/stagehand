@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { az, ordered } from '../core/sort.ts';
+import { useFind } from './find.tsx';
 import { folderOrder, useSort } from './sort.tsx';
 import { clock12, onFrame, readClock, readTime, timecode } from '../core/timecode.ts';
 import { formatTime, readLength } from '../core/live.ts';
@@ -26,7 +27,9 @@ let front = 20;
 /** A window inside the app, moved by its title bar. The service can still be run while a `loose` one is open. */
 export function Dialog({ title, onClose, children, footer, size = '', loose = false }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: '' | 'wide' | 'full'; loose?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null), [at, setAt] = useState({ x: 0, y: 0 }), [z, setZ] = useState(() => ++front);
-  useEffect(() => { if (loose) ref.current!.show(); else ref.current!.showModal(); }, []);
+  useEffect(() => { if (loose) ref.current!.show(); else ref.current!.showModal();
+    // A window that isn't shown yet can't be typed in, so what autoFocus picked is asked for again. Otherwise its ✕ would be.
+    ref.current!.querySelector<HTMLInputElement>('[data-first]')?.focus(); }, []);
   const drag = (e: PointerEvent<HTMLElement>) => {
     if (e.button || (e.target as HTMLElement).closest('button')) return;
     const bar = e.currentTarget, r = ref.current!.getBoundingClientRect(), from = { x: e.clientX - at.x, y: e.clientY - at.y }, home = { x: r.left - at.x, y: r.top - at.y };
@@ -106,8 +109,16 @@ export function ColorBox({ value, set, label, alpha = true }: { value: M.RGBA; s
   return <span className="color"><input type="color" aria-label={label} value={M.toHex(value).toLowerCase()} onChange={e => set({ ...M.hex(e.target.value)!, a: value.a === 0 ? 1 : value.a })} />
     {alpha && <input type="range" aria-label={`${label} strength`} min={0} max={1} step={0.05} value={value.a} onChange={e => set({ ...value, a: Number(e.target.value) })} />}</span>;
 }
+/** A choice from a list. A long one opens with a box to find things in. */
 export function Pick<T extends string>({ value, set, options, label }: { value: T; set: (v: T) => void; options: { id: T; title: string }[]; label: string }) {
+  if (options.length > 14) return <Popover className="picker" name={label} label={<><span className="grow">{options.find(o => o.id === value)?.title}</span>▾</>}>{close => <LongList value={value} options={options} label={label} set={v => { set(v); close(); }} />}</Popover>;
   return <select aria-label={label} value={value} onChange={e => set(e.target.value as T)}>{options.map(o => <option key={o.id} value={o.id}>{o.title}</option>)}</select>;
+}
+function LongList<T extends string>({ value, set, options, label }: { value: T; set: (v: T) => void; options: { id: T; title: string }[]; label: string }) {
+  const f = useFind(`Find: ${label}`, { focus: true, enter: () => shown[0] && set(shown[0].id) }), shown = options.filter(o => f.has(o.title)), now = useRef<HTMLButtonElement>(null);
+  useEffect(() => { now.current?.scrollIntoView({ block: 'center' }); }, []);
+  // It can stand inside a label, where a click beside a choice would count as one on its button.
+  return <div className="long-list" onClick={e => e.preventDefault()}>{f.box}<div role="listbox" aria-label={label}>{shown.map(o => <button type="button" key={o.id} ref={o.id === value ? now : undefined} role="option" aria-selected={o.id === value} className="row-button" aria-pressed={o.id === value} onClick={() => set(o.id)}>{o.title}</button>)}{!shown.length && f.none}</div></div>;
 }
 export function Tabs<T extends string>({ value, set, options }: { value: T; set: (v: T) => void; options: readonly T[] }) {
   return <div className="tabs" role="tablist">{options.map(t => <button key={t} role="tab" aria-selected={t === value} onClick={() => set(t)}>{t}</button>)}</div>;
@@ -115,12 +126,14 @@ export function Tabs<T extends string>({ value, set, options }: { value: T; set:
 
 export interface MenuItem { title: string; run?: () => void; danger?: boolean; off?: boolean; on?: boolean; color?: M.RGBA; items?: MenuItem[] }
 /** A right-click menu; an entry with `items` opens more beside it. */
-export function Menu({ at, items, close, inside }: { at: { x: number; y: number; w?: number }; items: MenuItem[]; close: () => void; inside?: boolean }) {
+export function Menu({ at, items: all, close, inside }: { at: { x: number; y: number; w?: number }; items: MenuItem[]; close: () => void; inside?: boolean }) {
   const ref = useRef<HTMLDivElement>(null), [pos, setPos] = useState({ x: at.x, y: at.y }), [open, setOpen] = useState<{ i: number; x: number; y: number; w: number }>();
+  const f = useFind('Find in this menu', { many: all.length > 12 ? all.length : 0, enter: () => ref.current!.querySelector<HTMLButtonElement>('button:not(:disabled)')?.click() }), items = all.filter(m => f.has(m.title));
+  useEffect(() => setOpen(undefined), [items.length]);
   useLayoutEffect(() => {
     const r = ref.current!.getBoundingClientRect(), right = at.x + (at.w ?? 0);
     setPos({ x: Math.max(4, right + r.width > innerWidth - 6 ? (at.w ? at.x - r.width : innerWidth - r.width - 6) : right), y: Math.max(4, Math.min(at.y, innerHeight - r.height - 6)) });
-    if (!inside) ref.current!.querySelector('button')?.focus();
+    if (!inside) ref.current!.querySelector<HTMLElement>('input, button')?.focus();
   }, [at.x, at.y]);
   useEffect(() => {
     if (inside) return;
@@ -136,7 +149,7 @@ export function Menu({ at, items, close, inside }: { at: { x: number; y: number;
       if (e.key === 'Escape') { e.preventDefault(); close(); }
       if (e.key === 'ArrowDown') all[(i + 1) % all.length]?.focus();
       if (e.key === 'ArrowUp') all[(i - 1 + all.length) % all.length]?.focus();
-    }}>{items.map((m, i) => <button key={i + m.title} role="menuitem" disabled={m.off || (m.items && !m.items.length)} className={`${m.danger ? 'danger' : ''} ${open?.i === i ? 'open' : ''}`} onMouseEnter={e => more(i, e.currentTarget)}
+    }}>{f.box}{f.on && !items.length && f.none}{items.map((m, i) => <button key={i + m.title} role="menuitem" disabled={m.off || (m.items && !m.items.length)} className={`${m.danger ? 'danger' : ''} ${open?.i === i ? 'open' : ''}`} onMouseEnter={e => more(i, e.currentTarget)}
       onClick={e => { if (m.items) return more(i, e.currentTarget); close(); m.run?.(); }}>
       {m.color && <i className="swatch" style={{ background: M.css(m.color) }} />}<span className="grow">{m.title}</span>{m.on ? '✓' : ''}{m.items ? '›' : ''}</button>)}</div>
     {open && items[open.i]?.items && <Menu key={open.i} at={open} items={items[open.i].items!} close={close} inside />}
@@ -149,7 +162,7 @@ export function MenuButton({ label, items, className, title }: { label: ReactNod
 }
 
 /** Something that opens under a button and closes when anything outside it is clicked. */
-export function Popover({ label, children, className, title, right }: { label: ReactNode; children: (close: () => void) => ReactNode; className?: string; title?: string; right?: boolean }) {
+export function Popover({ label, children, className, title, right, name }: { /** What it is for, when its label is only what was chosen. */ name?: string; label: ReactNode; children: (close: () => void) => ReactNode; className?: string; title?: string; right?: boolean }) {
   const [at, set] = useState<DOMRect>(), ref = useRef<HTMLDivElement>(null), close = () => set(undefined), [pos, setPos] = useState({ left: 0, top: 0 });
   useLayoutEffect(() => {
     if (!at) return;
@@ -165,7 +178,7 @@ export function Popover({ label, children, className, title, right }: { label: R
     addEventListener('mousedown', away, true); addEventListener('keydown', key, true); addEventListener('close-menus', close);
     return () => { removeEventListener('mousedown', away, true); removeEventListener('keydown', key, true); removeEventListener('close-menus', close); };
   }, [at]);
-  return <><button type="button" className={className} title={title} aria-expanded={!!at} onClick={e => set(at ? undefined : e.currentTarget.getBoundingClientRect())}>{label}</button>
+  return <><button type="button" className={className} title={title} aria-label={name} aria-expanded={!!at} onClick={e => set(at ? undefined : e.currentTarget.getBoundingClientRect())}>{label}</button>
     {at && <div ref={ref} className="popover" style={pos}>{children(close)}</div>}</>;
 }
 
@@ -175,17 +188,19 @@ export const ThemeThumb = ({ t, slide = SAMPLE }: { t: M.Theme; slide?: M.Slide 
 export const themeFolders = (s: M.ShowConfig) => [...new Set([...(s.themeFolders ?? []), ...s.themes.map(t => t.folder ?? '')])];
 
 /** Themes by folder, each shown as it looks. `none` is offered first when given. */
-export function ThemePicker({ show, value, set, none, slide }: { show: M.ShowConfig; value?: string; set: (id: string | undefined) => void; none?: string; slide?: M.Slide }) {
+export function ThemePicker({ show, value, set, none, slide, rename }: { /** Renames a folder, where that can be done. */ rename?: (folder: string) => void; show: M.ShowConfig; value?: string; set: (id: string | undefined) => void; none?: string; slide?: M.Slide }) {
   const now = show.themes.find(t => t.id === value);
-  return <Popover className="picker" label={<><span className="grow">{now ? (now.folder ? `${now.folder} / ` : '') + now.name : none ?? 'Choose a theme'}</span>▾</>}>{close => <ThemeGrid show={show} value={value} none={none} slide={slide} set={id => { set(id); close(); }} />}</Popover>;
+  return <Popover className="picker" label={<><span className="grow">{now ? (now.folder ? `${now.folder} / ` : '') + now.name : none ?? 'Choose a theme'}</span>▾</>}>{close => <ThemeGrid show={show} value={value} none={none} slide={slide} rename={rename && (f => { close(); rename(f); })} set={id => { set(id); close(); }} />}</Popover>;
 }
-function ThemeGrid({ show, value, set, none, slide }: { show: M.ShowConfig; value?: string; set: (id: string | undefined) => void; none?: string; slide?: M.Slide }) {
+function ThemeGrid({ show, value, set, none, slide, rename }: { rename?: (folder: string) => void; show: M.ShowConfig; value?: string; set: (id: string | undefined) => void; none?: string; slide?: M.Slide }) {
   const folders = themeFolders(show).filter(f => show.themes.some(t => (t.folder ?? '') === f)), one = folders.length < 2, [folder, setFolder] = useState<string | undefined>(one ? folders[0] : undefined);
   const by = useSort('themes', { usual: 'az' }), inside = by.sort(show.themes.filter(t => (t.folder ?? '') === folder), t => t.name), shelves = ordered(folders.filter(Boolean), folderOrder(by.order), f => f).concat(folders.filter(f => !f));
-  return <div className="theme-grid"><div className="row"><span className="grow" />{by.button}</div>
-    {none && folder === (one ? folders[0] : undefined) && <button className="row-button" aria-pressed={!value} onClick={() => set(undefined)}>{none}</button>}
-    {folder === undefined ? <div className="cards">{shelves.map(f => { const all = show.themes.filter(t => (t.folder ?? '') === f); return <button key={f} className="card" onClick={() => setFolder(f)}><span className="stack">{all.slice(0, 4).map(t => <ThemeThumb key={t.id} t={t} />)}</span><b>{f || 'No folder'}</b><small>{all.length} theme{all.length === 1 ? '' : 's'}</small></button>; })}</div>
-      : <>{!one && <button className="quiet" onClick={() => setFolder(undefined)}>‹ All folders</button>}<div className="cards">{inside.map(t => <button key={t.id} className="card" aria-pressed={t.id === value} onClick={() => set(t.id)}><ThemeThumb t={t} slide={slide} /><b>{t.name}</b></button>)}</div></>}
+  const f = useFind('Find a theme', { focus: true, enter: () => found[0] && set(found[0].id) }), found = f.on ? by.sort(show.themes.filter(t => f.has(t.name, t.folder)), t => t.name) : [];
+  const card = (t: M.Theme) => <button key={t.id} className="card" aria-pressed={t.id === value} onClick={() => set(t.id)}><ThemeThumb t={t} slide={slide} /><b>{t.name}</b>{f.on && t.folder && <small>{t.folder}</small>}</button>;
+  return <div className="theme-grid"><div className="row">{f.box}{by.button}</div>
+    {f.on ? found.length ? <div className="cards">{found.map(card)}</div> : f.none : <>{none && folder === (one ? folders[0] : undefined) && <button className="row-button" aria-pressed={!value} onClick={() => set(undefined)}>{none}</button>}
+    {folder === undefined ? <div className="cards">{shelves.map(f => { const all = show.themes.filter(t => (t.folder ?? '') === f); return <button key={f} className="card" title={rename && f ? 'Right-click to rename it' : undefined} onContextMenu={e => { if (rename && f) { e.preventDefault(); rename(f); } }} onClick={() => setFolder(f)}><span className="stack">{all.slice(0, 4).map(t => <ThemeThumb key={t.id} t={t} />)}</span><b>{f || 'No folder'}</b><small>{all.length} theme{all.length === 1 ? '' : 's'}</small></button>; })}</div>
+      : <>{!one && <div className="row"><button className="quiet" onClick={() => setFolder(undefined)}>‹ All folders</button><b className="grow">{folder || 'No folder'}</b>{rename && folder && <button className="quiet" onClick={() => rename(folder)}>Rename folder…</button>}</div>}<div className="cards">{inside.map(card)}</div></>}</>}
   </div>;
 }
 
@@ -201,5 +216,5 @@ export function TransitionBox({ label, value, set, usual }: { label: string; val
 export function Ask({ title, start = '', ok, onClose, label = 'Name' }: { title: string; start?: string; ok: (v: string) => void; onClose: () => void; label?: string }) {
   const [v, set] = useState(start), go = () => { if (v.trim()) { onClose(); ok(v.trim()); } };
   return <Dialog title={title} onClose={onClose} footer={<><span className="grow" /><button onClick={onClose}>Cancel</button><button className="primary" disabled={!v.trim()} onClick={go}>OK</button></>}>
-    <Field label={label}><input autoFocus value={v} onFocus={e => e.target.select()} onChange={e => set(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go(); }} /></Field></Dialog>;
+    <Field label={label}><input autoFocus data-first value={v} onFocus={e => e.target.select()} onChange={e => set(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go(); }} /></Field></Dialog>;
 }
