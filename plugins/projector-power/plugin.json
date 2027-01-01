@@ -1,0 +1,35 @@
+{
+  "id": "projector-power",
+  "name": "Projector power",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "Stagehand contributors",
+  "description": "Turns projectors on and off over the network, and shows whether each one is on, off, warming up or cooling down.",
+  "license": "Apache-2.0",
+  "network": ["settings"],
+  "settings": [
+    {
+      "id": "projectors",
+      "title": "Projectors",
+      "type": "list",
+      "item": "Projector",
+      "fields": [
+        { "id": "name", "title": "Name", "type": "text", "default": "Projector" },
+        { "id": "host", "title": "Address", "note": "Its address on the network, like 192.0.2.10", "type": "address" },
+        { "id": "kind", "title": "Speaks", "type": "choice", "default": "pjlink", "options": [{ "id": "pjlink", "title": "PJLink (most makes)" }, { "id": "optoma", "title": "Optoma (Telnet)" }] },
+        { "id": "port", "title": "Port", "note": "0 uses the usual one: 4352 for PJLink, 23 for Optoma", "type": "number", "default": 0, "min": 0, "max": 65535 },
+        { "id": "password", "title": "PJLink password", "note": "Only if the projector asks for one", "type": "password" }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "power",
+      "title": "Turn projectors on or off",
+      "fields": [
+        { "id": "power", "title": "Turn", "type": "choice", "default": "on", "options": [{ "id": "on", "title": "On" }, { "id": "off", "title": "Off" }] },
+        { "id": "projector", "title": "Projector", "type": "choice", "from": "projectors", "all": "Every projector", "default": "all" }
+      ]
+    }
+  ]
+}
