@@ -42,6 +42,8 @@ Before version 0.8.0 it was called Church Screens. Settings, libraries, shared f
 
 Displays that sit side by side at the same scale in Windows, with no gap and away from the operator's display, are drawn as one window, so they are always the same frame. A fill and its key are the same pixels in that window. If displays can't share a window, the Screens window says so. Each output can also be delayed to line up with a slower one. Two connectors on an ordinary graphics card still refresh on their own clocks: only a keying card or a card with a sync input locks the cables themselves.
 
+Where one window covers several displays, each frame of a video is copied to all of them at the refresh it is due, so that all frames stay up equally long. NDI feeds are paced by NDI itself.
+
 NDI needs the free NDI Tools installed on the computer. Sound can be sent with it.
 
 ## On a Mac

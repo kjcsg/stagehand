@@ -83,7 +83,7 @@ export function unpremultiply(b: Buffer) {
 
 /** One NDI feed. The last picture is sent again at the frame rate, so receivers never see it stop. */
 export class NdiSender {
-  private lib: Lib; private at: unknown; private timer: ReturnType<typeof setInterval>; private busy = false; private closed = false;
+  private lib: Lib; private at: unknown; private timer?: ReturnType<typeof setTimeout>; private due = 0; private busy = false; private closed = false;
   private pic?: { data: Buffer; w: number; h: number };
   /** The one NDI is reading now. Nothing else holds on to it, and its memory would go to something else when the next comes. */
   private sending?: { data: Buffer };
@@ -92,12 +92,20 @@ export class NdiSender {
     const l = load();
     if (!l) throw new Error(why);
     this.lib = l; this.fps = fps; this.alpha = alpha;
-    this.at = l.create({ p_ndi_name: name, p_groups: null, clock_video: false, clock_audio: false });
+    this.at = l.create({ p_ndi_name: name, p_groups: null, clock_video: true, clock_audio: false });
     if (!this.at) throw new Error(`NDI couldn't start a feed called ${name}. Another one may have that name.`);
-    this.timer = setInterval(() => this.push(), 1000 / fps);
+    this.next();
   }
   /** BGRA pixels, which this keeps. */
   picture(data: Buffer, w: number, h: number) { if (this.alpha) unpremultiply(data); this.pic = { data, w, h }; }
+  // NDI itself holds each frame until its moment, which is far more even than a timer here, so the next is handed over as
+  // soon as it lets go of the last. The due time only holds back a runtime that doesn't wait.
+  private next() {
+    if (this.closed) return;
+    const now = performance.now(), each = 1000 / this.fps, early = this.due - now;
+    if (!this.pic || early > 2 * each) { this.timer = setTimeout(() => this.next(), this.pic ? early - each : 5); return; }
+    this.due = Math.max(this.due, now - each) + each; this.push();
+  }
   private push() {
     const p = this.pic;
     if (!p || this.busy || this.closed) return;
@@ -106,12 +114,12 @@ export class NdiSender {
     this.lib.send.async(this.at, {
       xres: p.w, yres: p.h, FourCC: fourCC(this.alpha ? 'BGRA' : 'BGRX'), frame_rate_N: whole ? this.fps * 1000 : Math.round(this.fps) * 1000, frame_rate_D: whole ? 1000 : 1001,
       picture_aspect_ratio: p.w / p.h, frame_format_type: 1, timecode: SYNTHESIZE, p_data: p.data, line_stride_in_bytes: p.w * 4, p_metadata: null, timestamp: 0n,
-    }, () => { this.busy = false; this.sending = undefined; if (this.closed) this.lib.destroy(this.at); });
+    }, () => { this.busy = false; this.sending = undefined; if (this.closed) this.lib.destroy(this.at); else this.next(); });
   }
   /** Sound, each channel's samples after the last's. */
   sound(rate: number, channels: number, samples: Float32Array) {
     if (this.closed || !this.lib.sendAudio) return;
     this.lib.sendAudio(this.at, { sample_rate: rate, no_channels: channels, no_samples: samples.length / channels, timecode: SYNTHESIZE, p_data: samples, channel_stride_in_bytes: (samples.length / channels) * 4, p_metadata: null, timestamp: 0n });
   }
-  close() { if (this.closed) return; this.closed = true; clearInterval(this.timer); if (!this.busy) this.lib.destroy(this.at); }
+  close() { if (this.closed) return; this.closed = true; clearTimeout(this.timer); if (!this.busy) this.lib.destroy(this.at); }
 }

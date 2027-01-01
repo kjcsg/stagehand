@@ -4,6 +4,7 @@ import type * as M from '../core/model.ts';
 import { courseOf, where } from '../core/playing.ts';
 import { bridge, mediaURL } from './bridge.ts';
 import { leave, route, type Sound } from './mix.ts';
+import { Steady } from '../core/steady.ts';
 export type { Sound };
 
 const NO_COURSE = { from: 0, to: Infinity, long: Infinity, speed: 1, loops: false, rounds: 1, time: Infinity, soft: 0 };
@@ -27,12 +28,14 @@ export class Deck {
   private wire(v: HTMLVideoElement) {
     let gone = false;
     const hear = (n: string, f: () => void) => { v.addEventListener(n, f); this.off.push(() => v.removeEventListener(n, f)); };
-    const frame = (_: number, meta: VideoFrameCallbackMetadata) => { if (gone) return; if (v === this.v) { this.step(meta.mediaTime); if (v === this.v) this.keepTime(meta.mediaTime, meta.expectedDisplayTime); } this.draw(); v.requestVideoFrameCallback(frame); };
+    const frame = (_: number, meta: VideoFrameCallbackMetadata) => { if (gone) return; if (v === this.v) { this.step(meta.mediaTime); if (v === this.v) this.keepTime(meta.mediaTime, meta.expectedDisplayTime + (this.users.size ? this.steady.wait : 0)); }
+      // The one fading in is drawn along with the one that is leaving.
+      if (v === this.v) this.draw(meta.expectedDisplayTime); v.requestVideoFrameCallback(frame); };
     v.requestVideoFrameCallback(frame); this.off.push(() => { gone = true; });
     hear('loadedmetadata', () => { this.course(); if (v === this.v && this.at) this.place(); else if (v !== this.v) v.currentTime = this.c.from; this.onTime(); });
     hear('ended', () => { if (v === this.v && this.on) this.next(); });
     hear('timeupdate', () => { if (v === this.v && !v.videoWidth) this.step(v.currentTime); });
-    hear('error', () => this.onError()); hear('loadeddata', () => this.draw());
+    hear('error', () => this.onError()); hear('loadeddata', () => { if (v === this.v) this.draw(); });
     hear('seeked', () => { if (v === this.v && this.wanted !== undefined) { const t = this.wanted; this.wanted = undefined; v.currentTime = t; } this.draw(); });
   }
 
@@ -125,7 +128,7 @@ export class Deck {
   }
   pause() { this.on = false; this.v.pause(); this.spare?.pause(); this.onTime(); }
   seek(t: number) { this.led = false; this.over = false; this.rest(); this.jump(Math.max(0, Math.min(t, this.duration || t))); this.onTime(); }
-  private jump(t: number) { this.last = t; if (this.v.seeking) this.wanted = t; else this.v.currentTime = t; }
+  private jump(t: number) { this.flush(); this.last = t; if (this.v.seeking) this.wanted = t; else this.v.currentTime = t; }
   private rest() { if (this.spare) { this.spare.pause(); if (this.spare.readyState >= 1) this.spare.currentTime = this.c.from; } }
 
   private step(t: number) {
@@ -163,16 +166,37 @@ export class Deck {
   private watchers = new Set<(t: number) => void>();
   /** Told the time of every frame as it's drawn, for effects that move with the picture. */
   watch(f: (t: number) => void) { this.watchers.add(f); f(this.time); return () => { this.watchers.delete(f); }; }
-  private draw() {
-    if (this.watchers.size) { const t = this.time; this.watchers.forEach(f => f(t)); }
-    const v = this.v, k = this.mix;
+  private tell(t: number) { this.watchers.forEach(f => f(t)); }
+  private draw(due?: number) {
+    const v = this.v, k = this.mix, t = this.time;
     this.level(1 - k);
-    if (v.readyState < 2 || !v.videoWidth) return;
+    if (v.readyState < 2 || !v.videoWidth || !this.users.size) return this.tell(t);
+    if (this.on && due !== undefined) return this.keep(v, k, t, due);
+    // While it plays, its frames come by themselves and in their turn.
+    if (this.on && this.waiting.size) return;
+    this.flush(); this.tell(t);
     for (const c of this.users) this.paint(c, v, k);
   }
-  private paint(c: HTMLCanvasElement, v: HTMLVideoElement, k: number) {
+
+  // The page hears of a new frame sometimes early and sometimes a moment late. Drawn at once, some frames would stay up
+  // for three refreshes of the display and others for one, which shows as a stutter, and a slower display misses some of
+  // them altogether. So each is copied aside when it comes and drawn at the refresh it is due, one later than it could be.
+  private steady = new Steady(); private waiting = new Map<number, { c: HTMLCanvasElement; t: number }>(); private spares: HTMLCanvasElement[] = []; private tick?: number;
+  private keep(v: HTMLVideoElement, k: number, t: number, due: number) {
+    const c = this.spares.pop() ?? document.createElement('canvas'); this.paint(c, v, k);
+    const n = this.steady.add(due); this.waiting.set(n, { c, t });
+    this.tick ??= requestAnimationFrame(this.turn);
+  }
+  private turn = (now: number) => {
+    this.tick = this.on || this.waiting.size ? requestAnimationFrame(this.turn) : undefined;
+    const { show, drop } = this.steady.at(now), x = show === undefined ? undefined : this.waiting.get(show);
+    if (x) { this.tell(x.t); for (const c of this.users) this.paint(c, x.c, 0); }
+    for (const n of show === undefined ? drop : [...drop, show]) { const y = this.waiting.get(n); if (y) this.spares.push(y.c); this.waiting.delete(n); }
+  };
+  private flush() { this.steady.clear(); for (const x of this.waiting.values()) this.spares.push(x.c); this.waiting.clear(); }
+  private paint(c: HTMLCanvasElement, v: HTMLVideoElement | HTMLCanvasElement, k: number) {
     // The blurred copy behind a picture needs few pixels.
-    const small = c.dataset.small ? Math.min(1, 240 / v.videoWidth) : 1, w = Math.round(v.videoWidth * small), h = Math.round(v.videoHeight * small);
+    const W = v instanceof HTMLVideoElement ? v.videoWidth : v.width, H = v instanceof HTMLVideoElement ? v.videoHeight : v.height, small = c.dataset.small ? Math.min(1, 240 / W) : 1, w = Math.round(W * small), h = Math.round(H * small);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const g = c.getContext('2d')!;
     g.globalAlpha = 1; g.globalCompositeOperation = 'copy'; g.drawImage(v, 0, 0, w, h); g.globalCompositeOperation = 'source-over';
@@ -193,5 +217,5 @@ export class Deck {
   private level(k: number) { const full = Math.min(1, Math.max(0, (this.m.adjust?.volume ?? 1) * (this.sound?.volume ?? 1))); const set = (v: HTMLVideoElement, to: number) => { if (Math.abs(v.volume - to) > 0.0005) v.volume = to; }; set(this.v, full * k); if (this.spare) set(this.spare, full * (1 - k)); }
 
   private drop(v: HTMLVideoElement) { v.pause(); leave(v); v.removeAttribute('src'); v.load(); }
-  release(keep = false) { this.off.forEach(f => f()); this.on = false; this.onEnd = this.onTime = this.onError = () => {}; if (this.spare) this.drop(this.spare); if (!keep) this.drop(this.v); }
+  release(keep = false) { this.off.forEach(f => f()); this.on = false; if (this.tick !== undefined) cancelAnimationFrame(this.tick); this.flush(); this.spares = []; this.onEnd = this.onTime = this.onError = () => {}; if (this.spare) this.drop(this.spare); if (!keep) this.drop(this.v); }
 }
