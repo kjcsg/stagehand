@@ -1,0 +1,169 @@
+{
+  "plugins": [
+    {
+      "spec": {
+        "id": "live-webhook",
+        "name": "Live webhook",
+        "version": "1.0.0",
+        "api": 1,
+        "author": "Stagehand contributors",
+        "description": "Tells another program, such as Node-RED or Home Assistant, each time another song or slide goes live.",
+        "license": "Apache-2.0",
+        "network": [
+          "settings"
+        ],
+        "show": "read",
+        "settings": [
+          {
+            "id": "url",
+            "type": "address",
+            "title": "Web address",
+            "note": "Where to send it, like http://192.0.2.10:1880/stagehand"
+          },
+          {
+            "id": "when",
+            "type": "choice",
+            "title": "Send",
+            "options": [
+              {
+                "id": "song",
+                "title": "When another song or presentation goes live"
+              },
+              {
+                "id": "slide",
+                "title": "On every slide"
+              }
+            ]
+          },
+          {
+            "id": "words",
+            "type": "switch",
+            "title": "Send the words on the slide too",
+            "default": false
+          }
+        ],
+        "actions": [
+          {
+            "id": "send",
+            "title": "Send a note",
+            "fields": [
+              {
+                "id": "text",
+                "type": "text",
+                "title": "Note"
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "main.js": "7e082f0a8a4beaa9ff363cb4d9b2c140ab53e2e37ff721bc2df9e8c86bc1db95",
+        "plugin.json": "982f347face9fc1ccda536e810b4dcca6af5777f0985389bf983e082daec5933"
+      }
+    },
+    {
+      "spec": {
+        "id": "projector-power",
+        "name": "Projector power",
+        "version": "1.0.0",
+        "api": 1,
+        "author": "Stagehand contributors",
+        "description": "Turns projectors on and off over the network, and shows whether each one is on, off, warming up or cooling down.",
+        "license": "Apache-2.0",
+        "network": [
+          "settings"
+        ],
+        "settings": [
+          {
+            "id": "projectors",
+            "title": "Projectors",
+            "type": "list",
+            "item": "Projector",
+            "fields": [
+              {
+                "id": "name",
+                "title": "Name",
+                "type": "text",
+                "default": "Projector"
+              },
+              {
+                "id": "host",
+                "title": "Address",
+                "note": "Its address on the network, like 192.0.2.10",
+                "type": "address"
+              },
+              {
+                "id": "kind",
+                "title": "Speaks",
+                "type": "choice",
+                "default": "pjlink",
+                "options": [
+                  {
+                    "id": "pjlink",
+                    "title": "PJLink (most makes)"
+                  },
+                  {
+                    "id": "optoma",
+                    "title": "Optoma (Telnet)"
+                  }
+                ]
+              },
+              {
+                "id": "port",
+                "title": "Port",
+                "note": "0 uses the usual one: 4352 for PJLink, 23 for Optoma",
+                "type": "number",
+                "default": 0,
+                "min": 0,
+                "max": 65535
+              },
+              {
+                "id": "password",
+                "title": "PJLink password",
+                "note": "Only if the projector asks for one",
+                "type": "password"
+              }
+            ]
+          }
+        ],
+        "actions": [
+          {
+            "id": "power",
+            "title": "Turn projectors on or off",
+            "fields": [
+              {
+                "id": "power",
+                "title": "Turn",
+                "type": "choice",
+                "default": "on",
+                "options": [
+                  {
+                    "id": "on",
+                    "title": "On"
+                  },
+                  {
+                    "id": "off",
+                    "title": "Off"
+                  }
+                ]
+              },
+              {
+                "id": "projector",
+                "title": "Projector",
+                "type": "choice",
+                "from": "projectors",
+                "all": "Every projector",
+                "default": "all"
+              }
+            ]
+          }
+        ]
+      },
+      "files": {
+        "main.js": "d7e790ef1e11c746ae9a423b258888bc435ca78f69a2aab710a22d985a65c17b",
+        "plugin.json": "d5b2b85744bd15c38642e24c3e9dc201a9c39d2c59a2eabe31528f10c6fe8a44",
+        "projector.js": "5d35f97823b6c0de4f894e7039e4aa2dec826c4a8f3054003d8085df96b6c908"
+      }
+    }
+  ]
+}

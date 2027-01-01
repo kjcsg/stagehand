@@ -9,6 +9,7 @@
 
 ## Next
 
+- [ ] Plugins that draw on the screens, and that add songs
 - [ ] Formatting for part of the words in a box: bold, color, raised and lowered
 - [ ] ProPresenter text margins and line options: which side or choice each number means isn't known yet
 - [ ] Reversed and blurred letters appear only once a fade has ended
@@ -23,6 +24,7 @@
 
 ## To check on real equipment and accounts
 
+- [ ] Plugins: one added from the list on GitHub, and projectors turned on and off with it
 - [ ] Rooms on a real shared folder: several, each from its own computer, and one opened from another computer. Restarting into another room on Windows and on a Mac
 - [ ] Key and fill on a real switcher, frame for frame
 - [ ] The upper third on the left and right LED walls, spread to their shape

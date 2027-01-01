@@ -21,8 +21,8 @@ export interface FullApp {
     move(from: string, to: string, copy: boolean): Promise<void>; trash(file: string): Promise<void>; run(command: string, folder: string | undefined, seconds: number): Promise<string>;
   };
 }
-/** Not for the AI, whatever it was given: its own permissions, the keys, and its own chat. */
-export const closed = (name: string) => /^(ai[A-Z]|setKey$|state$|musicClock$|keepStill$|learn$)/.test(name);
+/** Not for the AI, whatever it was given: its own permissions, the keys, its own chat, and letting a plugin in or switching one on. */
+export const closed = (name: string) => /^(ai[A-Z]|setKey$|state$|musicClock$|keepStill$|learn$|plugin(Add|Get|On)$)/.test(name);
 
 const KEEP = 'What is given is laid over what is there, and null takes a field away. In a list of things with ids, the ones given by id are changed, ones without an id are added, and the rest stay. {"id": "…", "remove": true} takes one out. A list further in is replaced as a whole.';
 /** A list with some of its things changed, added or taken out. */

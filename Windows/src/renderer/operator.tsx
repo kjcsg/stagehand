@@ -1,4 +1,5 @@
 // The operator's window: services and library on the left, slides in the middle, what is live on the right.
+import { usePlugins } from '../core/plugins.ts';
 import { command, copies, CTRL, MAC } from '../core/platform.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -64,9 +65,9 @@ function App() {
   const sizes = useSizes(), doMenu = useRef((_: string) => {}), jump = useRef((_: string): boolean => false), clip = useRef((_: 'c' | 'v'): boolean => false), copied = useRef<M.PlaylistItem>(undefined), copiedSlides = useRef<M.Slide[]>(undefined), [chosen, setChosen] = useState<SlideRef[]>([]), lastPick = useRef<SlideRef>(undefined);
 
   useEffect(() => {
-    const off = bridge.onPatch(p => { if (p.say) say(p.say); if (p.menu) doMenu.current(p.menu); else setS(x => (x ? apply(x, p) : x)); });
+    const off = bridge.onPatch(p => { if (p.say) say(p.say); if (p.menu) doMenu.current(p.menu); else setS(x => (x ? apply(x, p) : x)); if (p.plugins) usePlugins(p.plugins); });
     void call('state').then(x => {
-      setS(x);
+      setS(x); usePlugins(x.plugins);
       // Opens where it was left. The first time, on the next service coming up, else the latest.
       const was = lastPlace(); if (was && ('service' in was ? x.show.playlists.some(p => p.id === was.service) : x.presentations.some(p => M.folderOf(p) === was.folder) || x.show.folders?.includes(was.folder))) return setPlace(was);
       const day = new Date(); day.setHours(0, 0, 0, 0);

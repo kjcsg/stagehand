@@ -1,0 +1,19 @@
+{
+  "id": "live-webhook",
+  "name": "Live webhook",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "Stagehand contributors",
+  "description": "Tells another program, such as Node-RED or Home Assistant, each time another song or slide goes live.",
+  "license": "Apache-2.0",
+  "network": ["settings"],
+  "show": "read",
+  "settings": [
+    { "id": "url", "type": "address", "title": "Web address", "note": "Where to send it, like http://192.0.2.10:1880/stagehand" },
+    { "id": "when", "type": "choice", "title": "Send", "options": [{ "id": "song", "title": "When another song or presentation goes live" }, { "id": "slide", "title": "On every slide" }] },
+    { "id": "words", "type": "switch", "title": "Send the words on the slide too", "default": false }
+  ],
+  "actions": [
+    { "id": "send", "title": "Send a note", "fields": [{ "id": "text", "type": "text", "title": "Note" }] }
+  ]
+}

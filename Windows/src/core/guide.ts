@@ -54,6 +54,8 @@ Settings, Updates, Open the folder. The log says what the app did and when; cras
 Settings, Backups. One is made each day before the first change and kept for two weeks. Media isn't in them.
 ## Remote, MIDI, OSC and lights
 Settings, Network has a remote for phones and tablets, a stage view in a browser, and text and OSC commands for programs like Companion. Settings, Devices has MIDI, teaching a pedal or key what to do, and Obsidian Onyx. All are off until turned on.
+## Plugins
+Settings, Plugins. A plugin is made by someone else and adds to what the app can do, such as turning projectors on and off. See the list shows those on GitHub, and Choose adds one from a zip file. The person is told what a plugin may do and has to agree. What it does is then under Add an action for macros and slides, and in Controls, and what it shows is in the Plugins tab beside Macros. Its settings are under Set up, where its log is too. Plugins belong to the computer and aren't synced. Only the person can add one or turn it on.
 ## Cameras and NDI in
 Settings, Inputs shows cameras, capture cards and NDI sources, and puts them in the media list. One that is plugged in can also be chosen wherever a picture is chosen, under Cameras: on a layer of a slide or theme, or in a picture box on an overlay. To show a baptism on the LED walls, make a slide and choose the camera on its LED layer.
 ## Sound

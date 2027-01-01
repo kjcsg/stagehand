@@ -11,7 +11,8 @@ const TYPES: Record<string, string> = {
   mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac', opus: 'audio/ogg',
 };
 
-export const registerScheme = () => protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
+/** Both have to be said at once, before anything opens. `plugin` is for ./plugins.ts. */
+export const registerScheme = () => protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }, { scheme: 'plugin', privileges: { standard: true, secure: true } }]);
 
 export function serveMedia(resolve: (p: string) => Promise<string | undefined>, playable: (file: string) => Promise<string | undefined>, still: (id: string) => string | undefined) {
   protocol.handle('media', async req => {
