@@ -23,6 +23,7 @@ Before version 0.8.0 it was called Church Screens. Settings, libraries, shared f
 - A settings window with test pictures, a copyright line, section colors and keys, slide labels, missing and unused media, media used from outside the library, and a copy of the whole library
 - Bibles: King James inside, free ones to download, and ESV and API.Bible with your own key
 - Songs pasted or dropped in as a lyrics sheet, and services from Planning Center with your own token
+- Slide pictures made ready ahead of time, with their progress, and a clear mark on slides and songs whose media is missing (`src/renderer/ready.ts`)
 - SongSelect and MultiTracks in a window of their own: what you download there by hand goes straight into the library
 - A remote for phones and tablets, MIDI, OSC, and commands to Obsidian Onyx. All off until turned on in Settings
 - Cameras, capture cards and NDI as inputs, playlists of music, sound routing and delay, and corner pin and color for each output

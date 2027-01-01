@@ -490,7 +490,7 @@ function handleCommands() {
       const f = await fs.promises.open(file);
       try { return await frameRate(async (at, n) => { const b = Buffer.alloc(n), r = await f.read(b, 0, n, at); return b.subarray(0, r.bytesRead); }, (await f.stat()).size); } catch { return undefined; } finally { await f.close(); }
     },
-    missingMedia: async () => { extra = undefined; const l = [...new Set(mediaIn(everything()).map(m => m.path))], at = await each(l, find); return l.filter((_, i) => !at[i]).sort(); },
+    missingMedia: async () => { extra = undefined; const l = filesIn(everything()), at = await each(l, find); return l.filter((_, i) => !at[i]).sort(); },
     still: (p, at) => stills.look(p, at), keepStill: (id, b) => stills.keep(id, b),
     farMedia: async () => (await far()).map(x => x.p).sort(),
     bringMedia: async () => {

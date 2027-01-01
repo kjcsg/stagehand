@@ -177,3 +177,10 @@ dialog[aria-label="AI"] { width: 540px; } .ai .row button { white-space: nowrap;
 .align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 5px; } .align button { padding: 5px 4px; }
 /* Selected words would be dragged by the browser instead of the thing they are on. */
 .edit-area, .editor .layer-item { user-select: none; -webkit-user-select: none; }
+.lost { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px; text-align: center; background: rgb(42 20 22 / .93); color: #ffd9d3; border: 2px solid var(--live); container-type: size; overflow: hidden; }
+.lost b { display: grid; place-items: center; width: 46cqh; height: 46cqh; border-radius: 50%; background: var(--live); color: #fff; font-size: 36cqh; font-weight: 800; line-height: 1; flex-shrink: 0; } .lost strong { font-size: max(11px, 11cqh); line-height: 1.15; } .lost small { font-size: max(9px, 7.5cqh); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
+.lost-mark { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--live); color: #fff; font-size: 11px; font-weight: 800; margin-left: 6px; flex-shrink: 0; vertical-align: -2px; }
+.ready { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); } .ready progress, .prep progress { accent-color: var(--accent); height: 8px; width: 110px; } .prep progress { width: 100%; } .ready.gone { color: var(--bad); }
+.media-thumb .missing b { font-size: 2em; margin: 0; }
+/* Pointing at the slide shows what is under the mark. */
+.lost { transition: opacity .15s; } .slide:hover .lost { opacity: .12; }

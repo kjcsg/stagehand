@@ -12,7 +12,8 @@ import { typesItself, undoHere } from './undo.tsx';
 import { mixOf } from '../core/mix.ts';
 import { bridge, call } from './bridge.ts';
 import { moved, pasted, taken, type SlideRef, type Spot } from '../core/slides.ts';
-import { Block, dark, sideOf, type BlockActions } from './block.tsx';
+import { easeOff, lookAgain, prepare, useReady } from './ready.ts';
+import { Block, dark, LostMark, sideOf, type BlockActions } from './block.tsx';
 import { ChordsTab } from './chords.tsx';
 import { Details, NewSong, Scripture, Themes } from './dialogs.tsx';
 import { Editor } from './editor.tsx';
@@ -118,6 +119,11 @@ function App() {
     if (parts.some(Boolean)) say(parts.filter(Boolean).join(' '));
   };
   const came = (s as Patch | undefined)?.arrived; useEffect(() => { if (came) report(came); }, [came]);
+  // Everything's small pictures are made ahead of time, a moment after the library opens or changes.
+  const openList = s && 'service' in place ? s.show.playlists.find(q => q.id === place.service) : undefined;
+  useEffect(() => { if (!s) return; const t = setTimeout(() => prepare(s.show, s.presentations, openList), 1500); return () => clearTimeout(t); }, [s?.show, s?.presentations, openList?.id]);
+  const playing = !!s && ([s.live.media, s.live.slide, s.live.announcement].some(Boolean)); useEffect(() => easeOff(playing), [playing]);
+  useEffect(() => { let last = 0; const f = () => { if (Date.now() - last > 10_000) { last = Date.now(); lookAgain(); } }; addEventListener('focus', f); return () => removeEventListener('focus', f); }, []);
   // A question from the AI is never left behind a closed window.
   const asked = s?.ai.ask?.id; useEffect(() => { if (asked) show('ai'); }, [asked]);
   doMenu.current = what => {
@@ -285,7 +291,7 @@ function App() {
     putSlides(e, { pid: p.id, id: x.slide.id, after: sideOf(e) });
   };
   const inFolder = 'folder' in place ? songSort.sort(s.presentations.filter(x => M.folderOf(x) === place.folder), x => x.name, x => x.modified) : [];
-  const song = (x: M.Presentation) => <button key={x.id} draggable onDragStart={e => e.dataTransfer.setData('text/pid', x.id)} className={`${sel?.pid === x.id && !sel.item ? 'picked' : ''} ${live?.presentationID === x.id || ann?.presentationID === x.id ? 'live' : ''}`} onClick={() => open({ pid: x.id })} onContextMenu={e => popup(e, songMenu(x))}>{x.name}{find && <small>{M.folderOf(x)}</small>}</button>;
+  const song = (x: M.Presentation) => <button key={x.id} draggable onDragStart={e => e.dataTransfer.setData('text/pid', x.id)} className={`${sel?.pid === x.id && !sel.item ? 'picked' : ''} ${live?.presentationID === x.id || ann?.presentationID === x.id ? 'live' : ''}`} onClick={() => open({ pid: x.id })} onContextMenu={e => popup(e, songMenu(x))}>{x.name}<LostMark x={x} />{find && <small>{M.folderOf(x)}</small>}</button>;
   const over = (e: DragEvent) => { if (['text/pid', 'text/item'].some(t => e.dataTransfer.types.includes(t))) { e.preventDefault(); if (e.dataTransfer.types.includes('text/item')) e.dataTransfer.dropEffect = copies(e) ? 'copy' : 'move'; } };
   const toggle = (k: string) => setShut(l => (l.includes(k) ? l.filter(x => x !== k) : [...l, k]));
 
@@ -297,7 +303,7 @@ function App() {
     <header className="top"><strong>Stagehand</strong>
       {s.rooms.list.length > 0 && <button className="room" title="Room" onClick={e => popup(e, [...s.rooms.list.map(r => ({ title: r.name, on: r.id === s.rooms.now, run: () => { if (r.id !== s.rooms.now) { say(`Opening ${r.name}…`); void call('roomOpen', r.id); } } })), { title: 'Rooms…', run: () => { setPage('Rooms'); show('settings'); } }])}>{s.rooms.list.find(r => r.id === s.rooms.now)?.name} ▾</button>}
       <button onClick={() => setModal('new')}>New</button><button onClick={e => popup(e, [{ title: 'Songs and slides…', run: () => void importSongs() }, { title: 'From ProPresenter…', run: () => setModal('pro') }, { title: 'From Planning Center…', run: () => setModal('plan') }, { title: 'From SongSelect…', run: () => void call('songWindow', 'songselect') }, { title: 'From MultiTracks…', run: () => void call('songWindow', 'multitracks') }])}>Import ▾</button><button onClick={() => setModal('bible')}>Scripture</button><button onClick={() => setModal('themes')}>Themes</button><button onClick={() => setModal({ stage: undefined })}>Stage</button><button className={s.ai.busy ? 'busy' : ''} onClick={() => show('ai')}>AI</button>
-      <span className="grow" />
+      <span className="grow" /><Prepared open={() => { setPage('Media'); show('settings'); }} />
       <button disabled={!s.canUndo} onClick={() => void call('undo')}>Undo</button><button disabled={!s.canRedo} onClick={() => void call('redo')}>Redo</button><button onClick={() => show('settings')}>Settings</button>
       <OutputsMenu s={s} outputs={() => show('screens')} looks={() => show('looks')} stage={() => setModal({ stage: undefined })} /></header>
     {(s.library.readOnly || problem) && <div className={s.library.readOnly ? 'banner bad' : 'banner'} role="status">{s.library.readOnly && 'Changes are not being saved: this library was opened without saving. '}{problem}</div>}
@@ -320,7 +326,7 @@ function App() {
               const drag = { draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData('text/item', i.id); e.dataTransfer.effectAllowed = 'copyMove'; }, onDragOver: over, onDrop: (e: DragEvent) => drop(e, n) }, color: MenuItem = { title: 'Color', items: colors(c => on({ color: c }), i.color) };
               if (title !== undefined) return <li key={i.id} {...drag} className="heading" style={i.color && { background: M.css({ ...i.color, a: 0.42 }), borderLeftColor: M.css(i.color) }} onContextMenu={e => popup(e, [color, ...(i.kind.placeholder ? [{ title: 'Put a presentation here', items: az(folders).map(f => ({ title: f, items: az(s.presentations.filter(x => M.folderOf(x) === f)).map(x => ({ title: x.name, run: () => on({ kind: { presentation: { _0: x.id } } }) })) })) }] : []), { title: 'Add a heading after', run: () => editItems(l => l.flatMap(y => (y.id === i.id ? [y, M.header('New heading')] : [y]))) }, twice, out])}><Name className="plain" label="Heading" value={title} set={v => on({ kind: i.kind.header ? { header: { _0: v } } : { placeholder: { _0: v } } })} /></li>;
               if (i.kind.media) return <li key={i.id} {...drag} onContextMenu={e => popup(e, [twice, out])}><button onClick={() => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } })}>▶ {M.mediaName(i.kind.media._0)}</button></li>;
-              return <li key={i.id} {...drag} onContextMenu={e => popup(e, [...(x ? [{ title: 'Go live from the top', run: () => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } }) }, { title: 'This item is called…', run: () => setAsk({ title: 'Name in this service', start: i.label ?? x.name, ok: v => on({ label: v === x.name ? undefined : v }) }) }, twice, { title: 'Duplicate as a separate presentation', run: () => apart(i, x) }] : [twice]), color, out])}><button style={i.color && { background: M.css({ ...i.color, a: 0.22 }) }} className={`${sel?.item === i.id ? 'picked' : ''} ${onAir ? 'live' : ''}`} disabled={!x} onClick={() => open({ pid: pid!, playlist: pl.id, item: i.id })}>{i.label ?? x?.name ?? 'Missing presentation'}</button></li>;
+              return <li key={i.id} {...drag} onContextMenu={e => popup(e, [...(x ? [{ title: 'Go live from the top', run: () => perform({ triggerPlaylistItem: { playlist: pl.id, item: n, slide: 0 } }) }, { title: 'This item is called…', run: () => setAsk({ title: 'Name in this service', start: i.label ?? x.name, ok: v => on({ label: v === x.name ? undefined : v }) }) }, twice, { title: 'Duplicate as a separate presentation', run: () => apart(i, x) }] : [twice]), color, out])}><button style={i.color && { background: M.css({ ...i.color, a: 0.22 }) }} className={`${sel?.item === i.id ? 'picked' : ''} ${onAir ? 'live' : ''}`} disabled={!x} onClick={() => open({ pid: pid!, playlist: pl.id, item: i.id })}>{i.label ?? x?.name ?? 'Missing presentation'}{x && <LostMark x={x} />}</button></li>;
             })}</ol></>}</section><Divider of="left" name="Library width" measure=".left" set={sizes.set} /></aside>
 
     <main>{view !== 'Slides' && p ? <><div className="row bar"><h1>{p.name}</h1><Tabs value={view} set={setView} options={VIEWS} /><span className="grow" /></div>{view === 'Words' ? <WordsTab key={p.id} p={p} show={lib} edit={slide => setModal({ slide })} /> : <ChordsTab key={p.id} p={p} />}</>
@@ -356,4 +362,11 @@ function App() {
   </div></ClockOf>;
 }
 
+/** How far the slide pictures have got, as they are made ready, and afterwards what is missing. */
+function Prepared({ open }: { open: () => void }) {
+  const r = useReady(), gone = r.missing.size, n = gone + r.bad.size, [done, setDone] = useState(false), was = useRef(false);
+  useEffect(() => { if (r.busy) { was.current = true; return; } if (!was.current) return; was.current = false; setDone(true); const t = setTimeout(() => setDone(false), 5000); return () => clearTimeout(t); }, [r.busy]);
+  if (r.busy) return <button className="quiet ready" role="status" title="Small copies of every picture and video are being made, so that any service opens at once" onClick={open}><progress max={r.total} value={r.done} />Preparing slides {r.done.toLocaleString()} of {r.total.toLocaleString()}</button>;
+  return <>{done && !n && <span className="ready" role="status">✓ All slides ready</span>}{n > 0 && <button className="quiet ready gone" title="Show which" onClick={open}><span className="lost-mark">!</span>{n} media file{n === 1 ? '' : 's'} {!gone ? "can't be shown" : r.bad.size ? "missing or can't be shown" : 'missing'}</button>}</>;
+}
 createRoot(document.getElementById('root')!).render(<App />);

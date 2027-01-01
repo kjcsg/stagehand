@@ -7,7 +7,7 @@ import { bridge, mediaURL } from './bridge.ts';
 import { Deck, type Sound } from './deck.ts';
 import { Camera, NDI } from './feeds.tsx';
 import { Stenciled, stencil } from './paint.tsx';
-import { useStill } from './stills.ts';
+import { momentOf, useStill } from './stills.ts';
 import { LiveOne } from './things.tsx';
 import { Fit, Scrolling, V, Words, type Clock } from './words.tsx';
 
@@ -71,7 +71,7 @@ export function Framed({ m, back, children }: { m: M.MediaRef; back?: (s: CSSPro
 
 /** A picture, video or color filling its frame. A live video follows the clock, so every screen shows the same moment. */
 export const Media = memo(function Media({ m, live, small, play, startedAt, pausedAt, sound, clock }: { m: M.MediaRef; live: boolean; /** Shown small, in a list. */ small?: boolean; clock?: string; play?: string; startedAt?: number; pausedAt?: number; sound?: Sound }) {
-  const a = m.adjust ?? {}, ref = useRef<HTMLVideoElement>(null), [bad, setBad] = useState(false), deck = useRef<Deck>(undefined), src = mediaURL(m.path), at = m.thumbAt ?? (a.inPoint ?? 0) + 0.5;
+  const a = m.adjust ?? {}, ref = useRef<HTMLVideoElement>(null), [bad, setBad] = useState(false), deck = useRef<Deck>(undefined), src = mediaURL(m.path), at = momentOf(m);
   const tiny = (useContext(Small) || !!small) && !live && (m.kind === 'image' || m.kind === 'video'), still = useStill(m, at, tiny);
   useEffect(() => setBad(false), [m.path]);
   // One screen on its own plays the video itself; copying it is only for sharing, soft loops and the blurred copy.
@@ -87,7 +87,7 @@ export const Media = memo(function Media({ m, live, small, play, startedAt, paus
   if (live && m.kind === 'ndi') return <NDI m={m} sound={sound} />;
   if (m.kind === 'camera' || m.kind === 'ndi') return <div className="fill input"><span>◉</span>{M.mediaName(m)}</div>;
   // A missing file is black in the room and named in the operator's previews.
-  if (bad || still.missing || (m.kind !== 'image' && m.kind !== 'video')) return live ? null : <div className="fill missing">{bad || still.missing ? 'Missing: ' : ''}{M.mediaName(m)}</div>;
+  if (bad || still.missing || (m.kind !== 'image' && m.kind !== 'video')) return live ? null : (bad || still.missing ? <Gone name={M.mediaName(m)} why={still.missing ? undefined : 'Media missing or can’t be shown'} /> : <div className="fill missing">{M.mediaName(m)}</div>);
   if (drawn) return <Drawn m={m} play={play} startedAt={startedAt} pausedAt={pausedAt} clock={clock} sound={sound} bad={() => setBad(true)} />;
   if (tiny && !still.whole) return still.src ? <Framed m={m} back={a.blurFill ? s => <img src={still.src} style={s} draggable={false} /> : undefined}>{s => <img src={still.src} style={s} onError={() => setBad(true)} draggable={false} />}</Framed> : null;
   const pic = (s: CSSProperties) => (m.kind === 'image' ? <img src={src} style={s} onError={() => setBad(true)} draggable={false} />
@@ -95,10 +95,15 @@ export const Media = memo(function Media({ m, live, small, play, startedAt, paus
   return <Framed m={m} back={a.blurFill ? pic : undefined}>{pic}</Framed>;
 });
 
+/** In place of media that isn't there: a mark to find it by, never on a screen in the room. */
+const Gone = ({ name, why = 'Media missing' }: { name: string; why?: string }) => <div className="fill missing"><b>!</b><span>{why}</span><small>{name}</small></div>;
+
 /** A picture placed on a slide. */
 function Picture({ path, live }: { path: string; live: boolean }) {
-  const tiny = useContext(Small) && !live, s = useStill({ id: path, path, kind: 'image', loop: false, muted: true }, 0, tiny), src = tiny && !s.whole && !s.missing ? s.src : mediaURL(path);
-  return src ? <img src={src} className="fill" style={{ objectFit: 'contain' }} draggable={false} /> : null;
+  const tiny = useContext(Small) && !live, s = useStill({ id: path, path, kind: 'image', loop: false, muted: true }, 0, tiny), src = tiny && !s.whole && !s.missing ? s.src : mediaURL(path), [bad, setBad] = useState(false);
+  useEffect(() => setBad(false), [path]);
+  if (!live && (bad || s.missing)) return <Gone name={path.split(/[\\/]/).pop()!} why={s.missing ? undefined : 'Media missing or can’t be shown'} />;
+  return src ? <img src={src} className="fill" style={{ objectFit: 'contain' }} onError={() => setBad(true)} draggable={false} /> : null;
 }
 
 function Shape({ e }: { e: M.SlideElement }) {
