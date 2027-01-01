@@ -33,7 +33,7 @@ function pjlink(stagehand, p, body) {
     if (/^PJLINK ERRA/i.test(said)) throw new Error("it didn't accept the PJLink password");
     const r = /^%1POWR=(.+)$/i.exec(said)?.[1].trim().toUpperCase();
     if (r === undefined) throw new Error(`it answered "${said.slice(0, 40)}"`);
-    if (PJ_ERRORS[r]) throw new Error(PJ_ERRORS[r]);
+    if (PJ_ERRORS[r]) throw Object.assign(new Error(PJ_ERRORS[r]), { later: r === 'ERR3' });
     return r;
   });
 }
@@ -48,7 +48,7 @@ function optoma(stagehand, p, command, want) {
       all += text;
       // Some send the command back first.
       const said = all.replaceAll(command, ' '), hit = want.exec(said);
-      if (hit) end(ok, hit[1]); else if (/(^|[\s>])F(?=\s|$)/.test(said)) end(no, new Error("it didn't accept that. It may still be warming up or cooling down"));
+      if (hit) end(ok, hit[1]); else if (/(^|[\s>])F(?=\s|$)/.test(said)) end(no, Object.assign(new Error("it didn't accept that. It may still be warming up or cooling down"), { later: true }));
     };
     line.send(command + '\r');
   }));
