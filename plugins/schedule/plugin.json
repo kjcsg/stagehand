@@ -1,0 +1,28 @@
+{
+  "id": "schedule",
+  "name": "Schedule",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "Stagehand contributors",
+  "description": "Runs macros and other commands at the days and times you set, such as turning the projectors on before a service.",
+  "license": "Apache-2.0",
+  "show": "run",
+  "settings": [
+    {
+      "id": "times",
+      "type": "list",
+      "title": "Times",
+      "item": "Time",
+      "fields": [
+        { "id": "on", "type": "switch", "title": "On", "default": true },
+        { "id": "name", "type": "text", "title": "Name", "default": "" },
+        { "id": "day", "type": "choice", "title": "Day", "default": "0", "options": [
+          { "id": "0", "title": "Sundays" }, { "id": "1", "title": "Mondays" }, { "id": "2", "title": "Tuesdays" }, { "id": "3", "title": "Wednesdays" }, { "id": "4", "title": "Thursdays" }, { "id": "5", "title": "Fridays" }, { "id": "6", "title": "Saturdays" },
+          { "id": "week", "title": "Monday to Friday" }, { "id": "all", "title": "Every day" }
+        ] },
+        { "id": "time", "type": "text", "title": "Time", "note": "Like 7:30 am or 19:30, by this computer's clock" },
+        { "id": "run", "type": "text", "title": "What to run", "note": "A macro's name, or a command from the list in Settings, Network, like: look Worship" }
+      ]
+    }
+  ]
+}

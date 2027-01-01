@@ -86,3 +86,10 @@ test('a slide goes on when its video ends, however it is held or moved, or when 
   s[0].media = video({ adjust: { end: 'clear' } }); await live.perform({ clearAll: {} }); await fire(0); await wait(370); live.mediaEnded('v'); await wait(80); assert.equal(at(), 1);
   s[2].afterMedia = true; s[2].audio = song; await fire(2); live.audioEnded('x'); assert.equal(at(), 2); live.audioEnded('a'); assert.equal(at(), 3);
 });
+
+test('the library keeps its order of screens, whatever order a computer has its outputs in', () => {
+  const sc = (id: string) => ({ id, name: id, role: 'audience', output: { none: {} }, enabled: true, width: 1920, height: 1080 }) as never, out = (id: string, ...ids: string[]) => ({ id, name: id, kind: 'window', on: true, width: 1920, height: 1080, fps: 60, keying: 'none', regions: ids.map((x, i) => ({ screenID: x, name: x, x: i * 100, y: 0, w: 1920, h: 1080 })) }) as never;
+  const show = { screens: ['a', 'b', 'c'].map(sc), looks: [] };
+  assert.deepEqual(settle(show, [out('o3', 'c'), out('o1', 'a')]).screens.map(x => x.id), ['a', 'b', 'c']);
+  assert.deepEqual(settle(show, [out('o1', 'a', 'new'), out('o2', 'b'), out('o3', 'c')]).screens.map(x => x.id), ['a', 'new', 'b', 'c']);
+});

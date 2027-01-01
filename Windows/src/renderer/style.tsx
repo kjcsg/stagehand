@@ -8,6 +8,8 @@ import { MediaPicker } from './pickmedia.tsx';
 
 const FONTS = MAC ? ['Figtree', 'American Typewriter', 'Arial', 'Avenir', 'Avenir Next', 'Baskerville', 'Didot', 'Futura', 'Georgia', 'Gill Sans', 'Helvetica', 'Helvetica Neue', 'Impact', 'Optima', 'Palatino', 'Times New Roman', 'Trebuchet MS', 'Verdana'] : ['Figtree', 'Arial', 'Bahnschrift', 'Calibri', 'Cambria', 'Candara', 'Century Gothic', 'Constantia', 'Franklin Gothic Medium', 'Garamond', 'Georgia', 'Impact', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana'];
 let found: string[] | undefined;
+/** The fonts of this computer, once they are known. */
+export function useFonts() { useFontList(); return found; }
 export function useFontList() {
   const [l, set] = useState(found ?? FONTS);
   useEffect(() => { if (!found) (window as any).queryLocalFonts?.().then((f: { family: string }[]) => { if (f.length) set((found = [...new Set(['Figtree', ...f.map(x => x.family)])])); }).catch(() => {}); }, []);
@@ -54,6 +56,7 @@ export function TextStyleBox({ t, set, drawn = 1, show, stage }: { t: M.TextStyl
     {t.lineBox && <div className="row"><Field label="Bar color"><ColorBox label="Bar color" value={t.lineBox.color} set={color => set({ lineBox: { ...t.lineBox!, color } })} /></Field><Field label="Padding"><Num label="Bar padding" value={t.lineBox.padding} max={100} set={padding => set({ lineBox: { ...t.lineBox!, padding } })} /></Field><Field label="Corners"><Num label="Bar corners" value={t.lineBox.radius} max={100} set={radius => set({ lineBox: { ...t.lineBox!, radius } })} /></Field></div>}
     <div className="row"><Field label="Words come in"><Pick label="Words come in" value={a?.effect ?? ''} set={effect => set({ animation: effect ? { ...M.fillAnimation(a ?? {}), effect } : undefined })} options={EFFECTS} /></Field>
       {a && <Field label="By"><Pick label="By" value={a.unit} set={unit => set({ animation: { ...a, unit } })} options={[{ id: 'all', title: 'All at once' }, { id: 'line', title: 'Line' }, { id: 'word', title: 'Word' }, { id: 'character', title: 'Letter' }]} /></Field>}</div>
-    {a && <div className="row"><Field label="Seconds"><Num label="Seconds" value={a.duration} max={10} step={0.1} set={duration => set({ animation: { ...a, duration } })} /></Field><Field label="Seconds between"><Num label="Seconds between" value={a.stagger} max={5} step={0.02} set={stagger => set({ animation: { ...a, stagger } })} /></Field></div>}
+    {a && !stage && <Field label="They come"><Pick label="They come" value={a.start} set={start => set({ animation: { ...a, start } })} options={[{ id: 'withSlide', title: 'By themselves, with the slide' }, { id: 'onClick', title: 'One by one, each time I press Next' }]} /></Field>}
+    {a && <div className="row"><Field label="Seconds"><Num label="Seconds" value={a.duration} max={10} step={0.1} set={duration => set({ animation: { ...a, duration } })} /></Field>{a.start !== 'onClick' && <Field label="Seconds between"><Num label="Seconds between" value={a.stagger} max={5} step={0.02} set={stagger => set({ animation: { ...a, stagger } })} /></Field>}</div>}
   </>;
 }

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 type Koffi = typeof import('koffi');
-interface Lib { koffi: Koffi; create: any; destroy: any; send: any; sendAudio?: any; frame: any; audio: any; receive?: { find: any; sources: any; source: any; make: any; stop: any; capture: any; freeVideo: any; freeAudio: any } }
+interface Lib { koffi: Koffi; create: any; destroy: any; send: any; sendAudio?: any; frame: any; audio: any; receive?: { find: any; lose: any; sources: any; source: any; make: any; stop: any; capture: any; freeVideo: any; freeAudio: any } }
 
 const fourCC = (s: string) => s.charCodeAt(0) | (s.charCodeAt(1) << 8) | (s.charCodeAt(2) << 16) | (s.charCodeAt(3) << 24);
 const SYNTHESIZE = 0x7fffffffffffffffn;
@@ -20,18 +20,29 @@ function runtimes(): string[] {
   return dirs.map(d => path.join(d, name));
 }
 
+/** NDI stays loaded until the app is gone. Taken down while the app closes, its own clean-up fails and is a crash. */
+function hold(koffi: Koffi, file: string) {
+  try {
+    if (process.platform === 'win32') koffi.load('kernel32.dll').func('LoadLibraryW', 'void *', ['const char16_t *'])(file);
+    else koffi.load(null).func('dlopen', 'void *', ['const char *', 'int'])(file, 2);
+  } catch { /* it works without, except that closing may end badly */ }
+}
+
 function load(): Lib | undefined {
   if (lib) return lib;
   const file = runtimes().find(f => fs.existsSync(f));
   if (!file) { why = "NDI isn't installed on this computer. Install the free NDI Tools from ndi.video, then restart Stagehand."; return undefined; }
   try {
     const koffi: Koffi = require('koffi'), l = koffi.load(file);
+    hold(koffi, file);
     const create = koffi.struct('NDIlib_send_create_t', { p_ndi_name: 'const char *', p_groups: 'const char *', clock_video: 'bool', clock_audio: 'bool' });
+    // The notes that come with a frame stay a plain address: read as text and handed back, NDI would be given memory to
+    // free that it never made, which takes the whole app down.
     const frame = koffi.struct('NDIlib_video_frame_v2_t', {
       xres: 'int', yres: 'int', FourCC: 'int', frame_rate_N: 'int', frame_rate_D: 'int', picture_aspect_ratio: 'float', frame_format_type: 'int', timecode: 'int64',
-      p_data: 'uint8_t *', line_stride_in_bytes: 'int', p_metadata: 'const char *', timestamp: 'int64',
+      p_data: 'uint8_t *', line_stride_in_bytes: 'int', p_metadata: 'void *', timestamp: 'int64',
     });
-    const audio = koffi.struct('NDIlib_audio_frame_v2_t', { sample_rate: 'int', no_channels: 'int', no_samples: 'int', timecode: 'int64', p_data: 'float *', channel_stride_in_bytes: 'int', p_metadata: 'const char *', timestamp: 'int64' });
+    const audio = koffi.struct('NDIlib_audio_frame_v2_t', { sample_rate: 'int', no_channels: 'int', no_samples: 'int', timecode: 'int64', p_data: 'float *', channel_stride_in_bytes: 'int', p_metadata: 'void *', timestamp: 'int64' });
     if (!l.func('bool NDIlib_initialize()')()) throw new Error("this computer's processor isn't supported");
     lib = {
       koffi, frame, audio, create: l.func('NDIlib_send_create', 'void *', [koffi.pointer(create)]), destroy: l.func('NDIlib_send_destroy', 'void', ['void *']),
@@ -45,7 +56,7 @@ function load(): Lib | undefined {
       const find = l.func('NDIlib_find_create_v2', 'void *', [koffi.pointer(finder)]), make = l.func('NDIlib_recv_create_v3', 'void *', [koffi.pointer(recv)]);
       lib.sendAudio = l.func('NDIlib_send_send_audio_v2', 'void', ['void *', koffi.pointer(audio)]);
       lib.receive = {
-        find, make, source, sources: l.func('NDIlib_find_get_current_sources', 'void *', ['void *', koffi.out(koffi.pointer('uint32_t'))]), stop: l.func('NDIlib_recv_destroy', 'void', ['void *']),
+        find, make, source, lose: l.func('NDIlib_find_destroy', 'void', ['void *']), sources: l.func('NDIlib_find_get_current_sources', 'void *', ['void *', koffi.out(koffi.pointer('uint32_t'))]), stop: l.func('NDIlib_recv_destroy', 'void', ['void *']),
         capture: l.func('NDIlib_recv_capture_v2', 'int', ['void *', koffi.out(koffi.pointer(frame)), koffi.out(koffi.pointer(audio)), 'void *', 'uint32_t']),
         freeVideo: l.func('NDIlib_recv_free_video_v2', 'void', ['void *', koffi.pointer(frame)]), freeAudio: l.func('NDIlib_recv_free_audio_v2', 'void', ['void *', koffi.pointer(audio)]),
       };
@@ -72,33 +83,43 @@ export function unpremultiply(b: Buffer) {
 
 /** One NDI feed. The last picture is sent again at the frame rate, so receivers never see it stop. */
 export class NdiSender {
-  private lib: Lib; private at: unknown; private timer: ReturnType<typeof setInterval>; private busy = false; private closed = false;
+  private lib: Lib; private at: unknown; private timer?: ReturnType<typeof setTimeout>; private due = 0; private busy = false; private closed = false;
   private pic?: { data: Buffer; w: number; h: number };
+  /** The one NDI is reading now. Nothing else holds on to it, and its memory would go to something else when the next comes. */
+  private sending?: { data: Buffer };
   private fps: number; private alpha: boolean;
   constructor(name: string, fps: number, alpha: boolean) {
     const l = load();
     if (!l) throw new Error(why);
     this.lib = l; this.fps = fps; this.alpha = alpha;
-    this.at = l.create({ p_ndi_name: name, p_groups: null, clock_video: false, clock_audio: false });
+    this.at = l.create({ p_ndi_name: name, p_groups: null, clock_video: true, clock_audio: false });
     if (!this.at) throw new Error(`NDI couldn't start a feed called ${name}. Another one may have that name.`);
-    this.timer = setInterval(() => this.push(), 1000 / fps);
+    this.next();
   }
   /** BGRA pixels, which this keeps. */
   picture(data: Buffer, w: number, h: number) { if (this.alpha) unpremultiply(data); this.pic = { data, w, h }; }
+  // NDI itself holds each frame until its moment, which is far more even than a timer here, so the next is handed over as
+  // soon as it lets go of the last. The due time only holds back a runtime that doesn't wait.
+  private next() {
+    if (this.closed) return;
+    const now = performance.now(), each = 1000 / this.fps, early = this.due - now;
+    if (!this.pic || early > 2 * each) { this.timer = setTimeout(() => this.next(), this.pic ? early - each : 5); return; }
+    this.due = Math.max(this.due, now - each) + each; this.push();
+  }
   private push() {
     const p = this.pic;
     if (!p || this.busy || this.closed) return;
-    this.busy = true;
+    this.busy = true; this.sending = p;
     const whole = Number.isInteger(this.fps);
     this.lib.send.async(this.at, {
       xres: p.w, yres: p.h, FourCC: fourCC(this.alpha ? 'BGRA' : 'BGRX'), frame_rate_N: whole ? this.fps * 1000 : Math.round(this.fps) * 1000, frame_rate_D: whole ? 1000 : 1001,
       picture_aspect_ratio: p.w / p.h, frame_format_type: 1, timecode: SYNTHESIZE, p_data: p.data, line_stride_in_bytes: p.w * 4, p_metadata: null, timestamp: 0n,
-    }, () => { this.busy = false; if (this.closed) this.lib.destroy(this.at); });
+    }, () => { this.busy = false; this.sending = undefined; if (this.closed) this.lib.destroy(this.at); else this.next(); });
   }
   /** Sound, each channel's samples after the last's. */
   sound(rate: number, channels: number, samples: Float32Array) {
     if (this.closed || !this.lib.sendAudio) return;
     this.lib.sendAudio(this.at, { sample_rate: rate, no_channels: channels, no_samples: samples.length / channels, timecode: SYNTHESIZE, p_data: samples, channel_stride_in_bytes: (samples.length / channels) * 4, p_metadata: null, timestamp: 0n });
   }
-  close() { if (this.closed) return; this.closed = true; clearInterval(this.timer); if (!this.busy) this.lib.destroy(this.at); }
+  close() { if (this.closed) return; this.closed = true; clearTimeout(this.timer); if (!this.busy) this.lib.destroy(this.at); }
 }

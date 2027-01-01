@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as M from '../core/model.ts';
 import { moveChords } from '../core/chords.ts';
 import { reworded } from '../core/lyrics.ts';
+import { retext } from '../core/spans.ts';
 import { themeFor } from '../core/view.ts';
 import { call } from './bridge.ts';
 import { ColorBox, MenuButton, Name } from './kit.tsx';
@@ -14,7 +15,7 @@ const words1 = (s: M.Slide) => s.elements.find(M.isWords)?.text ?? '';
 /** New words for one text box, with the chords moved along. The slide's other boxes stay as they are. */
 export const withWords = (s: M.Slide, text: string, id = s.elements.find(M.isWords)?.id): M.Slide => {
   if (!id) return reworded(s, text);
-  const n = { ...s, elements: s.elements.map(e => { if (e.id !== id) return e; const { spans: _, ...box } = e; return { ...box, text }; }) };
+  const n = { ...s, elements: s.elements.map(e => (e.id === id ? retext(e, text) : e)) };
   return s.chords ? { ...n, chords: moveChords(s.chords, M.plainText(n)) } : n;
 };
 

@@ -1,7 +1,8 @@
 // Choosing a picture or video by looking at it: a small picture of what is there now, and a browser of the whole library behind it.
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import * as M from '../core/model.ts';
+import { MAC } from '../core/platform.ts';
 import { byName, ordered } from '../core/sort.ts';
 import { bridge, call } from './bridge.ts';
 import { cameras } from './feeds.tsx';
@@ -59,17 +60,29 @@ function Browser({ show, value, kinds, none, title, set, onClose }: { show: M.Sh
     <Dialog title={title} size="wide" onClose={onClose} footer={<><button onClick={() => void call('addMedia').then(came, x => setError(message(x)))}>Add from this computer…</button><span className="grow muted">{error ? <span className="error">{error}</span> : 'Click one to use it, or drop files here.'}</span><button onClick={() => take()}>{none}</button><button onClick={onClose}>Cancel</button></>}>
       <div className={`browse ${over ? 'takes' : ''}`}>
         <div className="browse-folders list"><button className={folder === undefined && !words.length ? 'picked' : ''} onClick={() => open(undefined)}>Everything<small>{all.length}</small></button>{folders.map(f => <button key={f} className={folder === f && !words.length ? 'picked' : ''} onClick={() => open(f)}><span className="name" title={f}>{f || 'No folder'}</span><small>{all.filter(m => (m.folder ?? '') === f).length}</small></button>)}</div>
-        <div className="browse-main"><div className="row"><input autoFocus type="search" className="grow" placeholder="Find in every folder" aria-label="Find media" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && words.length && shown[0]) { e.preventDefault(); take(shown[0]); } }} />{tabs.length > 2 && <Tabs value={tab} set={setTab} options={tabs} />}{by.button}</div>
+        <div className="browse-main"><div className="row"><input autoFocus data-first type="search" className="grow" placeholder="Find in every folder" aria-label="Find media" value={find} onChange={e => setFind(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && words.length && shown[0]) { e.preventDefault(); take(shown[0]); } }} />{tabs.length > 2 && <Tabs value={tab} set={setTab} options={tabs} />}{by.button}</div>
           <div className="browse-grid">{shown.map(m => <Tile key={m.id} m={m} picked={m === now} choose={() => take(m)} />)}{!shown.length && <p className="muted">{words.length ? 'Nothing found.' : 'Nothing here yet. Add files, or drop them here.'}</p>}</div></div>
       </div></Dialog></div>, document.body);
 }
 
 /** `settings` says where the media is, and gives it a button for how it fits, plays and looks there. */
-export function MediaPicker({ show, value, set, none = 'None', kinds = ALL, title = 'Choose a picture or video', settings, children }: { show: M.ShowConfig; value?: M.MediaRef; set: (m: M.MediaRef | undefined) => void; none?: string; kinds?: Kinds; title?: string; settings?: string; children?: ReactNode }) {
+const DRAG = 'text/layer-media';
+/** What a layer needs so its media can be dropped on it from another one. They trade places when both have some; with Ctrl (Option on a Mac) it is copied. */
+export function useLayerDrag(media: (layer: string) => M.MediaRef | undefined, put: (changes: Record<string, M.MediaRef | undefined>) => void) {
+  const [from, setFrom] = useState<string>(), [over, setOver] = useState<string>(), copies = (e: DragEvent) => (MAC ? e.altKey : e.ctrlKey), ours = (e: DragEvent) => !!from && e.dataTransfer.types.includes(DRAG);
+  return {
+    onto: (id: string) => ({ 'data-takes': (over === id && from !== id) || undefined,
+      onDragOver: (e: DragEvent) => { if (!ours(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = copies(e) ? 'copy' : 'move'; setOver(id); },
+      onDragLeave: (e: DragEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(o => (o === id ? undefined : o)); },
+      onDrop: (e: DragEvent) => { if (!ours(e)) return; e.preventDefault(); const m = media(from!); setOver(undefined); setFrom(undefined); if (m && from !== id) put(copies(e) ? { [id]: { ...structuredClone(m), id: M.uuid() } } : { [from!]: media(id), [id]: m }); } }),
+    lift: (id: string) => ({ draggable: true, onDragStart: (e: DragEvent<HTMLElement>) => { e.dataTransfer.setData(DRAG, id); e.dataTransfer.effectAllowed = 'copyMove'; e.dataTransfer.setDragImage(e.currentTarget, 20, 20); setFrom(id); }, onDragEnd: () => { setFrom(undefined); setOver(undefined); } }),
+  };
+}
+export function MediaPicker({ lift, show, value, set, none = 'None', kinds = ALL, title = 'Choose a picture or video', settings, children }: { /** Makes it something that can be dragged to another layer. */ lift?: HTMLAttributes<HTMLDivElement>; show: M.ShowConfig; value?: M.MediaRef; set: (m: M.MediaRef | undefined) => void; none?: string; kinds?: Kinds; title?: string; settings?: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false), [look, setLook] = useState(false), [over, setOver] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  return <div className="slot-box"><div className={`slot ${over ? 'takes' : ''}`} onDragOver={e => { if (files(e)) { e.preventDefault(); e.stopPropagation(); setOver(true); } }} onDragLeave={() => setOver(false)}
+  return <div className="slot-box"><div {...(value && lift)} className={`slot ${over ? 'takes' : ''}`} onDragOver={e => { if (files(e)) { e.preventDefault(); e.stopPropagation(); setOver(true); } }} onDragLeave={() => setOver(false)}
     onDrop={e => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); setError(''); setBusy(true); void bringIn(e, kinds).then(l => set(own(l[0])), x => setError(message(x))).finally(() => setBusy(false)); }}>
-    <button type="button" className="slot-pick" title={value ? `${M.mediaName(value)}: click to change it, or drop a file here` : 'Click to choose, or drop a file here'} aria-label={value ? M.mediaName(value) : none} onClick={() => setOpen(true)}><span className="media-thumb">{value ? <Media m={value} small live={false} /> : <i>+</i>}</span><span className="slot-name">{busy ? 'Adding…' : value ? M.mediaName(value) : none}</span></button>
+    <button type="button" className="slot-pick" title={value ? `${M.mediaName(value)}: click to change it, or drop a file here${lift ? '. Drag it to move it to another layer' : ''}` : 'Click to choose, or drop a file here'} aria-label={value ? M.mediaName(value) : none} onClick={() => setOpen(true)}><span className="media-thumb">{value ? <Media m={value} small live={false} /> : <i>+</i>}</span><span className="slot-name">{busy ? 'Adding…' : value ? M.mediaName(value) : none}</span></button>
     {value && settings && <button type="button" className="quiet" title="How it fits, plays and looks" onClick={() => setLook(true)}>⚙</button>}{children}{value && <button type="button" className="quiet" title="Take it off" aria-label="Take it off" onClick={() => set(undefined)}>✕</button>}</div>
     {error && <small className="error">{error}</small>}
     {open && <Browser show={show} value={value} kinds={kinds} none={none} title={title} set={set} onClose={() => setOpen(false)} />}

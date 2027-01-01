@@ -1,27 +1,34 @@
 import { MAC } from '../core/platform.ts';
 import { mayRecord } from './mac.ts';
 import { bring, look, onDisk, openFile, openFolder, place, type ProSource } from './pro.ts';
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import * as M from '../core/model.ts';
-import { Live } from '../core/live.ts';
+import { type LiveState, Live } from '../core/live.ts';
 import { screenView } from '../core/view.ts';
 import { connect, settle, without } from '../core/outs.ts';
 import { importFile, IMPORT_EXTENSIONS } from '../core/import.ts';
 import type { AppState, CommandName, Commands, Patch, Prefs, Surface } from '../core/api.ts';
+import { asWindows, readSetup, shareable, type Setup } from '../core/setup.ts';
+import { safeName } from '../core/platform.ts';
 import { libraryIn, settingsIn } from './places.ts';
 import { LOCK, otherHolder, Store, writeWhole } from './store.ts';
+import { nameKey } from '../core/displays.ts';
 import { Outputs } from './outputs.ts';
 import { TEST_PICTURE, type TestPicture } from '../core/api.ts';
 import { frameRate } from '../core/framerate.ts';
 import { mixOf } from '../core/mix.ts';
 import { mediaIn, unlisted, unused, filesIn, isOutside, moved } from '../core/files.ts';
 import { copyLibrary, copyTarget } from './copy.ts';
-import { checkUpdates, releasePage } from './updates.ts';
+import { releasePage, Updater } from './updates.ts';
 import { registerScheme, serveMedia } from './media.ts';
 import { openZip } from './zip.ts';
 import { Stills } from './stills.ts';
+import { Turner } from './turn.ts';
+import { endLog, note, startLog } from './log.ts';
+import { called, keep, still, type Kept } from '../core/again.ts';
 import { SongWindow } from './songsites.ts';
 import { bringPlan, plans, planTypes } from './planning.ts';
 import { ndiProblem } from './ndi.ts';
@@ -31,26 +38,34 @@ import { Sync, hubIn } from './sync.ts';
 import { sameFolder, SYNC_MARK, wasFor } from './history.ts';
 import { swap } from '../core/merge.ts';
 import { addRoom, enter, fitting, lookFor, nameOf, openRoom, roomFolder, startFrom, withLibrary, withShared, type Rooms } from './rooms.ts';
+import { Plugins, question, type Offer } from './plugins.ts';
+import { catalog, status } from '../core/status.ts';
 import { Reach } from './reach.ts';
 import { AI, folderFor } from './ai/ai.ts';
+import { filesFor, seeOutput, seeWindow, useWindow } from './ai/full.ts';
 import { wordsOf, WORD_FILES } from './words.ts';
 import { secret, secretsSet, setSecret, type SecretName } from './secrets.ts';
 
-interface Settings extends Rooms { outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean }
+interface Settings extends Rooms { outputs?: Record<string, { kind: 'none' | 'window' | 'display'; id: number; name: string; width: number; height: number }>; window?: Electron.Rectangle; maximized?: boolean; /** Another setup's outputs are in test windows, and these are this computer's own. */ trial?: { name: string; reach: boolean; surfaces: Surface[]; screensOff: string[] } }
 
 const TEST = process.env.SCREENS_TEST === '1';
 app.setPath('userData', process.env.SCREENS_USERDATA || settingsIn(app.getPath('appData'), fs.existsSync));
 registerScheme();
+// Crash records are kept on this computer and never sent.
+/** The app stopped last time without closing. Set before the rest of this file has run, so it stands up here. */
+let fell = false;
+const LOGS = path.join(app.getPath('userData'), 'logs');
+app.setPath('crashDumps', path.join(LOGS, 'crashes')); crashReporter.start({ uploadToServer: false });
 // This has to be said before anything starts, so it is read ahead of the rest.
 try { if (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')).prefs?.decode === 'processor') app.commandLine.appendSwitch('disable-accelerated-video-decode'); } catch { /* first launch */ }
 if (!app.requestSingleInstanceLock()) app.quit();
-else void app.whenReady().then(start);
+else { opened(); void app.whenReady().then(start); }
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const PREFS: Prefs = { videoVolume: 1, musicVolume: 1 };
 let settings: Settings = { surfaces: [], screensOff: [], prefs: PREFS };
 const feeds = new Feeds();
-let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, stills: Stills, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
+let store: Store, live: Live, outputs: Outputs, win: BrowserWindow | undefined, bibles: Bibles, reach: Reach, sync: Sync, ai: AI, stills: Stills, turner: Turner, plugins: Plugins, updater: Updater, updating = false, synced = false, quitting = false, goingTo: string | undefined, test: TestPicture = TEST_PICTURE;
 
 function saveSettings() {
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); writeWhole(settingsFile(), JSON.stringify(settings, null, 2)); } catch { /* the choice lasts until the app closes */ }
@@ -129,8 +144,12 @@ async function start() {
     if (what === 'media') void mayRecord(types?.length ? types : undefined).then(allow, () => allow(false)); else allow(may(what));
   });
   session.defaultSession.setPermissionCheckHandler((_, what) => may(what));
+  updater = new Updater(update => push({ update }));
   stills = new Stills(path.join(app.getPath('userData'), 'stills'), find);
-  serveMedia(find, id => stills.file(id));
+  turner = new Turner({ dir: path.join(app.getPath('userData'), 'playable'), page: path.join(__dirname, 'turn.html'), preload: path.join(__dirname, 'preload.cjs'), find, told: turning => { const n = now?.made.length; now = turning; if (turning.made.length !== (n ?? 0)) outputs.send(); push({ turning }); } });
+  let now: AppState['turning']; turnings = () => now;
+  serveMedia(find, f => turner.copyOf(f), id => stills.file(id));
+  setTimeout(lookForTurns, 4000);
   M.useSections(store.show.sections);
 
   live = new Live({
@@ -139,9 +158,9 @@ async function start() {
     setArrangement: (pid, aid) => { const p = store.presentations.find(x => x.id === pid); if (p) store.update({ ...p, arrangementID: aid }, false); },
   });
   outputs = new Outputs({
-    preload: path.join(__dirname, 'preload.cjs'), page: path.join(__dirname, 'output.html'), operator: () => (win?.isDestroyed() ? undefined : win),
+    names: () => settings.prefs.displayNames ?? {}, preload: path.join(__dirname, 'preload.cjs'), page: path.join(__dirname, 'output.html'), operator: () => (win?.isDestroyed() ? undefined : win),
     surfaces: () => settings.surfaces, screenOff: id => settings.screensOff.includes(id), view: (id, clear) => screenView(store, live.state, id, clear), sound, changed: () => push({}),
-    test: () => test, frameRate: () => !!settings.prefs.frameRate, logo: () => store.show.logo?.path,
+    test: () => test, frameRate: () => !!settings.prefs.frameRate, logo: () => store.show.logo?.path, turned: () => turnings()?.made ?? [],
   });
   outputs.on = settings.prefs.outputsAtLaunch !== false;
   if (!settings.prefs.device) { settings.prefs.device = M.uuid(); saveSettings(); }
@@ -150,12 +169,18 @@ async function start() {
     store, live, control: () => settings.prefs.control ?? {}, page: n => fs.readFileSync(path.join(__dirname, `${n}.html`), 'utf8'), changed: () => push({}), say: t => push({ say: t }),
     scripture: ref => bibles.scripture(settings.prefs.bible ?? 'KJV', ref, false),
     midi: (port, bytes) => { if (!settings.prefs.control?.midi?.on || !win || win.isDestroyed()) return false; win.webContents.send('midi', { port, bytes }); return true; },
+    plugin: (id, action, values) => plugins.act(id, action, values), quiet: () => !!settings.trial && !settings.trial.reach,
+  });
+  plugins = new Plugins({
+    folder: path.join(app.getPath('userData'), 'plugins'), pages: __dirname, live: () => status(store, live.state, Date.now()), library: () => catalog(store, Date.now()),
+    run: words => reach.run(words, 'Plugin'), say: t => push({ say: t }), changed: () => push({ plugins: plugins.list() }),
   });
 
   // Many changes in one action are sent once.
   let waiting = false;
-  live.onChange = () => { if (waiting) return; waiting = true; setImmediate(() => { waiting = false; outputs.send(); push({ live: live.state }); }); };
+  live.onChange = () => { keeper.changed(); if (waiting) return; waiting = true; setImmediate(() => { waiting = false; outputs.send(); plugins.live(); push({ live: live.state }); }); };
   store.onChange = c => {
+    clearTimeout(later); later = setTimeout(lookForTurns, 3000);
     if ('presentation' in c) { if (c.old) live.presentationChanged(c.old, c.presentation); push({ presentation: c.presentation }); }
     else if ('all' in c) push({ presentations: store.presentations });
     else if ('deleted' in c) { if (live.state.focus?.presentationID === c.deleted) live.setFocus(undefined); push({ deleted: c.deleted }); }
@@ -166,7 +191,8 @@ async function start() {
       if (c.old.screens !== c.show.screens && !arranging) { arrange(); outputs.sync(); }
       push({ show: c.show });
     }
-    outputs.send(); ai?.libraryChanged();
+    if (!stepping) outputs.send();
+    ai?.libraryChanged();
   };
   store.onProblem = () => push({});
   setInterval(() => live.tick(), 200);
@@ -180,8 +206,16 @@ async function start() {
   });
   ai = new AI({
     store, live, prefs: () => settings.prefs.ai ?? {}, secret, folder: folderFor(app.getPath('userData')), version: app.getVersion(), bin: f => shell.trashItem(f), changed: s => push({ ai: s }),
-    scripture: (id, ref) => bibles.scripture(id ?? settings.prefs.bible ?? 'KJV', ref, false), bibles: () => bibles.list(),
+    scripture: (id, ref) => bibles.scripture(id ?? settings.prefs.bible ?? 'KJV', ref, false), bibles: () => bibles.list(), full: (stop, within) => ({
+      state: () => commands.state() as AppState, commands: Object.keys(commands), types: () => fs.readFileSync(path.join(__dirname, 'types.txt'), 'utf8'),
+      // What a command changes in the library is one step to undo, with the rest of the answer.
+      command: (name, args) => within(() => (commands[name as CommandName] as (...a: unknown[]) => unknown)(...args)),
+      see: id => (id ? seeOutput(outputs.page(id)) : seeWindow(win!)), use: steps => useWindow(win!, steps, stop()),
+      files: filesFor({ settings: app.getPath('userData'), library: () => store.root, media: () => store.mediaDir, trash: f => shell.trashItem(f), stop }),
+    }),
   });
+  keeper.start(fell);
+  const learned = outputs.learned(settings.surfaces); if (learned) { settings.surfaces = learned; saveSettings(); }
   handleCommands();
   openOperator();
   reach.server.apply();
@@ -189,8 +223,33 @@ async function start() {
   if (shared()?.auto && !shared()!.at) void sync.run();
 }
 
+/** Keeps what is live in a file, and offers it again after the app went down. An hour later the service is over. */
+const keeper = (() => {
+  const file = () => path.join(app.getPath('userData'), 'live.json'), gone = () => { try { fs.rmSync(file(), { force: true }); } catch { /* it is written over */ } };
+  let t: ReturnType<typeof setTimeout> | undefined, offer: { s: Partial<LiveState>; what: string; at: number } | undefined, closed = false;
+  const write = () => { t = undefined; if (closed) return; const k = keep(live.state, store.root, Date.now()); if (k) fs.writeFile(file(), JSON.stringify(k), () => { if (closed) gone(); }); else if (!offer) gone(); };
+  return {
+    start(fell: boolean) {
+      if (!fell) return gone();
+      try {
+        const k = JSON.parse(fs.readFileSync(file(), 'utf8')) as Kept, s = sameFolder(k.library, store.root) && Date.now() - k.at < 3600_000 ? still(k, store) : undefined;
+        if (s) offer = { s, what: called(s, store), at: k.at };
+      } catch { /* nothing was live, or the file broke off */ }
+      if (!offer) gone();
+    },
+    changed() { if (offer && keep(live.state, '', 0)) { offer = undefined; push({}); } t ??= setTimeout(write, 300); },
+    answer(yes: boolean) { const o = offer; offer = undefined; if (yes && o) { note('Put back what was live'); live.resume(o.s); } else gone(); push({}); },
+    offer: () => offer && { what: offer.what, at: offer.at },
+    close() { closed = true; clearTimeout(t); gone(); },
+  };
+})();
+
 /** The shared folder, if it was chosen for the library that is open. Syncing any other would mix the two. */
 const shared = () => { const y = settings.prefs.sync; return y?.library && sameFolder(y.library, store.root) ? y : undefined; };
+
+/** An undo or redo, which can change several presentations. The screens see only how it ends. */
+let stepping = false;
+function through(f: () => void) { stepping = true; try { live.through(f); } finally { stepping = false; } outputs.send(); }
 
 /** Keeps the library's screens matching what this computer sends out. */
 let arranging = false;
@@ -218,8 +277,8 @@ function push(p: Patch) {
   win.webContents.send('patch', { ...p, ...around() } satisfies Patch);
 }
 const around = () => ({
-  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: shared() ? settings.prefs : { ...settings.prefs, sync: undefined }, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
-  rooms: rooms(), library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
+  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), advice: outputs.advice, screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: shared() ? settings.prefs : { ...settings.prefs, sync: undefined }, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
+  again: keeper.offer(), trial: settings.trial && { name: settings.trial.name, reach: settings.trial.reach }, rooms: rooms(), library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
 
 /** The rooms to choose from. A library given from outside belongs to none of them. */
@@ -230,7 +289,12 @@ function rooms() {
 }
 function change(f: () => void) { if (process.env.CUESCREENS_LIBRARY) throw new Error('This library was opened on its own, without rooms.'); f(); saveSettings(); push({}); }
 /** Opens another room by starting again. This one is synced and closed first, with its own shared folder, and the change is made at the next start. */
-function goTo(id: string) { if (id === settings.room || !settings.rooms?.some(r => r.id === id && r.kept)) return; goingTo = id; win?.close(); }
+let setupFile: Setup | undefined;
+const setupNow = (): Setup => ({ stagehandSetup: 1, name: rooms().list.find(r => r.id === settings.room)?.name ?? 'Stagehand', saved: new Date().toISOString(), surfaces: settings.trial?.surfaces ?? settings.surfaces, screensOff: settings.trial?.screensOff ?? settings.screensOff, prefs: shareable(settings.prefs), plugins: plugins.list().map(p => ({ id: p.id, name: p.name, values: p.values })) });
+/** The outputs are this computer's alone, so the library keeps its screens and looks as they are. */
+function putOutputs(surfaces: Surface[], screensOff: string[]) { settings.surfaces = surfaces; settings.screensOff = screensOff; saveSettings(); arrange(); outputs.sync(); push({}); }
+function endTrial() { const t = settings.trial; if (!t) return; delete settings.trial; putOutputs(t.surfaces, t.screensOff); }
+function goTo(id: string) { if (id === settings.room || !settings.rooms?.some(r => r.id === id && r.kept)) return; endTrial(); goingTo = id; win?.close(); }
 
 function openOperator() {
   const area = screen.getPrimaryDisplay().workAreaSize, b = settings.window;
@@ -242,7 +306,7 @@ function openOperator() {
   });
   menu();
   const w = win;
-  w.once('ready-to-show', () => { if (settings.maximized) w.maximize(); w.show(); outputs.sync(); push({}); });
+  w.once('ready-to-show', () => { if (settings.maximized) w.maximize(); w.show(); outputs.sync(); push({}); plugins.start(); carryLights(); lookForUpdate(); });
   w.on('moved', () => { outputs.sync(); push({}); });
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', e => e.preventDefault());
@@ -250,14 +314,14 @@ function openOperator() {
   w.on('close', e => {
     // Closing this window takes the screens down, so it is asked when they are up.
     if (!quitting && !TEST && outputs.states().some(o => o.open)) {
-      const r = dialog.showMessageBoxSync(w, { type: 'question', message: goingTo ? `Open ${settings.rooms?.find(r => r.id === goingTo)?.name}?` : 'Close Stagehand?', detail: goingTo ? 'The screens will go dark while Stagehand starts again.' : 'The screens will go dark.', buttons: [goingTo ? 'Open' : 'Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
-      if (r === 1) { goingTo = undefined; return e.preventDefault(); }
+      const r = dialog.showMessageBoxSync(w, { type: 'question', message: goingTo ? `Open ${settings.rooms?.find(r => r.id === goingTo)?.name}?` : updating ? 'Update Stagehand now?' : 'Close Stagehand?', detail: goingTo || updating ? 'The screens will go dark while Stagehand starts again.' : 'The screens will go dark.', buttons: [goingTo ? 'Open' : updating ? 'Update' : 'Close', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true });
+      if (r === 1) { goingTo = undefined; updating = false; return e.preventDefault(); }
     }
     settings.window = w.getNormalBounds(); settings.maximized = w.isMaximized(); saveSettings();
     store.saveNow();
     if (store.unsaved && !store.readOnly && !TEST) {
       const r = dialog.showMessageBoxSync(w, { type: 'warning', message: "Some changes couldn't be saved", detail: `${store.problems.at(-1) ?? ''}\n\nClosing now loses them.`, buttons: ['Keep Open', 'Close Anyway'], defaultId: 0, cancelId: 0, noLink: true });
-      if (r === 0) { goingTo = undefined; return e.preventDefault(); }
+      if (r === 0) { goingTo = undefined; updating = false; return e.preventDefault(); }
     }
     // The day's last changes go out before it closes, if the shared folder answers.
     if (!synced && sync.owing) {
@@ -267,14 +331,27 @@ function openOperator() {
     }
     quitting = true;
   });
-  w.on('closed', () => { if (goingTo) { settings.open = goingTo; saveSettings(); app.relaunch(); } win = undefined; outputs.closeAll(); app.quit(); });
+  w.on('closed', () => { if (goingTo) { settings.open = goingTo; saveSettings(); if (updater.state?.closing) updating = true; else app.relaunch(); } win = undefined; outputs.closeAll(); plugins.close(); app.quit(); });
   void w.loadFile(path.join(__dirname, 'operator.html'));
+}
+/** How the last update went, then one look for the next. */
+function lookForUpdate() {
+  const r = updater.last(); if (r) setTimeout(() => push({ say: r.why ? `Version ${r.version} couldn't be put in, so this is still ${app.getVersion()}. ${r.why}` : `Stagehand is now version ${app.getVersion()}.` }), 1500);
+  if (settings.prefs.checkUpdates !== false && (!TEST || process.env.SCREENS_UPDATES_API)) setTimeout(() => void updater.check(!!settings.prefs.testVersions), 4000);
 }
 app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus(); });
 app.on('window-all-closed', () => app.quit());
 // Quitting closes every window at once, the screens first on a Mac. This one is asked before any of them.
+function opened() {
+  fell = startLog(LOGS);
+  note(`${fell ? 'The app stopped last time without closing. ' : ''}Opened: Stagehand ${app.getVersion()}, ${process.platform} ${os.release()} ${process.arch}, ${os.cpus()[0]?.model}, ${Math.round(os.totalmem() / 2 ** 30)} GB`);
+  process.on('uncaughtExceptionMonitor', e => note(`Error: ${e.stack ?? e}`)); process.on('unhandledRejection', e => note(`Error, not waited for: ${(e as Error)?.stack ?? e}`));
+  app.on('render-process-gone', (_, c, d) => note(`A window stopped: ${path.basename(c.getURL().split('?')[0])}, ${d.reason} ${d.exitCode}`));
+  app.on('child-process-gone', (_, d) => note(`A helper stopped: ${d.type} ${d.name ?? ''}, ${d.reason} ${d.exitCode}`));
+  void app.whenReady().then(() => app.getGPUInfo('basic')).then(g => note(`Graphics: ${JSON.stringify((g as { gpuDevice?: unknown }).gpuDevice)}`), () => {});
+}
 app.on('before-quit', e => { if (!quitting && win && !win.isDestroyed() && outputs?.states().some(o => o.open)) { e.preventDefault(); win.close(); } });
-app.on('will-quit', () => { ai?.close(); reach?.server.stop(); store?.close(); });
+app.on('will-quit', () => { ai?.close(); turner?.close(); feeds.close(); reach?.server.stop(); store?.close(); keeper.close(); if (updating || updater?.state?.closing) updater.leave(updating); endLog(); });
 
 function menu() {
   const send = (what: string) => () => win?.webContents.send('patch', { menu: what });
@@ -369,6 +446,8 @@ async function far() {
 /** A Mac leaves a hidden twin (._name) beside each file it puts on a share or a drive that isn't its own kind. */
 const hidden = (f: string) => path.basename(f).startsWith('.');
 const key = (name: string) => name.normalize('NFC').toLowerCase();
+let later: NodeJS.Timeout | undefined, turnings: () => AppState['turning'] = () => undefined;
+const lookForTurns = () => { if (!quitting) turner.look(filesIn(everything())); };
 const everything = () => [store.show, store.presentations];
 function spare() {
   // A song that couldn't be read may use anything, so nothing is called unused until it can be.
@@ -435,35 +514,81 @@ async function takeSong(file: string): Promise<string> {
   return `Added ${added.slice(0, 3).map(p => p.name).join(', ')}${added.length > 3 ? ` and ${added.length - 3} more` : ''} to the library.`;
 }
 async function fromBundle(file: string) { const s = await openFile(file); try { await bring(s, ['presentations'], true, store, () => {}); } finally { s.close(); } }
+/** Lighting was part of the app before it was a plugin. A computer that used it gets the plugin, with its address. */
+function carryLights(over = false) {
+  const c = settings.prefs.control, o = c?.onyx; if (!o?.host || o.carried) return;
+  try { plugins.carry('onyx', { host: o.host, port: o.port || 2323 }, over); settings.prefs = { ...settings.prefs, control: { ...c, onyx: { ...o, carried: true } } }; saveSettings(); note('Onyx is a plugin now, with the address it had'); push({}); }
+  catch (e) { note(`The Onyx plugin couldn't be added: ${(e as Error).message}`); push({ say: `The Onyx plugin couldn't be added, so the lights won't answer: ${(e as Error).message}` }); }
+}
+/** Adds a plugin once the person has read what it may do and agreed. */
+async function addPlugin(o: Offer, listed: boolean, folder = false) {
+  try {
+    const q = question(o, listed);
+    if (q && (await dialog.showMessageBox(win!, { type: 'question', message: q.message, detail: q.detail, buttons: [q.button, 'Cancel'], defaultId: 1, cancelId: 1, noLink: true })).response) return undefined;
+    plugins.take(o, folder); return o.spec.name;
+  } finally { o.done(); }
+}
 const songWindow = new SongWindow(takeSong);
 
+type Table = { [K in CommandName]: (...a: Parameters<Commands[K]>) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> };
+let commands: Table;
 function handleCommands() {
   const mine = (wc: Electron.WebContents) => wc === win?.webContents;
-  const c: { [K in CommandName]: (...a: Parameters<Commands[K]>) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
-    state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ai: ai.state, ...around() }) as AppState,
+  const c: Table = {
+    state: () => ({ show: store.show, presentations: store.presentations, live: live.state, version: app.getVersion(), ai: ai.state, turning: turnings(), plugins: plugins.list(), update: updater.state, ...around() }) as AppState,
     perform: a => live.perform(a),
     focus: f => live.setFocus(f),
     update: p => { store.update(p); live.edited(p.id); },
     moveSlides: (changed, moves) => store.within('slides:' + Date.now(), () => changed.forEach((p, i) => { store.update(p); live.edited(p.id); if (!i) live.slidesMoved(moves); })),
     remove: id => store.delete(id, f => shell.trashItem(f)),
     editShow: patch => store.editShow(patch),
-    undo: () => store.undo(), redo: () => store.redo(),
+    undo: () => through(() => store.undo()), redo: () => through(() => store.redo()),
     playback: x => live.playback(x),
     mediaLength: (p, n) => live.mediaLength(p, n), musicClock: x => live.musicClock(x), pauseAudio: audioPaused => live.pauseAudio(audioPaused),
     setSurfaces: s => {
       const ids = (l: Surface[]) => l.flatMap(o => o.regions.map(r => r.screenID)), now = new Set(ids(s)), gone = ids(settings.surfaces).filter(id => !now.has(id));
       settings.surfaces = s; saveSettings();
-      if (gone.length) { arranging = true; try { store.editShow(without(store.show, gone), false); } finally { arranging = false; } }
+      // Closing one of another place's test windows takes nothing out of the library.
+      if (gone.length && !settings.trial) { arranging = true; try { store.editShow(without(store.show, gone), false); } finally { arranging = false; } }
       arrange(); outputs.sync(); push({});
     },
     setScreenOn: (id, on) => { settings.screensOff = [...settings.screensOff.filter(x => x !== id), ...(on ? [] : [id])]; saveSettings(); outputs.sync(); push({}); },
+    nameDisplay: (id, name) => {
+      const d = outputs.displays().find(x => x.id === id), { [d ? nameKey(d) : '']: _, ...rest } = settings.prefs.displayNames ?? {}; if (!d) return;
+      settings.prefs = { ...settings.prefs, displayNames: name.trim() ? { ...rest, [nameKey(d)]: name.trim() } : rest }; saveSettings(); outputs.sync(); push({});
+    },
+    showDisplayNames: () => outputs.showNames(), putBack: yes => keeper.answer(!!yes),
     displaySettings: () => void shell.openExternal(MAC ? 'x-apple.systempreferences:com.apple.Displays-Settings.extension' : 'ms-settings:display-advanced'),
     setPrefs: p => { settings.prefs = { ...settings.prefs, ...p }; saveSettings(); outputs.send(); if (p.control) reach.server.apply(); push({}); },
+    setupSave: async () => {
+      const now = setupNow(), r = await dialog.showSaveDialog(win!, { ...asks("Save this computer's setup"), defaultPath: path.join(app.getPath('documents'), `${safeName(`Stagehand setup, ${now.name}, ${new Date().toLocaleDateString('en-CA')}`)}.json`), filters: [{ name: 'Stagehand setup', extensions: ['json'] }] });
+      if (r.canceled || !r.filePath) return undefined; writeWhole(r.filePath, JSON.stringify(now, null, 2)); return path.basename(r.filePath);
+    },
+    setupOpen: async () => {
+      const r = await dialog.showOpenDialog(win!, { ...asks('Choose a setup'), properties: ['openFile'], filters: [{ name: 'Stagehand setup', extensions: ['json'] }] }); if (r.canceled) return undefined;
+      if (fs.statSync(r.filePaths[0]).size > 20e6) throw new Error("That file isn't a Stagehand setup.");
+      const f = setupFile = readSetup(fs.readFileSync(r.filePaths[0], 'utf8'), path.parse(r.filePaths[0]).name), has = new Set(store.show.screens.map(x => x.id)), mine = new Set(plugins.list().map(p => p.id));
+      return { name: f.name, saved: f.saved, outputs: f.surfaces.map(o => o.name), here: !!f.prefs.device && f.prefs.device === settings.prefs.device, unknown: f.surfaces.flatMap(o => o.regions.filter(x => !has.has(x.screenID)).map(x => x.name ?? o.name)), plugins: f.plugins.filter(p => mine.has(p.id)).map(p => p.name) };
+    },
+    setupUse: how => {
+      const f = setupFile, has = new Set(store.show.screens.map(x => x.id)); if (!f || settings.trial) throw new Error('Choose a setup first.');
+      if (f.surfaces.some(o => o.regions.some(x => !has.has(x.screenID)))) throw new Error("This library doesn't have those outputs.");
+      // Names follow the library, so bringing an old file in renames nothing there.
+      const named = (l: Surface[]) => l.map(o => { const regions = o.regions.map(x => ({ ...x, name: store.show.screens.find(y => y.id === x.screenID)!.name })); return { ...o, regions, name: regions.length === 1 ? regions[0].name : o.name }; });
+      if (how === 'windows') { settings.trial = { name: f.name, reach: false, surfaces: settings.surfaces, screensOff: settings.screensOff }; putOutputs(named(asWindows(f.surfaces)), f.screensOff); outputs.on = true; outputs.sync(); push({}); setupFile = undefined; return `${f.name} is open in test windows.`; }
+      const kept = path.join(app.getPath('userData'), `setup before ${new Date().toISOString().replace(/[:.]/g, '-')}.json`); writeWhole(kept, JSON.stringify(setupNow(), null, 2));
+      const { device: _, ...prefs } = f.prefs; settings.prefs = { ...settings.prefs, ...prefs }; putOutputs(named(f.surfaces), f.screensOff); reach.server.apply(); carryLights(true);
+      for (const p of f.plugins) if (plugins.list().some(x => x.id === p.id)) plugins.setValues(p.id, p.values);
+      setupFile = undefined; return `This computer has the setup of ${f.name}. What it had is in ${kept}.`;
+    },
+    setupEnd: () => endTrial(), setupReach: on => { if (settings.trial) { settings.trial.reach = !!on; saveSettings(); push({}); } },
     backups: () => store.backups(), backupNow: () => store.backupNow(),
     restore: name => { store.restoreBackup(name); outputs.sync(); },
     showFile: async p => { const f = await find(p); if (f) shell.showItemInFolder(f); },
     setTest: t => { test = t; outputs.send(); push({}); },
-    checkUpdates: () => checkUpdates(!!settings.prefs.testVersions),
+    checkUpdates: () => updater.check(!!settings.prefs.testVersions),
+    updateGet: () => { void updater.get(); }, updateCancel: () => updater.cancel(), updateWhenClosing: on => updater.whenClosing(!!on),
+    updateNow: () => { if (updater.state?.step === 'ready') { updating = true; win?.close(); } },
     openRelease: p => { const u = releasePage(p); if (u) void shell.openExternal(u); },
     syncChoose: async () => {
       const r = await dialog.showOpenDialog(win!, { ...asks('Choose the shared folder'), properties: ['openDirectory', 'createDirectory'] });
@@ -565,7 +690,12 @@ function handleCommands() {
     learn: on => { reach.learning = on; reach.heard = undefined; push({}); },
     aiSay: (t, f, s) => ai.say(t, f, s), aiStop: () => ai.stop(), aiNew: () => ai.fresh(), aiAnswer: (id, yes) => ai.answer(id, yes), aiUndo: () => ai.undo(), aiReady: () => ai.ready(), aiModels: () => ai.models(), aiSignIn: () => ai.signIn(),
     aiFiles: async () => { const r = await dialog.showOpenDialog(win!, { ...asks('Attach notes'), properties: ['openFile', 'multiSelections'], filters: [{ name: 'Documents', extensions: WORD_FILES }] }); return r.canceled ? [] : r.filePaths.map(wordsOf); },
-    onyxLists: () => reach.onyxLists(),
+    pluginAdd: async folder => {
+      const r = await dialog.showOpenDialog(win!, folder ? { ...asks("Choose the plugin's folder"), properties: ['openDirectory'] } : { ...asks('Choose a plugin'), properties: ['openFile'], filters: [{ name: 'Plugins', extensions: ['zip'] }] });
+      return r.canceled ? undefined : addPlugin(folder ? plugins.fromFolder(r.filePaths[0]) : await plugins.fromZip(r.filePaths[0]), false, folder);
+    },
+    pluginShop: () => plugins.shop(), pluginGet: async id => addPlugin(await plugins.fromShop(id), true),
+    pluginOn: (id, on) => plugins.setOn(id, on), pluginSet: (id, v) => plugins.setValues(id, v), pluginPress: (id, button, value) => plugins.press(id, button, value), pluginRestart: id => plugins.restart(id), pluginRemove: id => plugins.remove(id),
     roomOpen: id => goTo(id),
     roomNew: name => change(() => { const n = name.trim(); if (!n) throw new Error('Type a name for the room.'); addRoom(settings, n, { library: roomFolder(app.getPath('documents'), n) }); }),
     roomRename: (id, name) => change(() => { const r = settings.rooms?.find(x => x.id === id); if (r && name.trim()) { r.name = name.trim(); r.named = true; } }),
@@ -590,8 +720,10 @@ function handleCommands() {
       change(() => void roomOf(f)); return settings.rooms!.at(-1)!.name;
     },
     chooseLibrary: () => void chooseLibrary(),
+    openLogFolder: () => void shell.openPath(LOGS),
     openLibraryFolder: () => void shell.openPath(store.root),
   };
+  commands = c;
   ipcMain.handle('command', async (e, name: CommandName, args: unknown[]) => {
     if (!mine(e.sender) || !Object.hasOwn(c, name)) throw new Error('Not allowed');
     return (c[name] as (...a: unknown[]) => unknown)(...args);

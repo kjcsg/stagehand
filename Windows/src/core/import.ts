@@ -287,7 +287,7 @@ function boxes(base?: PB): { elements: M.SlideElement[]; chords?: string } {
     const at = g.message(3)?.message(1), dim = g.message(3)?.message(2), font = t.message(3)?.message(1), l = r.look;
     const name = filled(font?.string(1)) ?? l?.font ?? '';
     out.push(M.element({
-      text: r.text, box: { x: (at?.double(1) ?? 0) * sx, y: (at?.double(2) ?? 0) * sy, w: (positive(dim?.double(1)) ?? sw) * sx, h: (positive(dim?.double(2)) ?? sh) * sy },
+      text: r.text, ...(r.spans ? { spans: r.spans } : {}), box: { x: (at?.double(1) ?? 0) * sx, y: (at?.double(2) ?? 0) * sy, w: (positive(dim?.double(1)) ?? sw) * sx, h: (positive(dim?.double(2)) ?? sh) * sy },
       style: M.textStyle({
         font: filled(font?.string(9)) ?? (name.replace(/-.*$/, '') || 'Figtree'), weight: l?.bold ? 700 : weightNamed(name), italic: l?.italic ?? false,
         size: Math.max(8, Math.round((l?.size ?? font?.double(2) ?? 88) * Math.min(sx, sy))), color: l?.color, hAlign: l?.align ?? 'center',
@@ -303,7 +303,7 @@ function boxes(base?: PB): { elements: M.SlideElement[]; chords?: string } {
     }
   }
   // One block of words follows the theme.
-  return { elements: out.length === 1 ? [M.element({ text: out[0].text })] : out, ...(chords.length ? { chords: chords.join('\n') } : {}) };
+  return { elements: out.length === 1 ? [M.element({ text: out[0].text, ...(out[0].spans ? { spans: out[0].spans } : {}) })] : out, ...(chords.length ? { chords: chords.join('\n') } : {}) };
 }
 
 /** What an imported presentation is: its library's folder says the most, then its name, then what is in it. */

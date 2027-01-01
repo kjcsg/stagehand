@@ -101,7 +101,7 @@ export function Screen({ v, sound, transparent = false }: { v: ScreenView; sound
 
 function DrawLayer({ l, v, clock, sound }: { l: ViewLayer; v: ScreenView; clock: Clock; sound?: Sound }) {
   const slide = (s: ShownSlide) => (s.lowerThird ? <LowerThird d={s.lowerThird} words={M.plainText(s.slide)} start={s.start} />
-    : <Slide slide={s.slide} theme={s.theme} themeBackground={s.themeBackground} live start={s.start} themeStart={s.themeStart} clock={clock} />);
+    : <Slide slide={s.slide} theme={s.theme} themeBackground={s.themeBackground} live start={s.start} clicks={s.clicks} fades={s.fades} themeStart={s.themeStart} clock={clock} />);
   const fade: M.Transition = { kind: 'dissolve', duration: Math.max(0.2, seconds(v.slideTransition)), direction: 'left' }, m = l.media;
   return <>
     <LayerOf<ViewMedia> id={m && [m.ref.id, m.ref.path, m.play].join('|')} item={m} transition={v.mediaTransition} opaque>
@@ -182,7 +182,7 @@ export function StageItem({ i, s, clock, now, sound, sample }: { sample?: string
       const n = timerValue(t.def, t.run, now, clock.serviceTimes), text = formatTime(n), turned = timerColor(t.def, n);
       return fit(<>
         {(i.showLabel ?? true) && <div style={{ fontSize: '0.3em', color: M.css(i.labelColor ?? M.rgba(0.55, 0.55, 0.55)) }}>{t.def.name.toUpperCase()}</div>}
-        <div style={{ color: turned ? M.css(turned) : n < 0 ? M.css(i.overrunColor ?? M.rgba(1, 0.27, 0.23)) : undefined }}>{text}</div>
+        <div style={{ color: turned ? M.css(turned) : n < 0 ? M.css(i.overrunColor ?? M.rgba(1, 0.27, 0.23)) : undefined }}>{cased(around(text))}</div>
       </>, [digits(text)]);
     }
     case 'videoCountdown': {

@@ -1,6 +1,7 @@
 // Pictures and sound that come in over NDI. Each source is received once, however many windows show it, and each
 // window is sent its newest picture only when it has drawn the last, so a slow one never holds the others up.
 import { MessageChannelMain, type MessagePortMain, type WebContents } from 'electron';
+import { note } from './log.ts';
 import { ndiLib, ndiProblem } from './ndi.ts';
 
 type FromPage = { want: { name: string; sound: boolean }[] } | { drawn: string };
@@ -20,8 +21,12 @@ export class Feeds {
     if (!r) throw new Error('The NDI installed here is too old to receive. Install the newest NDI Tools from ndi.video.');
     if (!this.finder) { this.finder = r.find({ show_local_sources: true, p_groups: null, p_extra_ips: null }); await new Promise(ok => setTimeout(ok, 1500)); }
     const n = [0], at = r.sources(this.finder, n);
+    note(`NDI sources: ${n[0]}`);
     return n[0] && at ? (l.koffi.decode(at, r.source, n[0]) as { p_ndi_name: string }[]).map(s => s.p_ndi_name).sort() : [];
   }
+
+  /** Before the app closes. */
+  close() { for (const f of this.feeds.values()) f.stop = true; this.feeds.clear(); this.watchers.clear(); if (this.finder) { ndiLib()?.receive?.lose(this.finder); this.finder = undefined; } }
 
   /** Gives a window its own line for pictures. */
   attach(wc: WebContents) {
@@ -53,7 +58,7 @@ export class Feeds {
     if (!l || !r) return;
     // UYVY where it can be, as it is half the size; BGRA for sources with transparency.
     const at = r.make({ source_to_connect_to: { p_ndi_name: name, p_url_address: null }, color_format: 1, bandwidth: 100, allow_video_fields: false, p_ndi_recv_name: 'Stagehand' });
-    if (!at) return;
+    if (!at) return; note(`NDI from ${name}: receiving`);
     const video: any = {}, audio: any = {}, next = () => new Promise<number>((ok, no) => r.capture.async(at, video, audio, null, 200, (e: Error | null, t: number) => (e ? no(e) : ok(t))));
     try {
       while (!f.stop) {
@@ -77,6 +82,6 @@ export class Feeds {
           r.freeAudio(at, audio);
         } else if (t === 4) break;
       }
-    } catch (e) { console.error('NDI stopped:', (e as Error).message); } finally { r.stop(at); if (this.feeds.get(name) === f) { this.feeds.delete(name); if (!f.stop) setTimeout(() => this.tidy(), 2000); } }
+    } catch (e) { note(`NDI from ${name} stopped: ${(e as Error).message}`); } finally { r.stop(at); if (this.feeds.get(name) === f) { this.feeds.delete(name); if (!f.stop) setTimeout(() => this.tidy(), 2000); } }
   }
 }

@@ -9,12 +9,13 @@
 
 ## Next
 
-- [ ] Formatting for part of the words in a box: bold, color, raised and lowered
+- [ ] Plugins that draw on the screens, and that add songs
+- [x] Formatting for part of the words in a box: bold, color, raised and lowered
 - [ ] ProPresenter text margins and line options: which side or choice each number means isn't known yet
 - [ ] Reversed and blurred letters appear only once a fade has ended
-- [ ] Click-by-click builds
+- [x] Click-by-click builds
 - [ ] Songs and services changed from a phone or tablet: the remote only runs the screens
-- [ ] Undoing a move of the slide that is live shows the slide that takes its place, not the one that went back
+- [x] Undoing a move of the slide that is live shows the slide that takes its place, not the one that went back
 - [ ] Turned boxes from ProPresenter, and theme backgrounds past the 16:9 area on other shapes
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
 - [ ] DeckLink, edge-blended canvases (streaming isn't needed: the video switcher does it)
@@ -23,6 +24,7 @@
 
 ## To check on real equipment and accounts
 
+- [ ] Plugins: one added from the list on GitHub, and projectors turned on and off with it
 - [ ] Rooms on a real shared folder: several, each from its own computer, and one opened from another computer. Restarting into another room on Windows and on a Mac
 - [ ] Key and fill on a real switcher, frame for frame
 - [ ] The upper third on the left and right LED walls, spread to their shape

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AIEngine, AIPrefs, AIReady, AppState, AITurn } from '../core/api.ts';
 import { call } from './bridge.ts';
-import { Card, Row, Secret } from './card.tsx';
+import { Card, Row, Secret, Switch } from './card.tsx';
 import { Dialog, message } from './kit.tsx';
 
 /** The little Markdown that models write: headings, lists, bold, italic and code. All of it as text, never as a page. */
@@ -30,11 +30,13 @@ function Turn({ t, last }: { t: AITurn; last: boolean }) {
   return <div className="ai-said">{(last ? steps : did).length > 0 && <ul className="ai-steps" aria-label="What it did">{(last ? steps : did).map((x, i) => <li key={i} className={x.kind}><span aria-hidden>{MARK[x.kind]}</span>{x.text}</li>)}</ul>}<Said text={t.text} />{t.error && <p className="error" role="alert">{t.error}</p>}</div>;
 }
 const ASKS = { live: ['Let it do this on the screens?', 'Do it'], delete: ['Let it delete this?', 'Delete'], send: ['Let it send to other equipment?', 'Allow'] } as const;
+/** Said before full control is turned on, in the window and in Settings. */
+const FullAsk = ({ yes, no }: { yes: () => void; no: () => void }) => <div className="ai-ask" role="alertdialog" aria-label="Give the AI full control?"><b>Give the AI full control?</b><p>It can change any setting, run the screens, delete things, send to other equipment, use this window, and read, change and run anything your account on this computer can. It doesn't ask first.</p><p>The library is backed up before it starts, and deleted files normally go to the trash. Changes to files and to this computer's settings can't be taken back with Undo changes. It stays on until you turn it off, so turn it off before a service unless you need it.</p><div className="row"><button className="primary" onClick={yes}>Turn on</button><button onClick={no}>Cancel</button></div></div>;
 // What is typed stays when the window is closed and opened again.
 let draft = '', held: { name: string; text: string }[] = [];
 
 export function AIWindow({ s, seeing, settings, onClose }: { s: AppState; seeing: { presentation?: string; service?: string }; settings: () => void; onClose: () => void }) {
-  const [text, setText] = useState(draft), [files, setFiles] = useState(held), [error, setError] = useState(''), [ready, setReady] = useState<AIReady>(), { ai } = s, list = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null), low = useRef(true);
+  const [text, setText] = useState(draft), [files, setFiles] = useState(held), [error, setError] = useState(''), [ready, setReady] = useState<AIReady>(), [sure, setSure] = useState(false), full = !!s.prefs.ai?.full, { ai } = s, list = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null), low = useRef(true);
   draft = text; held = files;
   const check = () => void call('aiReady').then(setReady, e => setError(message(e)));
   useEffect(check, [s.prefs.ai?.engine, s.prefs.ai?.url, s.prefs.ai?.models, s.keys.join()]);
@@ -46,7 +48,7 @@ export function AIWindow({ s, seeing, settings, onClose }: { s: AppState; seeing
   // Closing it on a question is a no.
   return <Dialog title="AI" loose onClose={() => { if (ask) void call('aiAnswer', ask.id, false); onClose(); }}><div className="ai">
     <div className="ai-list" ref={list} onScroll={e => { const l = e.currentTarget; low.current = l.scrollHeight - l.scrollTop - l.clientHeight < 40; }}>
-      {!ai.turns.length && <><p className="muted">Ask about the app, or for something to be found, made or changed: songs, slides, services, macros, timers, themes and looks. Changes can be undone, and deleting always asks first.</p>
+      {!ai.turns.length && <><p className="muted">Ask about the app, or for something to be found, made or changed: songs, slides, services, macros, timers, themes and looks. {full ? 'It can also change any setting, look at and use the window, and work with files on this computer.' : 'Changes can be undone, and deleting always asks first.'}</p>
         {ready && !ready.ok && <div className="ai-ask"><p>{ready.note}</p><div className="row">{ready.signIn && <button className="primary" onClick={() => void call('aiSignIn').catch(e => setError(message(e)))}>Sign in…</button>}<button onClick={check}>Check again</button><button onClick={settings}>Settings…</button></div></div>}
         <div className="ai-ideas">{IDEAS.map(x => <button key={x} onClick={() => { setText(x); box.current?.focus(); }}>{x}</button>)}</div></>}
       {ai.turns.map((t, i) => <Turn key={i} t={t} last={i === ai.turns.length - 1} />)}
@@ -54,8 +56,10 @@ export function AIWindow({ s, seeing, settings, onClose }: { s: AppState; seeing
       {ask && <div className="ai-ask" role="alertdialog" aria-label={ASKS[ask.kind][0]}><b>{ASKS[ask.kind][0]}</b><p>{ask.what}</p><div className="row"><button className={ask.kind === 'delete' ? 'danger' : 'primary'} onClick={() => void call('aiAnswer', ask.id, true)}>{ASKS[ask.kind][1]}</button><button onClick={() => void call('aiAnswer', ask.id, false)}>No</button></div></div>}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
+    {sure && <FullAsk yes={() => { setSure(false); void call('setPrefs', { ai: { ...s.prefs.ai, full: true } }); }} no={() => setSure(false)} />}
     {files.length > 0 && <div className="row">{files.map((f, i) => <button key={i} className="ai-file" title="Take it off" onClick={() => setFiles(files.filter((_, n) => n !== i))}>{f.name} ✕</button>)}</div>}
     <textarea ref={box} rows={3} aria-label="Ask the AI" placeholder="Ask for anything. Enter sends, Shift+Enter starts a new line." value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(text); } }} />
+    <div className="row"><button aria-pressed={full} disabled={ai.busy} className={full ? 'ai-full' : ''} title={full ? 'It can do anything in the app and with files here, without asking. Click to turn it off.' : 'Let it do anything in the app and with files here, without asking'} onClick={() => (full ? void call('setPrefs', { ai: { ...s.prefs.ai, full: undefined } }) : setSure(!sure))}>Full control{full ? ' is on' : ''}</button>{full && <small className="muted">It can do anything here, without asking.</small>}</div>
     <div className="row"><button onClick={() => void call('aiFiles').then(l => setFiles([...files, ...l]), e => setError(message(e)))}>Attach…</button>{ai.turns.length > 0 && <button onClick={() => void call('aiNew')}>New chat</button>}{ai.undo && !ai.busy && <button onClick={() => void call('aiUndo')}>Undo changes</button>}<span className="grow" /><button className="quiet" onClick={settings}>Settings</button>{ai.busy ? <button className="primary" onClick={() => void call('aiStop')}>Stop</button> : <button className="primary" disabled={!text.trim() && !files.length} onClick={() => send(text)}>Send</button>}</div>
   </div></Dialog>;
 }
@@ -69,7 +73,7 @@ const PLACES = [{ title: 'OpenAI', url: 'https://api.openai.com/v1' }, { title: 
 const LIVE: { id: NonNullable<AIPrefs['live']>; title: string }[] = [{ id: 'no', title: 'Never' }, { id: 'ask', title: 'Ask me each time' }, { id: 'yes', title: 'Whenever I ask it to' }];
 
 export function AIPage({ s }: { s: AppState }) {
-  const p = s.prefs.ai ?? {}, kind = p.engine ?? 'claude-code', set = (x: Partial<AIPrefs>) => void call('setPrefs', { ai: { ...p, ...x } }), [ready, setReady] = useState<AIReady>(), [models, setModels] = useState<{ id: string; title: string }[]>([]), [error, setError] = useState(''), [url, setUrl] = useState(p.url ?? ''), n = useRef(0);
+  const p = s.prefs.ai ?? {}, kind = p.engine ?? 'claude-code', set = (x: Partial<AIPrefs>) => void call('setPrefs', { ai: { ...p, ...x } }), [ready, setReady] = useState<AIReady>(), [models, setModels] = useState<{ id: string; title: string }[]>([]), [error, setError] = useState(''), [url, setUrl] = useState(p.url ?? ''), [sure, setSure] = useState(false), n = useRef(0);
   const model = p.models?.[kind] ?? '', pick = (id: string) => set({ models: { ...p.models, [kind]: id || undefined } });
   const check = () => { const mine = ++n.current; setReady(undefined); setError(''); setModels([]); void call('aiReady').then(r => { if (mine === n.current) setReady(r); }); if (kind !== 'other' || p.url) void call('aiModels').then(l => { if (mine === n.current) setModels(l); }, e => { if (mine === n.current && kind === 'claude') setError(message(e)); }); };
   useEffect(check, [kind, p.url, model, s.keys.join()]);
@@ -81,7 +85,9 @@ export function AIPage({ s }: { s: AppState }) {
       <Row title="Model" note={kind === 'other' ? 'It has to be able to use tools. One that runs on this computer needs room for at least 32,000 tokens.' : undefined}>{kind === 'other' && !models.length ? <input key={model} aria-label="Model" defaultValue={model} onBlur={e => { if (e.target.value.trim() !== model) pick(e.target.value.trim()); }} /> : <select aria-label="Model" value={model} onChange={e => pick(e.target.value)}><option value="">{kind === 'claude-code' ? 'What Claude Code is set to' : kind === 'claude' ? 'Claude Opus 5.6' : 'Pick one'}</option>{model && !models.some(m => m.id === model) && <option value={model}>{model}</option>}{models.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}</select>}</Row>
       <Row title={ready ? (ready.ok ? 'Ready' : 'Not ready yet') : 'Checking…'} note={<span className={ready && !ready.ok ? 'error' : ''}>{error || ready?.note}</span>}>{ready?.signIn && <button className="primary" onClick={() => void call('aiSignIn').catch(e => setError(message(e)))}>Sign in…</button>}<button onClick={check}>Check again</button></Row>
     </Card>
-    <Card title="What it may do"><Row title="Run the screens" note="Going to slides, looks, macros, timers and clears, and changing what is up right now."><select aria-label="Run the screens" value={p.live ?? 'ask'} onChange={e => set({ live: e.target.value as AIPrefs['live'] })}>{LIVE.map(x => <option key={x.id} value={x.id}>{x.title}</option>)}</select></Row>
-      <Row title="Change the library" note="Always, and Undo takes it back. Deleting, and anything that would send to other equipment, asks you each time." /></Card>
-    <p className="muted">What you ask, and what it looks up in your library to answer, goes to the company whose model you use. Your keys and passwords never do. Nothing is sent until you ask something.</p></>;
+    <Card title="What it may do"><Switch title="Full control" note="Any setting, file and command, the window itself and the screens, without asking. It is told to leave files with keys and passwords closed." on={!!p.full} set={v => (v ? setSure(true) : set({ full: undefined }))} />
+      {sure && !p.full && <FullAsk yes={() => { setSure(false); set({ full: true }); }} no={() => setSure(false)} />}
+      {!p.full && <><Row title="Run the screens" note="Going to slides, looks, macros, timers and clears, and changing what is up right now."><select aria-label="Run the screens" value={p.live ?? 'ask'} onChange={e => set({ live: e.target.value as AIPrefs['live'] })}>{LIVE.map(x => <option key={x.id} value={x.id}>{x.title}</option>)}</select></Row>
+      <Row title="Change the library" note="Always, and Undo takes it back. Deleting, and anything that would send to other equipment, asks you each time." /></>}</Card>
+    <p className="muted">What you ask, and what it looks up in your library to answer, goes to the company whose model you use. {p.full ? 'With full control that includes files it reads and pictures of the window.' : 'Your keys and passwords never do.'} Nothing is sent until you ask something.</p></>;
 }

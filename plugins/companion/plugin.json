@@ -1,0 +1,29 @@
+{
+  "id": "companion",
+  "name": "Companion",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "Stagehand contributors",
+  "description": "Presses buttons in Bitfocus Companion from macros, slides and the Plugins tab, to run what Companion controls: switchers, LED walls, cameras and more.",
+  "license": "Apache-2.0",
+  "network": ["settings"],
+  "settings": [
+    { "id": "host", "type": "address", "title": "Companion's address", "note": "127.0.0.1 when Companion is on this computer, or its address on the network, like 192.0.2.10", "default": "127.0.0.1" },
+    { "id": "port", "type": "number", "title": "Port", "note": "The one in the address of Companion's own page. 8000 unless it was changed", "default": 8000, "min": 1, "max": 65535 },
+    {
+      "id": "buttons",
+      "type": "list",
+      "title": "Buttons",
+      "item": "Button",
+      "fields": [
+        { "id": "name", "type": "text", "title": "Name", "default": "Button" },
+        { "id": "place", "type": "text", "title": "Where it is", "note": "Page/row/column, like 1/0/3. Rows and columns count from 0, and Companion shows this for the button you pick in its Buttons page" },
+        { "id": "ask", "type": "switch", "title": "Ask before pressing it in the Plugins tab", "default": false }
+      ]
+    }
+  ],
+  "actions": [
+    { "id": "press", "title": "Press a button", "fields": [{ "id": "button", "type": "choice", "title": "Button", "from": "buttons" }] },
+    { "id": "variable", "title": "Set a custom variable", "fields": [{ "id": "name", "type": "text", "title": "Name", "note": "As it is in Companion, without $(custom:)" }, { "id": "value", "type": "text", "title": "Value" }] }
+  ]
+}

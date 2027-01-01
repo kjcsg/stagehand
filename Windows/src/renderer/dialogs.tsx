@@ -1,5 +1,5 @@
 import { CTRL } from '../core/platform.ts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useUndo } from './undo.tsx';
 import * as M from '../core/model.ts';
 import { az } from '../core/sort.ts';
@@ -13,7 +13,7 @@ import { Canvas, Element, Media, Slide } from './slide.tsx';
 import { Arrange } from './arrange.tsx';
 import { adds, Board, Place, usePicks, type Held } from './board.tsx';
 import { Ask, Check, ColorBox, Dialog, Field, MenuButton, message, Pick, ThemePicker, TransitionBox, themeFolders } from './kit.tsx';
-import { MediaPicker } from './pickmedia.tsx';
+import { MediaPicker, useLayerDrag } from './pickmedia.tsx';
 import { changeElement, changeTheme, plainAt, spread, themeAt } from '../core/sizes.ts';
 import { hasOwn, SizeBar, useSize } from './sizes.tsx';
 import { drawnBox, heldBy, nameOf, newObjects, ObjectLook, OnLayer, useNudge, hasLetters, reordered, sharedOf, shareWith, Together, type Shared } from './object.tsx';
@@ -33,7 +33,7 @@ export function NewSong({ folder, onClose, onMade }: { folder?: string; onClose:
     onMade(p.id);
   };
   return <Dialog title="New presentation" size="wide" onClose={onClose} footer={<><span className="grow muted">{slides ? `${slides} slide${slides === 1 ? '' : 's'} in ${groups.map(g => g.name).join(', ')}` : ''}</span><button onClick={onClose}>Cancel</button><button className="primary" onClick={make}>Create</button></>}>
-    <div className="row"><Field label="Name"><input autoFocus value={name} placeholder={sheet?.name} onChange={e => setName(e.target.value)} /></Field>
+    <div className="row"><Field label="Name"><input autoFocus data-first value={name} placeholder={sheet?.name} onChange={e => setName(e.target.value)} /></Field>
       <Field label="Type"><Pick label="Type" value={kind} set={setKind} options={M.KINDS} /></Field>
       <Field label="Lines on a slide"><Pick label="Lines on a slide" value={String(per)} set={v => setPer(Number(v))} options={[{ id: '0', title: 'As pasted' }, ...[1, 2, 3, 4].map(n => ({ id: String(n), title: String(n) }))]} /></Field></div>
     {kind === 'song' && <div className="row find-song"><span className="muted">Find its words:</span>{SITES.map(([id, label, why]) => <button key={id} title={why} disabled={!title} onClick={() => void call('findSong', id, title)}>{label}</button>)}<span className="muted grow">{title ? 'Opens your web browser. Copy the words there and paste them below, or drop a file you downloaded onto the main window.' : 'Type a name first.'}</span></div>}
@@ -75,7 +75,7 @@ export function Scripture({ s, more, onClose, onMade }: { s: AppState; more: () 
   }, [ref, numbers, bible?.id]);
   const add = async () => { if (made && !busy) { await call('update', made); onMade(made.id); } };
   return <Dialog title="Add scripture" size="wide" loose onClose={onClose} footer={<><span className="grow muted">{busy && bible?.from === 'online' ? `Asking for the ${bible.abbreviation}…` : bible?.name}</span><button onClick={onClose}>Cancel</button><button className="primary" disabled={!made || busy} onClick={add}>Add slides</button></>}>
-    <div className="row top-row"><Field label="Reference" hint="Several work too, with semicolons: Psalm 23; John 10:11-15"><input autoFocus value={ref} placeholder="John 3:16-18" onChange={e => setRef(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add(); }} /></Field>
+    <div className="row top-row"><Field label="Reference" hint="Several work too, with semicolons: Psalm 23; John 10:11-15"><input autoFocus data-first value={ref} placeholder="John 3:16-18" onChange={e => setRef(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add(); }} /></Field>
       <Field label="Bible"><Pick label="Bible" value={bible?.id ?? ''} set={id => (id === '+' ? more() : void call('setPrefs', { bible: id }))} options={[...az(list).map(b => ({ id: b.id, title: `${b.abbreviation}  ${b.name}` })), { id: '+', title: 'Get more Bibles…' }]} /></Field></div>
     <Check label="Show verse numbers" on={numbers} set={setNumbers} />
     {error && <p className="error" role="alert">{error}</p>}
@@ -84,10 +84,18 @@ export function Scripture({ s, more, onClose, onMade }: { s: AppState; more: () 
 }
 
 export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
-  const [list, setList] = useState(s.show.themes), [id, setID] = useState(list[0].id), [types, setTypes] = useState(s.show.typeThemes ?? {}), [folders, setFolders] = useState(s.show.themeFolders ?? []), [asking, setAsking] = useState(false), { picks, pick, setPick, setPicks } = usePicks('words'), [hidden, setHidden] = useState<string[]>([]), size = useSize(s.show), base = list.find(x => x.id === id) ?? list[0], t = size.key ? themeAt(base, size.key) : base;
+  const [list, setList] = useState(s.show.themes), [id, setID] = useState(list[0].id), [types, setTypes] = useState(s.show.typeThemes ?? {}), [folders, setFolders] = useState(s.show.themeFolders ?? []), [asking, setAsking] = useState<true | string>(), { picks, pick, setPick, setPicks } = usePicks('words'), [hidden, setHidden] = useState<string[]>([]), size = useSize(s.show), base = list.find(x => x.id === id) ?? list[0], t = size.key ? themeAt(base, size.key) : base;
   const [measured, measure] = useMeasured();
   const draft = { ...s.show, themes: list, themeFolders: folders }, names = themeFolders(draft).filter(Boolean), main = M.mainLayer(s.show), mainMedia = M.mainMediaLayer(s.show), layers = [...M.layersOf(s.show)].reverse();
   const swap = (f: (y: M.Theme) => M.Theme) => setList(l => l.map(y => (y.id === t.id ? f(y) : y))), edit = (x: Partial<M.Theme>) => swap(y => ({ ...y, ...x })), words = (x: Parameters<typeof changeTheme>[2]) => swap(y => changeTheme(y, size.key, x));
+  const layerMedia = (id: string) => (id === mainMedia ? t.media : t.layerMedia?.[id]), dragging = useLayerDrag(layerMedia, x => {
+    const { [mainMedia]: back, ...rest } = x, all = Object.fromEntries(Object.entries({ ...t.layerMedia, ...rest }).filter(([, m]) => m)) as Record<string, M.MediaRef>;
+    edit({ layerMedia: all, ...(mainMedia in x ? { media: back } : {}) }); if (mainMedia in x) setPick(back ? 'media' : 'words');
+  });
+  const refile = (f: string, to?: string) => { setFolders([...new Set(folders.flatMap(y => (y !== f ? [y] : to ? [to] : [])))]); setList(l => l.map(y => (y.folder === f ? { ...y, folder: to } : y))); };
+  // A plain one, in the folder that is open, with its name ready to be typed over.
+  const nameBox = useRef<HTMLInputElement>(null), [made, setMade] = useState(''), fresh = () => { let name = 'New theme'; for (let i = 2; list.some(x => x.name === name); i++) name = `New theme ${i}`; const n = M.theme({ name, folder: t.folder }); setList([...list, n]); setID(n.id); setPick('words'); setMade(n.id); };
+  useEffect(() => { if (made) { nameBox.current?.focus(); nameBox.current?.select(); } }, [made]);
   const sample = M.element({ id: 'words', text: 'Amazing grace how sweet the sound\nThat saved a wretch like me' }), things = t.elements ?? [], el = things.find(e => e.id === pick), thing = (id: string, x: Partial<M.SlideElement>) => swap(y => ({ ...y, elements: y.elements?.map(e => (e.id === id ? changeElement(e, size.key, x) : e)) }));
   // The background picture is moved by its own settings, so its box comes from them.
   const a = t.media?.adjust ?? {}, z = a.zoom ?? 1, held = t.media && { x: 960 + (a.offsetX ?? 0) - 960 * z, y: 540 + (a.offsetY ?? 0) - 540 * z, w: 1920 * z, h: 1080 * z };
@@ -107,18 +115,18 @@ export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
   const boxes: Held[] = drawing.flatMap(l => [...(l.id === main && held && behind ? [{ id: 'media', box: held, keep: true, alone: true }] : []), ...(l.theme.elements ?? []).map(e => heldBy(e, undefined, measured)), ...(l.id === main ? [{ id: 'words', box: wordsBox, turn: t.textTurn ?? 0 }] : [])]);
   useNudge({ items: boxes, picks, setPicks, move, remove: several.length ? drop : undefined, twin });
   return <Dialog title="Themes" size="full" onClose={save} footer={<>
-    <button onClick={() => { const n = { ...structuredClone(base), id: M.uuid(), name: t.name + ' copy' }; setList([...list, n]); setID(n.id); }}>Duplicate</button>
+    <button onClick={fresh}>New theme</button><button onClick={() => { const n = { ...structuredClone(base), id: M.uuid(), name: t.name + ' copy' }; setList([...list, n]); setID(n.id); }}>Duplicate</button>
     <button className="danger" disabled={list.length < 2} onClick={() => { if (!confirm(`Delete the theme "${t.name}"?`)) return; const l = list.filter(x => x.id !== t.id); setList(l); setID(l[0].id); }}>Delete</button>
     {undoing}<span className="grow muted">Drag things to move them, pull a corner to resize, {CTRL}+click picks several.</span><button onClick={() => { if (!dirty || confirm('Throw away your changes?')) onClose(); }}>Cancel</button><button className="primary" onClick={save}>Save</button></>}>
     <div className="defaults"><div><h3>Default themes</h3><small className="muted">For anything with no theme of its own</small></div>{M.KINDS.map(k => <div key={k.id} className="field"><span>{k.plural} use</span><ThemePicker show={draft} value={types[k.id] ?? list[0].id} set={v => { if (v) setTypes({ ...types, [k.id]: v }); }} /></div>)}</div>
     <div className="editor three"><div className="layers">
-      <div className="field"><span>Theme to edit</span><ThemePicker show={draft} value={t.id} set={v => { if (v) { setID(v); setPick('words'); } }} /></div>
-      <Field label="Name"><input value={t.name} onChange={e => edit({ name: e.target.value })} /></Field><Field label="Folder"><Pick label="Folder" value={t.folder ?? ''} set={v => (v === '+' ? setAsking(true) : edit({ folder: v || undefined }))} options={[{ id: '', title: 'No folder' }, ...az(names).map(f => ({ id: f, title: f })), { id: '+', title: 'New folder…' }]} /></Field>
+      <div className="field"><span>Theme to edit</span><ThemePicker show={draft} value={t.id} rename={setAsking} set={v => { if (v) { setID(v); setPick('words'); } }} /></div>
+      <Field label="Name"><input ref={nameBox} value={t.name} onChange={e => edit({ name: e.target.value })} /></Field><div className="field"><span>Folder</span><div className="row"><Pick label="Folder" value={t.folder ?? ''} set={v => (v === '+' ? setAsking(true) : edit({ folder: v || undefined }))} options={[{ id: '', title: 'No folder' }, ...az(names).map(f => ({ id: f, title: f })), { id: '+', title: 'New folder…' }]} />{t.folder && <MenuButton className="quiet" label="⋯" title="Rename or remove this folder" items={() => [{ title: `Rename “${t.folder}”…`, run: () => setAsking(t.folder) }, { title: 'Remove the folder, keep its themes', danger: true, run: () => refile(t.folder!) }]} />}</div></div>
       <div className="row"><h3 className="grow">Layers, front to back</h3><MenuButton label="Add ▾" title={`Add to ${layers.find(l => l.id === (el?.layerID ?? main))?.name}. Each layer has its own + too.`} items={() => newObjects(add, s.show)} /></div>
-      {layers.map(l => <div key={l.id} className={`layer ${drawn(l.id) ? '' : 'faint'}`}><div className="row"><button className="quiet" title={hidden.includes(l.id) ? 'Show while editing' : 'Hide while editing'} onClick={() => setHidden(h => (h.includes(l.id) ? h.filter(y => y !== l.id) : [...h, l.id]))}>{hidden.includes(l.id) ? '○' : '●'}</button><b className="grow">{l.name}</b>{l.id === main && <small>main</small>}<MenuButton className="quiet" label="+" title={`Add to ${l.name}`} items={() => newObjects(x => add(x, l.id), s.show)} /></div>
+      {layers.map(l => <div key={l.id} {...dragging.onto(l.id)} className={`layer ${drawn(l.id) ? '' : 'faint'}`}><div className="row"><button className="quiet" title={hidden.includes(l.id) ? 'Show while editing' : 'Hide while editing'} onClick={() => setHidden(h => (h.includes(l.id) ? h.filter(y => y !== l.id) : [...h, l.id]))}>{hidden.includes(l.id) ? '○' : '●'}</button><b className="grow">{l.name}</b>{l.id === main && <small>main</small>}<MenuButton className="quiet" label="+" title={`Add to ${l.name}`} items={() => newObjects(x => add(x, l.id), s.show)} /></div>
         {l.id === main && <button className="layer-item" aria-pressed={picks.includes('words')} onClick={v => setPick('words', adds(v))}>Words of the slide</button>}{[...things].reverse().filter(e => (e.layerID ?? main) === l.id).map(e => <button key={e.id} className="layer-item" aria-pressed={picks.includes(e.id)} onClick={v => setPick(e.id, adds(v))}>{nameOf(e, s.show)}{e.screenIDs?.length ? ' ◧' : ''}</button>)}
-        {l.id === mainMedia ? <>{t.media && <button className="layer-item" aria-pressed={pick === 'media'} onClick={() => setPick('media')}>Place of the background picture</button>}<div className="field"><span>Background, when no media is playing</span><MediaPicker show={s.show} value={t.media} none="No picture or video" title={`Background of “${t.name}”`} settings={`The background of “${t.name}”`} set={media => { edit({ media }); setPick(media ? 'media' : 'words'); }} /></div><Field label="Background color"><ColorBox label="Background color" value={t.background} set={background => edit({ background })} /></Field></>
-          : <MediaPicker show={s.show} value={t.layerMedia?.[l.id]} none="No media" title={`Media for ${l.name}, with “${t.name}”`} settings={`On ${l.name}, with “${t.name}”`} set={m => { const { [l.id]: _, ...rest } = t.layerMedia ?? {}; edit({ layerMedia: m ? { ...rest, [l.id]: m } : rest }); }} />}</div>)}
+        {l.id === mainMedia ? <>{t.media && <button className="layer-item" aria-pressed={pick === 'media'} onClick={() => setPick('media')}>Place of the background picture</button>}<div className="field"><span>Background, when no media is playing</span><MediaPicker lift={dragging.lift(l.id)} show={s.show} value={t.media} none="No picture or video" title={`Background of “${t.name}”`} settings={`The background of “${t.name}”`} set={media => { edit({ media }); setPick(media ? 'media' : 'words'); }} /></div><Field label="Background color"><ColorBox label="Background color" value={t.background} set={background => edit({ background })} /></Field></>
+          : <MediaPicker lift={dragging.lift(l.id)} show={s.show} value={t.layerMedia?.[l.id]} none="No media" title={`Media for ${l.name}, with “${t.name}”`} settings={`On ${l.name}, with “${t.name}”`} set={m => { const { [l.id]: _, ...rest } = t.layerMedia ?? {}; edit({ layerMedia: m ? { ...rest, [l.id]: m } : rest }); }} />}</div>)}
     </div>
     <div className="stage-side"><SizeBar size={size} show={s.show} role="audience" own={hasOwn(size.key, [base, ...(base.elements ?? [])])} spread={() => swap(y => ({ ...changeTheme(y, size.key, { textBox: spread(y.textBox, size.aspect) }), ...(y.elements ? { elements: y.elements.map(e => changeElement(e, size.key, { box: spread(e.box, size.aspect) })) } : {}) }))} plain={() => swap(y => ({ ...plainAt(y, size.key!), ...(y.elements ? { elements: y.elements.map(e => plainAt(e, size.key!)) } : {}) }))} /><Measure value={measure}><Board aspect={size.aspect} turn={(id, d) => (id === 'words' ? words({ textTurn: d }) : thing(id, { rotation: d }))} picks={picks} setPick={setPick} setPicks={setPicks} move={move} items={boxes}
       under={drawing.map(l => <div key={l.id} className="fill">{l.media && <Media m={l.media} live={false} />}<div className="fill"><Canvas top>{l.id === main ? <Slide slide={M.slide({ id: 'sample', elements: [sample] })} theme={l.theme} themeBackground={behind} /> : <div className="canvas">{l.theme.elements?.map(e => <Element key={e.id} e={e} theme={t} themeBox={false} live={false} />)}</div>}</Canvas></div></div>)} /></Measure></div>
@@ -126,6 +134,6 @@ export function Themes({ s, onClose }: { s: AppState; onClose: () => void }) {
       : pick === 'media' && held ? <><h3>Background picture</h3><Place b={held} set={b => move('media', b)} /><button onClick={() => edit({ media: { ...t.media!, adjust: { ...a, zoom: undefined, offsetX: undefined, offsetY: undefined } } })}>Fill the screen again</button></>
       : <><h3>Words of the slide</h3><TextStyleBox t={t.text} show={s.show} drawn={measured.words?.k} set={x => words({ text: x })} /><h3>Place</h3><Place b={wordsBox} set={textBox => words({ textBox })} turn={t.textTurn} setTurn={textTurn => words({ textTurn })} off={size.off} /></>}</div>
     </div>
-    {asking && <Ask title="New theme folder" onClose={() => setAsking(false)} ok={v => { setFolders([...new Set([...folders, v])]); edit({ folder: v }); }} />}
+    {typeof asking === 'string' && <Ask title="Rename folder" start={asking} onClose={() => setAsking(undefined)} ok={v => refile(asking, v)} />}{asking === true && <Ask title="New theme folder" onClose={() => setAsking(undefined)} ok={v => { setFolders([...new Set([...folders, v])]); edit({ folder: v }); }} />}
   </Dialog>;
 }

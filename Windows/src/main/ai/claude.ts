@@ -47,7 +47,7 @@ export class Claude implements Engine {
         if (m.stop_reason === 'pause_turn') continue;
         if (m.stop_reason !== 'tool_use') return;
         const back: BetaToolResultBlockParam[] = [];
-        for (const b of m.content) if (b.type === 'tool_use') { const r = await t.run(b.name, b.input); back.push({ type: 'tool_result', tool_use_id: b.id, content: r.text, ...(r.failed ? { is_error: true } : {}) }); }
+        for (const b of m.content) if (b.type === 'tool_use') { const r = await t.run(b.name, b.input); back.push({ type: 'tool_result', tool_use_id: b.id, content: r.picture ? [{ type: 'text', text: r.text }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: r.picture } }] : r.text, ...(r.failed ? { is_error: true } : {}) }); }
         if (t.stop.aborted) throw new Anthropic.APIUserAbortError();
         this.said.push({ role: 'user', content: back });
       }

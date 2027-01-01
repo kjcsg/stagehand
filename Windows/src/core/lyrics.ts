@@ -1,6 +1,7 @@
 // Pasted lyrics to groups and slides. A line in brackets, or a line that is only a known section name, starts a
 // group; a blank line starts a new slide.
 import { group, groupColor, textSlide, type SlideGroup, ordered, plainText, type Presentation, type Slide, element, isWords } from './model.ts';
+import { retext } from './spans.ts';
 
 const WORDS = ['verse', 'chorus', 'pre-chorus', 'prechorus', 'pre chorus', 'bridge', 'tag', 'intro', 'outro', 'ending', 'interlude',
   'instrumental', 'vamp', 'refrain', 'turnaround', 'title', 'hook'];
@@ -94,9 +95,8 @@ export function reworded(s: Slide, text: string): Slide {
   const { chords: _, ...rest } = s;
   if (i < 0) return { ...rest, elements: [...s.elements, element({ text })] };
   const texts = s.elements.filter(isWords);
-  const { spans: __, ...box } = s.elements[i];
   // Several text boxes read as one block in the editor; the edited block goes in the first and the rest go.
-  return { ...rest, elements: s.elements.map((e, k) => (k === i ? { ...box, text } : e)).filter((e, k) => k === i || !(texts.length > 1 && isWords(e))) };
+  return { ...rest, elements: s.elements.map((e, k) => (k === i ? retext(e, text) : e)).filter((e, k) => k === i || !(texts.length > 1 && isWords(e))) };
 }
 
 export const slideCount = (p: Presentation) => ordered(p).length;

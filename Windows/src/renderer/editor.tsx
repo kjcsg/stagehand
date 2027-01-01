@@ -15,10 +15,11 @@ import { changeElement, elementAt, plainAt, slideAt, spread, themeAt } from '../
 import { hasOwn, SizeBar, useSize } from './sizes.tsx';
 import { adds, Board, Place, usePicks } from './board.tsx';
 import { Check, ColorBox, Dialog, Field, MenuButton, Num, Pick, Tabs, ThemePicker, TransitionBox } from './kit.tsx';
-import { MediaPicker } from './pickmedia.tsx';
+import { MediaPicker, useLayerDrag } from './pickmedia.tsx';
 import { Measure, useMeasured } from './words.tsx';
 import { boxOf, drawnBox, heldBy, nameOf, newObjects, ObjectLook, OnLayer, placed, turnOf, hasLetters, reordered, sharedOf, shareWith, Together, useNudge } from './object.tsx';
 import { Canvas, Element, Media, Slide } from './slide.tsx';
+import { WordsBox } from './wordsbox.tsx';
 
 const TABS = ['Object', 'Slide', 'Actions', 'Chords'] as const;
 
@@ -45,6 +46,9 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
   if (!x) return null;
   // An output's own theme in the look gives it its media and objects, as it does live.
   const looks = look?.themeID ? show.themes.find(t => t.id === d.streamThemeID) ?? show.themes.find(t => t.id === look.themeID) : undefined, there = looks ? (size.key ? themeAt(looks, size.key) : looks) : theme;
+  const dragging = useLayerDrag(mediaOn, y => {
+    const { [mainMedia]: back, ...rest } = y; edit({ layerMedia: Object.fromEntries(Object.entries({ ...x.layerMedia, ...rest }).filter(([, m]) => m)) as Record<string, M.MediaRef>, ...(mainMedia in y ? { media: back } : {}) });
+  });
   const drawing = [...layers].reverse().filter(l => drawn(l.id)).map(l => ({ id: l.id, media: mediaOn(l.id) ?? there.layerMedia?.[l.id] ?? theme.layerMedia?.[l.id], elements: M.partFor(seen, l.id, main, screen?.id).elements }));
   const several = seen.elements.filter(e => picks.includes(e.id)), lead = several.findLast(hasLetters) ?? several.at(-1);
   const at = all.indexOf(x), inspected = inspect !== undefined ? (inspect === 'el' ? el?.source?.media?._0 : mediaOn(inspect)) : undefined;
@@ -53,11 +57,11 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
     <div className="editor">
       <div className="strip">{all.map((y, i) => <button key={y.id} className="slide" aria-pressed={y === x} onClick={() => { setSid(y.id); setPick(undefined); }}><span className="thumb"><Canvas small><Slide slide={y} theme={themeFor(show, d, y)} slideMedia /></Canvas></span><small>{i + 1} {y.label}</small></button>)}</div>
       <div className="layers"><h3>Layers</h3>
-        {layers.map(l => { const m = mediaOn(l.id), els = x.elements.filter(e => (e.layerID ?? main) === l.id); return <div key={l.id} className={`layer ${drawn(l.id) ? '' : 'faint'}`}>
+        {layers.map(l => { const m = mediaOn(l.id), els = x.elements.filter(e => (e.layerID ?? main) === l.id); return <div key={l.id} {...dragging.onto(l.id)} className={`layer ${drawn(l.id) ? '' : 'faint'}`}>
           <div className="row"><button className="quiet" title={hidden.includes(l.id) ? 'Show while editing' : 'Hide while editing'} onClick={() => setHidden(h => (h.includes(l.id) ? h.filter(y => y !== l.id) : [...h, l.id]))}>{hidden.includes(l.id) ? '○' : '●'}</button><b className="grow">{l.name}</b>{l.id === main && <small>main</small>}
             <MenuButton className="quiet" label="+" title={`Add to ${l.name}`} items={() => newObjects(y => add(y, l.id), show)} /></div>
           {[...els].reverse().map(e => <button key={e.id} className="layer-item" aria-pressed={picks.includes(e.id)} onClick={v => { setPick(e.id, adds(v)); setTab('Object'); }}>{nameOf(e, show)}{e.screenIDs?.length ? ' ◧' : ''}</button>)}
-          <MediaPicker show={show} value={m} title={`Media for ${l.name}`} none={l.id === mainMedia ? 'Keeps what is playing' : 'No media'} set={v => setMedia(l.id, v)}>{m && <button type="button" className="quiet" title="Media settings" onClick={() => setInspect(l.id)}>⚙</button>}</MediaPicker></div>; })}</div>
+          <MediaPicker lift={dragging.lift(l.id)} show={show} value={m} title={`Media for ${l.name}`} none={l.id === mainMedia ? 'Keeps what is playing' : 'No media'} set={v => setMedia(l.id, v)}>{m && <button type="button" className="quiet" title="Media settings" onClick={() => setInspect(l.id)}>⚙</button>}</MediaPicker></div>; })}</div>
       <div className="stage-side"><div className="row bar"><span className="muted">Slide {at + 1} of {all.length}</span></div><SizeBar size={size} show={show} role="audience" usual="Every layer, 1920 × 1080" own={hasOwn(size.key, x.elements)} spread={() => edit({ elements: x.elements.map(e => changeElement(e, size.key, { box: spread(boxOf(e, usual), size.aspect), rotation: turnOf(e, usual) })) })} plain={() => edit({ elements: x.elements.map(e => plainAt(e, size.key!)) })} />
         <Measure value={measure}><Board aspect={size.aspect} turn={(id, rotation) => editOne(id, { rotation })} picks={picks} setPick={(id, more) => { setPick(id, more); if (id) setTab('Object'); }} setPicks={l => { setPicks(l); if (l.length) setTab('Object'); }} move={move}
           items={held} under={<>{!drawing.some(l => l.media) && <>{theme.background.a > 0 && <div className="fill" style={{ background: M.css(theme.background) }} />}{theme.media && <Media m={theme.media} live={false} />}</>}
@@ -65,7 +69,7 @@ export function Editor({ s, p, slideID, onClose }: { s: AppState; p: M.Presentat
               <div className="fill"><Canvas top><div className="canvas">{M.themeOn(there, l.id, main, screen?.id).elements?.map(e => <Element key={e.id} e={e} theme={there} themeBox={false} live={false} />)}{l.elements.map(e => <Element key={e.id} e={e} theme={theme} live={false} />)}</div></Canvas></div></div>)}</>} /></Measure></div>
       <div className="props"><Tabs value={tab} set={setTab} options={TABS} />
         {tab === 'Object' && (several.length > 1 && lead ? <Together held={held.filter(h => picks.includes(h.id))} move={move} area={size.area} off={size.off} show={show} style={hasLetters(lead) ? M.styleOf(lead, theme.text) : undefined} look={sharedOf(lead)} set={x => several.forEach(e => editOne(e.id, shareWith(e, x, theme.text)))} order={order} twin={twin} drop={drop} /> : !el ? <p className="muted">Nothing is selected. {CTRL}+click, or drag over an empty place, picks several.</p> : <>
-          {el.kind === 'text' && !el.shows && <Field label="Words"><textarea rows={4} value={el.text} onChange={e => (M.isWords(el) ? set(withWords(x, e.target.value, el.id)) : editEl({ text: e.target.value, spans: undefined }))} /></Field>}
+          {el.kind === 'text' && !el.shows && <WordsBox key={el.id} el={el} rows={4} color={M.styleOf(el, theme.text).color} set={(text, spans) => { if (text === el.text) return editEl({ spans }); if (!M.isWords(el)) return editEl({ text, spans }); const y = withWords(x, text, el.id); set({ ...y, elements: y.elements.map(e => (e.id === el.id ? { ...e, spans } : e)) }); }} />}
           <Field label="Name"><input value={el.name} placeholder={nameOf(el, show)} onChange={e => editEl({ name: e.target.value })} /></Field>
           <OnLayer el={el} set={editEl} show={show} main={main} />
           <Place b={drawnBox(el, theme, measured)} set={box => editEl({ box })} turn={turnOf(el, theme)} setTurn={rotation => editEl({ rotation })} off={size.off} />

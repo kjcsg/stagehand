@@ -3,6 +3,8 @@ import { BIN } from '../core/platform.ts';
 import { useEffect, useState, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
 import { az } from '../core/sort.ts';
+import { SetupCard } from './setup.tsx';
+import { UpdateCard } from './update.tsx';
 import type { AppState, Backup, TestPicture, UpdateNews } from '../core/api.ts';
 import { call } from './bridge.ts';
 import { lookAgain, useReady } from './ready.ts';
@@ -17,6 +19,7 @@ import { AIPage } from './ai.tsx';
 import { Card, Row, Secret, Switch } from './card.tsx';
 import { Devices, Inputs, Network } from './reach.tsx';
 import { BiblePage } from './bibles.tsx';
+import { PluginsPage } from './plugins.tsx';
 import { RoomsPage } from './rooms.tsx';
 
 const PAGES: { id: string; icon: string; color: string; words: string; gap?: boolean }[] = [
@@ -28,11 +31,12 @@ const PAGES: { id: string; icon: string; color: string; words: string; gap?: boo
   { id: 'Audio', icon: '♪', color: '#c9573f', words: 'sound device level volume music video preview' },
   { id: 'Network', icon: '⇄', color: '#5a63c8', words: 'remote phone tablet stage password port tcp udp osc rosstalk companion stream deck' },
   { id: 'Inputs', icon: '◉', color: '#5a63c8', words: 'camera ndi capture video in' },
-  { id: 'Devices', icon: '⌁', color: '#5a63c8', words: 'midi onyx lighting lights controls pedal' },
+  { id: 'Devices', icon: '⌁', color: '#5a63c8', words: 'midi controls pedal' },
   { id: 'Media', icon: '▣', color: '#3d9a7c', words: 'missing files search folders clean up unused', gap: true },
   { id: 'Import', icon: '↓', color: '#3d9a7c', words: 'propresenter songs folder' },
   { id: 'Bibles', icon: '✝', color: '#8d56bd', words: 'translations scripture esv niv nlt csb amp download' },
   { id: 'Integrations', icon: '✦', color: '#8d56bd', words: 'multitracks planning center songselect ccli songs services' },
+  { id: 'Plugins', icon: '⊞', color: '#8d56bd', words: 'add extensions more features equipment projector make' },
   { id: 'AI', icon: '✧', color: '#8d56bd', words: 'claude code assistant chat model key openai gemini ollama help' },
   { id: 'Sync', icon: '↻', color: '#8d56bd', words: 'computers share library shared folder merge copy' },
   { id: 'Groups', icon: '☰', color: '#3b8fb5', words: 'sections verse chorus bridge colors', gap: true },
@@ -52,7 +56,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
     <div className="set-page"><h2>{page}</h2>{error && <p className="error" role="alert">{error}</p>}
       {page === 'General' && <General s={s} />}
       {page === 'Rooms' && <RoomsPage s={s} say={say} />}
-      {page === 'Backups' && <Backups run={run} />}
+      {page === 'Backups' && <Backups s={s} say={say} run={run} />}
       {page === 'Updates' && <Updates s={s} set={set} />}
       {page === 'Outputs' && <><Card><Switch title="Turn outputs on when the app opens" note="Off starts with every output closed until you turn them on." on={prefs.outputsAtLaunch !== false} set={outputsAtLaunch => set({ outputsAtLaunch })} />
         <Switch title="Show the frame rate on the outputs" note="For finding trouble. Everyone in the room sees it." on={!!prefs.frameRate} set={frameRate => set({ frameRate })} />
@@ -70,6 +74,7 @@ export function Settings({ s, onClose, screens, looks, say, importSongs, importP
         <Card title="New videos"><Row title="Fit"><Pick label="New videos fit" value={video.fit ?? 'fill'} set={fit => set({ newVideo: { ...video, fit } })} options={FITS} /></Row><Row title="At the end"><Pick label="New videos end" value={video.end ?? 'loop'} set={end => set({ newVideo: { ...video, end } })} options={[{ id: 'loop', title: 'Loop' }, { id: 'hold', title: 'Stop on the last frame' }, { id: 'clear', title: 'Clear itself' }]} /></Row><Switch title="Start muted" on={!!video.muted} set={muted => set({ newVideo: { ...video, muted } })} /></Card>
         <p className="muted">You can also drop files, or a whole ProPresenter library folder, onto the main window.</p><div className="row"><button className="primary" onClick={importSongs}>Import songs…</button><button onClick={importPro}>Import from ProPresenter…</button></div></>}
       {page === 'Integrations' && <Integrations say={say} s={s} plan={plan} bibles={() => setPage('Bibles')} />}
+      {page === 'Plugins' && <PluginsPage s={s} say={say} />}
       {page === 'AI' && <AIPage s={s} />}
       {page === 'Sync' && <SyncPage s={s} run={run} set={set}><Card title="A copy of everything"><Row title={prefs.copyFolder ?? 'Nowhere chosen yet'} note={prefs.copiedAt ? `Last copied ${new Date(prefs.copiedAt).toLocaleString()}` : 'The whole library and its media, on another drive or a share.'}><button onClick={() => copyNow(true)}>Choose…</button><button className="primary" disabled={copying} onClick={() => copyNow(false)}>{copying ? 'Copying…' : 'Copy now'}</button></Row><p className="muted">This goes one way. Only new and changed files are copied, and nothing is ever deleted from the copy. To use it, open its folder with Change… in General.</p></Card></SyncPage>}
       {page === 'Groups' && <Kinds title="Group" note="Colors for new groups, by how their name starts. Groups already in your songs keep theirs. A key jumps to the group with exactly that name in the open song, and pressing it again goes to the next one." keys from={() => { const l = [...(show.sections ?? M.SECTIONS)]; for (const g of s.presentations.filter(p => p.kind === 'song').flatMap(p => p.groups)) { const n = g.name.trim(), at = l.findIndex(x => x.name.toLowerCase() === n.toLowerCase()); if (n && at < 0) l.push({ name: n, color: g.color }); } editShow({ sections: l }); }} value={show.sections ?? M.SECTIONS} set={sections => editShow({ sections })} usual={() => editShow({ sections: undefined })} />}
@@ -107,7 +112,8 @@ function General({ s }: { s: AppState }) {
   return <><Card title="Library"><Row title={s.library.path} note="Songs, services, media and most settings live here."><button onClick={() => void call('openLibraryFolder')}>Open</button><button onClick={() => void call('chooseLibrary')}>Change…</button></Row>
     <Row title="Logo" note="Shown by the Logo button."><MediaPicker show={show} kinds={['image']} value={show.logo} set={logo => editShow({ logo })} /><button onClick={() => void call('chooseLogo').then(() => setError(''), e => setError(message(e)))}>Choose a file…</button></Row>{show.logo && <div className="thumb still logo-view"><Media m={show.logo} live={false} /></div>}{error && <p className="error">{error}</p>}</Card>
     <Card title="Copyright"><Switch title="Show the copyright line on songs" note="Uses the CCLI details in each song's Details window." on={c.on} set={on => copy({ on })} />
-      <Row title="Where"><Pick label="Copyright on" value={c.where} set={where => copy({ where })} options={[{ id: 'first', title: 'First slide' }, { id: 'last', title: 'Last slide' }, { id: 'both', title: 'First and last slides' }, { id: 'every', title: 'Every slide' }]} /></Row>
+      <Row title="Where"><Pick label="Copyright on" value={c.where} set={where => copy({ where })} options={[{ id: 'start', title: 'First slide, even with no words' }, { id: 'first', title: 'First slide with words' }, { id: 'last', title: 'Last slide with words' }, { id: 'both', title: 'First and last with words' }, { id: 'every', title: 'Every slide with words' }]} /></Row>
+      <Row title="How long it shows" note={c.seconds ? 'Then it fades out. The slide stays.' : 'For as long as the slide is up.'}>{c.seconds ? <><Num label="Copyright seconds" value={c.seconds} min={1} max={600} step={1} set={seconds => copy({ seconds })} /><span className="muted">seconds</span></> : null}<Pick label="Copyright stays" value={c.seconds ? 'fade' : 'stay'} set={v => copy({ seconds: v === 'fade' ? 10 : undefined })} options={[{ id: 'stay', title: 'As long as the slide' }, { id: 'fade', title: 'Fades out after' }]} /></Row>
       <Row title="CCLI license number"><input aria-label="CCLI license number" value={c.license} onChange={e => copy({ license: e.target.value })} /></Row>
       <Row title="How it looks" note={copyrightWords(copyrightBox(c).text, example, c.license || '000000')}><button onClick={() => setDesigning(true)}>Design it…</button></Row>
       {designing && <Designer one title="Copyright line" show={show} items={[copyrightBox(c)]} words={{ note: 'These fill themselves in from each song: {title} {author} {publisher} {year} {song} and {license}. A part between dots is left out when the song has nothing for it.', drawn: t => copyrightWords(t, example, c.license || '000000') }} onSave={([e]) => copy({ words: e.text, style: e.style, box: e.box, fill: e.fill, rotation: e.rotation || undefined, bySize: e.bySize, size: e.style?.size ?? c.size })} onDelete={c.style ? () => copy({ words: undefined, style: undefined, box: undefined, fill: undefined, rotation: undefined, bySize: undefined }) : undefined} onClose={() => setDesigning(false)} />}</Card>
@@ -116,19 +122,19 @@ function General({ s }: { s: AppState }) {
       <button onClick={() => editShow({ serviceTimes: [...show.serviceTimes, { id: M.uuid(), weekday: 1, hour: 10, minute: 0 }] })}>Add a service time</button></Card></>;
 }
 
-function Backups({ run }: { run: (p: Promise<unknown>, done?: string) => Promise<void> }) {
+function Backups({ run, s, say }: { s: AppState; say: (t: string) => void; run: (p: Promise<unknown>, done?: string) => Promise<void> }) {
   const [list, setList] = useState<Backup[]>([]), load = () => void call('backups').then(setList);
   useEffect(load, []);
   return <><p className="muted">One is made each day before the first change, and the last 14 are kept. Those made by hand stay until you delete them. Media isn't in them.</p><button className="primary" onClick={() => void run(call('backupNow'), 'Backed up.').then(load)}>Back up now</button>
-    <div className="backups">{list.map(b => <div key={b.name} className="row"><span className="grow">{b.name}</span><button onClick={() => { if (confirm(`Go back to "${b.name}"? Your songs, services and settings are replaced. They're backed up first, and Undo brings them back.`)) void run(call('restore', b.name), 'Restored.').then(load); }}>Restore</button></div>)}</div></>;
+    <div className="backups">{list.map(b => <div key={b.name} className="row"><span className="grow">{b.name}</span><button onClick={() => { if (confirm(`Go back to "${b.name}"? Your songs, services and settings are replaced. They're backed up first, and Undo brings them back.`)) void run(call('restore', b.name), 'Restored.').then(load); }}>Restore</button></div>)}</div><SetupCard s={s} say={say} /></>;
 }
 
 function Updates({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>) => void }) {
   const [news, setNews] = useState<UpdateNews>(), [busy, setBusy] = useState(false), check = () => { setBusy(true); void call('checkUpdates').then(setNews).finally(() => setBusy(false)); };
-  const says = !news ? '' : { nowhere: "This app's GitHub page isn't set up yet, so there is nowhere to look.", none: 'Nothing has been published yet.', current: 'You have the newest version.', newer: `Version ${news.version} is out.`, failed: `GitHub couldn't be reached. ${news.why ?? ''}` }[news.state];
-  return <><Card><Row title="This version"><span>{s.version}</span></Row><Row title="Look for a new version" note={says}><button disabled={busy} onClick={check}>{busy ? 'Looking…' : 'Check now'}</button></Row></Card>
-    <Card><Switch title="Tell me when there is a new version" note="Asks GitHub once each time the app opens. Nothing installs by itself." on={!!s.prefs.checkUpdates} set={checkUpdates => set({ checkUpdates })} /><Switch title="Include test versions" note="They come sooner and may have faults. Don't run a service on one." on={!!s.prefs.testVersions} set={testVersions => set({ testVersions })} /></Card>
-    {news?.state === 'newer' && <Card title={`Version ${news.version}`}>{news.notes && <pre>{news.notes}</pre>}<button className="primary" onClick={() => void call('openRelease', news.page!)}>Open its download page</button></Card>}</>;
+  const says = !news ? '' : { nowhere: "This app's GitHub page isn't set up yet, so there is nowhere to look.", none: 'Nothing has been published yet.', current: 'You have the newest version.', newer: 'There is a newer version, below.', failed: `GitHub couldn't be reached. ${news.why ?? ''}` }[news.state];
+  return <><Card><Row title="This version"><span>{s.version}</span></Row><Row title="Look for a new version" note={says}><button disabled={busy} onClick={check}>{busy ? 'Looking…' : 'Check now'}</button></Row></Card>{s.update && <UpdateCard u={s.update} />}
+    <Card><Switch title="Tell me when there is a new version" note="Asks GitHub once each time the app opens. Nothing is downloaded or installed until you say so." on={s.prefs.checkUpdates !== false} set={checkUpdates => set({ checkUpdates })} /><Switch title="Include test versions" note="They come sooner and may have faults. Don't run a service on one." on={!!s.prefs.testVersions} set={testVersions => set({ testVersions })} /></Card>
+    <Card title="If something goes wrong"><Row title="Log and crash records" note="What the app did and when, kept on this computer and never sent. It has the names of your outputs and NDI sources. A crash record can hold anything the app had open, so give one only to someone you trust."><button onClick={() => void call('openLogFolder')}>Open the folder</button></Row></Card></>;
 }
 
 function Audio({ s, set }: { s: AppState; set: (p: Partial<AppState['prefs']>) => void }) {

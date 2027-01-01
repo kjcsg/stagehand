@@ -1,0 +1,24 @@
+name: Plugins
+
+# Checks the plugins that are sent in, and that the list the app reads goes with them.
+on:
+  pull_request:
+    paths: ['plugins/**', 'Windows/src/core/plugins.ts', '.github/workflows/plugins.yml']
+  push:
+    branches: [windows]
+    paths: ['plugins/**', 'Windows/src/core/plugins.ts', '.github/workflows/plugins.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node plugins/catalog.mjs --check
+      - run: node --test --test-force-exit "plugins/*/*.test.mjs"

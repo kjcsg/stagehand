@@ -7,21 +7,25 @@ import { az } from '../core/sort.ts';
 import type { AppState, DisplayRef, Region, Surface } from '../core/api.ts';
 import { Adjust } from './adjust.tsx';
 import { call } from './bridge.ts';
+import { choose, nameKey, refOf } from '../core/displays.ts';
 import { nextName } from '../core/names.ts';
-import { Check, Dialog, editShow, Field, MenuButton, Name, Num, Pick, ThemePicker } from './kit.tsx';
+import { Check, Dialog, editShow, Field, MenuButton, Name, Num, Pick, ThemePicker, perform } from './kit.tsx';
 
 const RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
 const SIZES = ['1920 x 1080', '1280 x 720', '3840 x 2160', '2304 x 960', '1152 x 960', '1080 x 1920'];
 
+const MEDIA_FITS: { id: '' | M.MediaFit; title: string }[] = [{ id: '', title: 'As each one is set' }, { id: 'fit', title: 'Show all of it' }, { id: 'blur', title: 'Show all, blurred edges' }, { id: 'fill', title: 'Fill, cutting off the sides' }, { id: 'stretch', title: 'Stretch' }];
 export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: () => void; looks: () => void; stage: (id?: string) => void }) {
   const show = s.show, surfaces = s.surfaces, setAll = (l: Surface[]) => void call('setSurfaces', l), one = (id: string, x: Partial<Surface>) => setAll(surfaces.map(y => (y.id === id ? { ...y, ...x } : y)));
   const screen = (id: string, x: Partial<M.ScreenConfig>) => editShow({ screens: show.screens.map(y => (y.id === id ? { ...y, ...x } : y)) });
   const add = (kind: Surface['kind']) => setAll([...surfaces, { id: M.uuid(), name: nextName({ display: 'New Display', ndi: 'New NDI', window: 'New Test Window' }[kind], surfaces.map(o => o.name)), kind, on: true, width: 1920, height: 1080, fps: 60, keying: 'none', regions: [{ screenID: M.uuid(), x: 0, y: 0, w: 1920, h: 1080 }] }]);
   const undoing = useUndo({ surfaces, looks: show.looks, screens: show.screens }, x => void call('setSurfaces', x.surfaces).then(() => call('editShow', { looks: x.looks, screens: x.screens })), undefined, 800);
-  const ref = (v: string): DisplayRef | undefined => { const d = s.displays.find(x => String(x.id) === v); return d && { id: d.id, name: d.name, width: d.width, height: d.height }; };
-  const rate = (o: Surface) => (o.kind === 'display' ? s.displays.find(d => d.id === o.display?.id)?.hz : o.fps) || 60;
+  const ref = (v: string): DisplayRef | undefined => { const d = s.displays.find(x => String(x.id) === v); return d && refOf(d); };
+  /** The one an output is set to, as it is connected now. */
+  const found = (r?: DisplayRef) => r && choose(r, s.displays.map(d => ({ ...d, shown: d.name, name: d.system ?? d.name })), surfaces.flatMap(o => (o.kind === 'display' ? [o.display, o.keying === 'keyfill' ? o.keyDisplay : undefined] : [])).filter(x => x && x !== r) as DisplayRef[]);
+  const rate = (o: Surface) => (o.kind === 'display' ? found(o.display)?.hz : o.fps) || 60;
   const resize = (o: Surface, w: number, h: number): Partial<Surface> => ({ width: w, height: h, regions: o.regions.map(r => ({ ...r, x: Math.round((r.x * w) / o.width), y: Math.round((r.y * h) / o.height), w: Math.round((r.w * w) / o.width), h: Math.round((r.h * h) / o.height) })) });
-  const displays = (value: DisplayRef | undefined, set: (d: DisplayRef) => void, label: string) => <Pick label={label} value={value ? String(value.id) : ''} set={v => { const d = ref(v); if (d) set(d); }} options={[{ id: '', title: 'Choose a display' }, ...s.displays.map(d => ({ id: String(d.id), title: `${d.name}, ${d.width} × ${d.height}, ${d.hz} Hz${d.operator ? ' (this window is here)' : ''}` })), ...(value && !s.displays.some(d => d.id === value.id) ? [{ id: String(value.id), title: `${value.name} (not connected)` }] : [])]} />;
+  const displays = (value: DisplayRef | undefined, set: (d: DisplayRef) => void, label: string) => { const now = found(value); return <Pick label={label} value={now ? String(now.id) : value ? 'gone' : ''} set={v => { const d = ref(v); if (d) set(d); }} options={[{ id: '', title: 'Choose a display' }, ...s.displays.map(d => ({ id: String(d.id), title: `${d.name}${d.system ? ` (${d.system})` : ''}, ${d.width} × ${d.height}, ${d.hz} Hz${d.operator ? ' (this window is here)' : ''}` })), ...(value && !now ? [{ id: 'gone', title: `${s.prefs.displayNames?.[nameKey(value)] ?? value.name} (not connected)` }] : [])]} />; };
   /** Cuts an output into equal parts. Parts it already has keep their names and their place in the looks. */
   const split = (o: Surface, across: number, down: number) => {
     const n = across * down, w = Math.floor(o.width / across), h = Math.floor(o.height / down), side = across === 3 ? ['Left', 'Center', 'Right'] : ['Left', 'Right'];
@@ -29,9 +33,12 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
     one(o.id, { regions: Array.from({ length: n }, (_, i): Region => ({ screenID: o.regions[i]?.screenID ?? M.uuid(), name: n === 1 ? o.name : (o.regions.length > 1 && o.regions[i]?.name) || `${o.name} ${(down > 1 ? (i < across ? 'Top ' : 'Bottom ') : '') + side[i % across]}`, x: (i % across) * w, y: Math.floor(i / across) * h, w, h })) });
   };
   const shows = (r: Region) => { const c = show.screens.find(x => x.id === r.screenID); return c && <><Pick label={`${c.name} shows`} value={c.role} set={role => screen(c.id, { role })} options={[{ id: 'audience', title: 'Slides and media' }, { id: 'stage', title: 'A stage display' }]} />
+    {c.role !== 'stage' && <><label>Media fit</label><Pick label={`${c.name}: media fit`} value={c.mediaFit ?? ''} set={v => screen(c.id, { mediaFit: v || undefined })} options={MEDIA_FITS} /></>}
     {c.role === 'stage' && <><Pick label={`${c.name}: default stage layout`} value={c.stageLayoutID ?? show.stageLayouts[0]?.id ?? ''} set={v => screen(c.id, { stageLayoutID: v })} options={az(show.stageLayouts).map(l => ({ id: l.id, title: l.name }))} /><button onClick={() => stage(c.stageLayoutID)}>Edit it…</button></>}</>; };
   return <Dialog title="Outputs" size="wide" loose onClose={onClose} footer={<><Check label="All outputs on" on={s.outputsOn} set={v => void call('setOutputsOn', v)} />{undoing}<span className="grow" /><button onClick={looks}>Looks and layers…</button><button className="primary" onClick={onClose}>Done</button></>}>
     <p className="muted">Each output is a cable or feed out of this computer. One can be split into parts, and each part then has its own picture, name and layers.</p>
+    {[s.advice.rate, s.advice.apart].map(t => t && <p key={t} className="muted">{t}</p>)}
+    <DisplayNames s={s} />
     {surfaces.map(o => { const st = s.surfaceStates.find(x => x.id === o.id), parts = o.regions.length > 1, region = (i: number, x: Partial<Region>) => one(o.id, { regions: o.regions.map((r, k) => (k === i ? { ...r, ...x } : r)) }); return <section key={o.id} className="output" aria-label={o.name}>
       <div className="row"><input type="checkbox" aria-label="On" checked={o.on} onChange={e => one(o.id, { on: e.target.checked })} /><Name className="grow" label={o.kind === 'ndi' ? 'NDI name' : 'Output name'} value={o.name} set={name => one(o.id, { name })} /><span className={st?.open ? 'good' : 'muted'}>{st?.open ? 'Sending' : o.kind === 'display' && !o.display ? 'No display chosen' : 'Off'}</span><button className="danger" disabled={surfaces.length < 2} title={surfaces.length < 2 ? 'There has to be one' : undefined} onClick={() => { if (confirm(`Delete the output "${o.name}"? What the looks say about it goes too.`)) setAll(surfaces.filter(x => x.id !== o.id)); }}>Delete</button></div>
       <div className="row"><Field label="Kind"><Pick label="Kind" value={o.kind} set={kind => one(o.id, { kind, keying: kind === 'ndi' ? (o.keying === 'none' ? 'none' : 'alpha') : o.keying === 'none' ? 'none' : 'keyfill' })} options={[{ id: 'display', title: 'Display (HDMI and so on)' }, { id: 'ndi', title: 'NDI' }, { id: 'window', title: 'Test window' }]} /></Field>
@@ -56,6 +63,14 @@ export function Outputs({ s, onClose, looks, stage }: { s: AppState; onClose: ()
   </Dialog>;
 }
 
+/** The displays this computer has, named so that two of a kind can be told apart. */
+function DisplayNames({ s }: { s: AppState }) {
+  const live = s.surfaceStates.some(x => x.open) && !!(s.live.slide || s.live.media || s.live.announcement);
+  return <section className="output" aria-label="Displays"><div className="row"><b className="grow">Displays</b><button onClick={() => { if (!live || confirm('This covers what is live on every display for 6 seconds. Show the names now?')) void call('showDisplayNames'); }}>Show names on the displays</button></div>
+    <p className="muted">Give each one a name, such as Fill or Key. It stays with {s.displays.some(d => d.port) ? 'the connector the cable is on' : 'the display'}, and is used wherever a display is chosen.</p>
+    {s.displays.map(d => <div key={d.id} className="row display-name"><Name className="grow" label={`Name of ${d.system ?? d.name}`} value={d.name} set={name => void call('nameDisplay', d.id, name === d.system ? '' : name)} /><span className="muted">{d.system ? `${d.system}, ` : ''}{d.width} × {d.height}, {d.hz} Hz{d.operator ? ', this window is here' : ''}</span>{d.system && <button className="quiet" title="Use the system's name" onClick={() => void call('nameDisplay', d.id, '')}>✕</button>}</div>)}</section>;
+}
+
 export function Looks({ s, onClose, stage }: { s: AppState; onClose: () => void; stage: (id?: string) => void }) {
   const show = s.show, [lookID, setLook] = useState(show.lookID ?? show.looks[0].id), look = show.looks.find(l => l.id === lookID) ?? show.looks[0], layers = M.layersOf(show), top = [...layers].reverse(), main = M.mainLayer(show), mainMedia = M.mainMediaLayer(show);
   const setLooks = (l: M.Look[]) => editShow({ looks: l }), inLook = (id: string, x: Partial<M.ScreenLook>) => setLooks(show.looks.map(l => (l.id === look.id ? M.withLookFor(l, id, { ...M.lookFor(l, id), ...x }) : l)));
@@ -70,8 +85,10 @@ export function Looks({ s, onClose, stage }: { s: AppState; onClose: () => void;
   };
   const themeOf = (c: M.ScreenConfig) => { const x = M.lookFor(look, c.id); return <div className="field" key={c.id}><span>{c.name}</span>{x.lowerThirdID ? <button onClick={() => inLook(c.id, { lowerThirdID: undefined })}>Lower third bar: {show.lowerThirds.find(l => l.id === x.lowerThirdID)?.name} ✕</button> : <ThemePicker show={show} value={x.themeID} none="Follow Presentation Theme" set={themeID => inLook(c.id, { themeID })} />}
     {!x.lowerThirdID && show.lowerThirds.length > 0 && <Pick label={`${c.name}: lower third bar`} value="" set={v => { if (v) inLook(c.id, { lowerThirdID: v, themeID: undefined }); }} options={[{ id: '', title: 'or a lower third bar…' }, ...az(show.lowerThirds).map(l => ({ id: l.id, title: l.name }))]} />}</div>; };
+  const own = (c: M.ScreenConfig) => MEDIA_FITS.find(f => f.id === (c.mediaFit ?? ''))!.title, fitOf = (c: M.ScreenConfig) => <Field key={c.id} label={c.name}><Pick label={`${c.name}: media fit`} value={M.lookFor(look, c.id).mediaFit ?? ''} set={v => inLook(c.id, { mediaFit: (v || undefined) as M.ScreenLook['mediaFit'] })} options={[{ id: '', title: `As set for the output (${own(c)})` }, ...MEDIA_FITS.map(f => ({ id: f.id || 'own', title: f.title }))]} /></Field>;
   return <Dialog title="Looks and layers" size="wide" loose onClose={onClose} footer={<><LibraryUndo s={s} /><span className="grow muted">A look decides which layers each output shows.</span><button className="primary" onClick={onClose}>Done</button></>}>
     <div className="row end"><Field label="Look"><Pick label="Look" value={look.id} set={setLook} options={az(show.looks).map(l => ({ id: l.id, title: l.name + (l.id === show.lookID ? ' (live)' : '') }))} /></Field><Field label="Its name"><Name label="Look name" value={look.name} set={name => setLooks(show.looks.map(l => (l.id === look.id ? { ...l, name } : l)))} /></Field>
+      <button className="primary" disabled={look.id === show.lookID} title={look.id === show.lookID ? 'This look is on the screens now' : `Put "${look.name}" on the screens`} onClick={() => perform({ setLook: { _0: look.id } })}>{look.id === show.lookID ? 'Live' : 'Make live'}</button>
       <button onClick={() => { const n = { ...structuredClone(look), id: M.uuid(), name: look.name + ' copy' }; setLooks([...show.looks, n]); setLook(n.id); }}>Duplicate</button><button className="danger" disabled={show.looks.length < 2 || look.id === show.lookID} title={look.id === show.lookID ? 'Switch to another look first' : undefined} onClick={() => { setLooks(show.looks.filter(l => l.id !== look.id)); setLook(show.lookID!); }}>Delete</button></div>
     <h3>Layers, front to back</h3>
     <div className="scroll-x"><table><thead><tr><th>Layer</th>{audience.map(c => <th key={c.id}>{c.name}{splitFrom(c) && <small>part of {splitFrom(c)}</small>}</th>)}<th title="Its words stay when the next slide has none for it">Keeps words</th><th /></tr></thead><tbody>{top.map((l, i) => <tr key={l.id}><td><Name label="Layer name" value={l.name} set={name => setLayers(layers.map(x => (x.id === l.id ? { ...x, name } : x)))} /></td>
@@ -81,6 +98,7 @@ export function Looks({ s, onClose, stage }: { s: AppState; onClose: () => void;
     <div className="row"><button onClick={() => setLayers([...layers, { id: M.uuid(), name: `Layer ${layers.length + 1}` }])}>Add a layer</button><button onClick={perScreen}>Add a layer for each output</button>{M.LAYERS.filter(l => !layers.some(x => x.id === l.id)).map(l => <button key={l.id} onClick={() => setLayers([...layers, { id: l.id, name: l.title }])}>Bring back {l.title}</button>)}</div>
     <div className="row gap"><Field label="Words go to, unless a slide says otherwise"><Pick label="Main layer for words" value={main} set={mainLayerID => editShow({ mainLayerID })} options={top.map(l => ({ id: l.id, title: l.name }))} /></Field><Field label="Media goes to, unless a slide says otherwise"><Pick label="Main layer for media" value={mainMedia} set={mainMediaLayerID => editShow({ mainMediaLayerID })} options={top.map(l => ({ id: l.id, title: l.name }))} /></Field></div>
     <h3>Theme on each output, in this look</h3><div className="columns">{audience.map(themeOf)}</div>
+    <h3>How pictures and videos fit each output, in this look</h3><p className="muted">For an output that isn't the shape of the media, such as an LED wall. Each output's own setting is in Settings, Outputs.</p><div className="columns">{audience.map(fitOf)}</div>
     {stages.length > 0 && <><h3>Stage display layout, in this look</h3><p className="muted">Which layout the band and speakers see while this look is on. Choose one here only if this look should change it.</p><div className="columns">{stages.map(c => { const x = M.lookFor(look, c.id), own = show.stageLayouts.find(l => l.id === c.stageLayoutID) ?? show.stageLayouts[0]; return <Field key={c.id} label={c.name}><Pick label={`${c.name}: layout`} value={x.stageLayoutID ?? ''} set={v => inLook(c.id, { stageLayoutID: v || undefined })} options={[{ id: '', title: `Follow Output's Default Layout (${own?.name ?? 'none'})` }, ...az(show.stageLayouts).map(t => ({ id: t.id, title: t.name }))]} /></Field>; })}</div><button onClick={() => stage()}>Edit stage layouts…</button></>}
   </Dialog>;
 }

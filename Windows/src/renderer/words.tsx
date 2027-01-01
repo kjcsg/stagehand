@@ -1,6 +1,7 @@
 // Words on a slide: styled, formatted, shrunk to fit, filled in when live, and built on as the slide goes live.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as M from '../core/model.ts';
+import { parts } from '../core/builds.ts';
 import { fillWords, formatTime, hasLiveWords, timerColor, timerValue } from '../core/live.ts';
 import type { TimerInfo } from '../core/view.ts';
 
@@ -76,6 +77,12 @@ function Built({ a, order, start, children, block }: { a: M.TextAnimation; order
   }, [start]);
   return <span ref={ref} style={{ display: block ? 'block' : 'inline-block', whiteSpace: 'pre-wrap' }}>{children}</span>;
 }
+/** Whole lines fade in where they are: moving one that wraps would break it differently for a moment. */
+function Arrives({ a, at, plain, children }: { a: M.TextAnimation; at: number; plain: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => { if (plain) return; const an = ref.current!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: a.effect === 'typewriter' ? 1 : Math.max(1, a.duration * 1000), delay: at - Date.now(), fill: 'backwards', easing: 'ease-out' }); return () => an.cancel(); }, [at]);
+  return <span ref={ref}>{children}</span>;
+}
 function place(i: number, total: number, order: string): number {
   if (order === 'reverse') return total - 1 - i;
   if (order === 'center') return Math.abs(i - (total - 1) / 2);
@@ -86,9 +93,9 @@ function place(i: number, total: number, order: string): number {
 export const family = (f: string) => `"${f.replace(/["\\]/g, '')}", "Figtree", "Segoe UI", sans-serif`;
 const spanCSS = (s: M.TextSpan, st: M.TextStyle): CSSProperties => ({
   ...(s.bold === true ? { fontWeight: st.weight >= 700 ? 900 : 700 } : s.bold === false ? { fontWeight: 400 } : {}),
-  ...(s.italic ? { fontStyle: 'italic' } : {}), ...(s.color ? { color: M.css(s.color) } : {}), ...(s.highlight ? { background: M.css(s.highlight) } : {}),
+  ...(s.italic === undefined ? {} : { fontStyle: s.italic ? 'italic' : 'normal' }), ...(s.color ? { color: M.css(s.color) } : {}), ...(s.highlight ? { background: M.css(s.highlight) } : {}),
   ...(s.underline || s.strike ? { textDecoration: [s.underline && 'underline', s.strike && 'line-through'].filter(Boolean).join(' ') } : {}),
-  ...(s.scale ? { fontSize: `${s.scale}em` } : {}), ...(s.font ? { fontFamily: family(s.font) } : {}),
+  ...(s.scale || s.raise ? { fontSize: `${(s.scale ?? 1) * (s.raise ? 0.6 : 1)}em` } : {}), ...(s.raise ? { position: 'relative', top: s.raise === 'up' ? '-0.6em' : '0.25em', lineHeight: 0 } : {}), ...(s.font ? { fontFamily: family(s.font) } : {}),
 });
 
 export function textCSS(st: M.TextStyle): CSSProperties {
@@ -110,9 +117,9 @@ export function textCSS(st: M.TextStyle): CSSProperties {
 
 const MARKER: Record<string, (i: number) => string> = { bullet: () => '•  ', dash: () => '–  ', number: i => `${i + 1}.  `, letter: i => `${String.fromCharCode(97 + (i % 26))}.  ` };
 
-interface Run extends M.TextSpan { /** The first of a paragraph after another. */ gap?: boolean }
+interface Run extends M.TextSpan { /** The first of a paragraph after another. */ gap?: boolean; /** The number or dot of a list. */ mark?: boolean }
 /** `start` is when the words went live; without it they are drawn finished. */
-export function Words({ text, spans, style, clock = NO_CLOCK, start }: { text: string; spans?: M.TextSpan[]; style: M.TextStyle; clock?: Clock; start?: number }) {
+export function Words({ text, spans, style, clock = NO_CLOCK, start, clicks }: { text: string; spans?: M.TextSpan[]; style: M.TextStyle; clock?: Clock; start?: number; /** When each press of Next came, for words that wait for them. */ clicks?: number[] }) {
   const live = hasLiveWords(text), now = useNow(live && clock !== NO_CLOCK);
   // Formatting belongs to the words it was made for; when they were changed elsewhere it is left off.
   let runs: Run[] = spans?.length && spans.map(s => s.text).join('') === text ? spans : [{ text }];
@@ -121,13 +128,16 @@ export function Words({ text, spans, style, clock = NO_CLOCK, start }: { text: s
     const name = /^\{timer:([^}]+)\}$/i.exec(t)?.[1].trim().toLowerCase(), d = name ? clock.timers.find(x => x.def.name.toLowerCase() === name) : undefined, color = d && timerColor(d.def, timerValue(d.def, d.run, now, clock.serviceTimes));
     return { ...r, text: t, ...(color ? { color } : {}) };
   }));
-  runs = runs.map(r => ({ ...r, text: M.cased(style, live ? fillWords(r.text, now, timerNamed(clock, now)) : r.text) }));
+  runs = live ? runs.map(r => ({ ...r, text: fillWords(r.text, now, timerNamed(clock, now)) })) : runs;
+  // Capitals go by the words as a whole: a piece may start in the middle of one.
+  const whole = runs.map(r => r.text).join(''), capitals = M.cased(style, whole); let at = 0;
+  runs = capitals.length === whole.length ? runs.map(r => ({ ...r, text: capitals.slice(at, (at += r.text.length)) })) : runs.map(r => ({ ...r, text: M.cased(style, r.text) }));
   runs = M.lined(style, runs);
   const mark = MARKER[style.list];
   if (mark) {
     let atStart = true, n = 0;
     runs = runs.flatMap(r => r.text.split(/(?<=\n)/).flatMap(line => {
-      const out = atStart && line.trim() ? [{ ...r, text: mark(n++) }, { ...r, text: line }] : [{ ...r, text: line }];
+      const out = atStart && line.trim() ? [{ ...r, text: mark(n++), mark: true }, { ...r, text: line }] : [{ ...r, text: line }];
       atStart = line.endsWith('\n');
       return out;
     }));
@@ -152,6 +162,19 @@ export function Words({ text, spans, style, clock = NO_CLOCK, start }: { text: s
         return <Built key={i} a={a} order={next()} start={start} block={unit === 'line'}><span style={spanCSS(p.r, style)}>{p.gap && above}{p.t.replace(/\n$/, '')}</span></Built>;
       });
     }
+  }
+  // Words that wait for Next keep their place while they are out of sight, so the ones that are there never move.
+  if (a && start && a.start === 'onClick') {
+    // `n` is the unit being drawn, and `open` whether it has begun. A line in two colors or a half bold word is one unit, and a list's mark comes with what it marks.
+    let n = 0, open = false;
+    body = runs.flatMap((r, i) => parts(r.text, a.unit).map((t, k) => {
+      const some = !!t.trim();
+      if (a.unit === 'word' && !some && open) { n++; open = false; }
+      const rank = some || open || r.mark ? n : n - 1, at = clicks?.[Math.max(0, rank)], inside = <span style={spanCSS(r, style)}>{r.gap && !k && above}{t}</span>, key = `${i} ${k}`;
+      if (!r.mark && a.unit !== 'all') { if (some) { if (a.unit === 'character') n++; else open = true; } if (a.unit === 'line' && open && t.endsWith('\n')) { n++; open = false; } }
+      if (at === undefined) return <span key={key} style={{ visibility: 'hidden' }}>{inside}</span>;
+      return style.gradient || a.unit === 'line' || a.unit === 'all' || !some ? <Arrives key={key} a={a} at={at} plain={!!style.gradient}>{inside}</Arrives> : <Built key={key} a={{ ...a, delay: 0 }} order={0} start={at}>{inside}</Built>;
+    }));
   }
   const box = style.lineBox;
   return <div style={textCSS(style)}>{box

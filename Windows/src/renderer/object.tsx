@@ -13,6 +13,7 @@ import { Element } from './slide.tsx';
 import { PICTURES, ShowsPick, thingMenu, titleOf } from './things.tsx';
 import { TextStyleBox } from './style.tsx';
 import { Measure, useMeasured, type Measured } from './words.tsx';
+import { WordsBox } from './wordsbox.tsx';
 
 export const nameOf = (e: M.SlideElement, show?: M.ShowConfig) => e.name || (e.shows ? titleOf(e.shows, show) : e.kind === 'text' ? e.text.split('\n')[0].slice(0, 34) || 'Empty text' : e.kind === 'shape' ? `Shape: ${e.shape}` : e.source?.media ? M.mediaName(e.source.media._0) : 'Picture or video');
 export const boxOf = (e: M.SlideElement, t?: M.Theme) => (t && e.kind === 'text' && M.isSafe(e.box) ? t.textBox : e.box);
@@ -67,7 +68,7 @@ export function ObjectLook({ el, set, show, theme, inspect, plain, drawn, fixed 
   const style = M.styleOf(el, (theme ?? show.themes[0]).text);
   return <>
     {el.kind === 'text' && !fixed && <ShowsPick el={el} set={set} show={show} theme={theme} />}
-    {el.kind === 'text' && !el.shows && !plain && <Field label="Words"><textarea rows={3} value={el.text} onChange={e => set({ text: e.target.value, spans: undefined })} /></Field>}
+    {el.kind === 'text' && !el.shows && !plain && <WordsBox key={el.id} el={el} rows={3} color={style.color} set={(text, spans) => set({ text, spans })} />}
     {el.kind !== 'text' && el.kind !== 'shape' && <div className="row end"><div className="field"><span>Shows</span><MediaPicker show={show} value={el.source?.media?._0} settings={inspect ? undefined : 'In this box'} set={m => set({ source: m && { media: { _0: m } } })} /></div>{inspect && el.source?.media && <button title="Media settings" onClick={inspect}>⚙</button>}</div>}
     {el.kind === 'text' && !(el.shows && PICTURES.has(el.shows.kind)) && <><h3>Text</h3>{theme && <Check label="Follow Presentation Theme" on={!el.style} set={v => set({ style: v ? undefined : structuredClone(theme.text) })} />}{theme && !el.style && <small className="muted">The theme is “{theme.name}”.</small>}
       {(!theme || el.style) && <TextStyleBox stage={!!el.shows} t={style} drawn={drawn} show={show} set={v => set(lettered(el, style, v))} />}</>}

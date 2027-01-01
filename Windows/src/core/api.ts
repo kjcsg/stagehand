@@ -1,13 +1,15 @@
 // What the operator window can ask of the main process, and what it is sent.
+import type { SetupFound } from './setup.ts';
 import type { SongWindowSite } from './sites.ts';
 import type * as M from './model.ts';
 import type { Moved } from './slides.ts';
 import type { Cue, LiveState } from './live.ts';
 import type { Trigger } from './commands.ts';
+import type { PluginInfo, ShopPlugin, Values } from './plugins.ts';
 import type { Corners, Route, Tint } from './mix.ts';
 
-export interface DisplayInfo { id: number; name: string; width: number; height: number; hz: number; primary: boolean; operator: boolean }
-export interface DisplayRef { id: number; name: string; width: number; height: number }
+export interface DisplayInfo { id: number; name: string; width: number; height: number; hz: number; primary: boolean; operator: boolean; /** What the system calls it, when it has a name of its own here. */ system?: string; /** The connector it is on, where the system says. */ port?: string }
+export interface DisplayRef { id: number; name: string; width: number; height: number; port?: string }
 /** A screen's place on an output, in the output's own pixels. */
 export interface Region { screenID: string; name?: string; x: number; y: number; w: number; h: number }
 /**
@@ -32,12 +34,16 @@ export interface Surface {
 export interface RoomInfo { id: string; name: string; library: string; shared?: string }
 /** A shared room found in a folder, and whether this computer has it. */
 export interface RoomFound { folder: string; name: string; have: boolean }
+/** Things about the displays that are worth knowing but aren't wrong. */
+export interface Advice { /** About refresh rates, which show in how videos move. */ rate?: string; /** About displays drawn in windows of their own. */ apart?: string }
 export interface SurfaceState { id: string; open: boolean; notes: string[] }
 export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?: string; previewDevice?: string; previewVolume?: number;
   outputsAtLaunch?: boolean; frameRate?: boolean; checkUpdates?: boolean; testVersions?: boolean; searchFolders?: string[]; keepFolders?: boolean; importFolder?: string;
   /** How media starts out when it's added. */
   newVideo?: { end?: 'loop' | 'hold' | 'clear'; fit?: 'fill' | 'fit' | 'stretch'; muted?: boolean }; newImage?: { fit?: 'fill' | 'fit' | 'stretch' };
   copyFolder?: string; copiedAt?: number;
+  /** Names of one's own for displays, by connector or else by number. */
+  displayNames?: Record<string, string>;
   /** The Bible last used, and which of API.Bible's this church can and wants to use. */
   bible?: string; onlineBibles?: OnlineBible[];
   /** A number made up for this computer. It says nothing about whose it is. */
@@ -53,7 +59,7 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   decode?: 'auto' | 'processor';
 }
 export type AIEngine = 'claude-code' | 'claude' | 'other';
-export interface AIPrefs { engine?: AIEngine; /** By engine; none is the usual one. */ models?: Partial<Record<AIEngine, string>>; /** Where another model is asked. */ url?: string; live?: 'no' | 'ask' | 'yes' }
+export interface AIPrefs { engine?: AIEngine; /** By engine; none is the usual one. */ models?: Partial<Record<AIEngine, string>>; /** Where another model is asked. */ url?: string; live?: 'no' | 'ask' | 'yes'; /** Every setting, file and command, without asking. Only the person turns it on. */ full?: boolean }
 export interface AITurn { who: 'you' | 'ai'; text: string; /** What it did on the way, and what failed. */ steps?: { text: string; kind: 'did' | 'looked' | 'failed' }[]; files?: string[]; error?: string }
 export interface AIState { busy: boolean; turns: AITurn[]; ask?: { id: string; kind: 'live' | 'delete' | 'send'; what: string }; /** Its last changes are still the latest, so they can be taken back together. */ undo: boolean }
 export interface AIReady { ok: boolean; /** What is there, or what to do about it. */ note: string; /** Claude Code is here and not signed in. */ signIn?: boolean }
@@ -66,7 +72,8 @@ export interface Control {
   http?: Port; tcp?: Port; udp?: Port; osc?: Port; ross?: Port;
   /** Other computers may use text, OSC and RossTalk; with `hosts`, only those. */
   others?: boolean; hosts?: string[];
-  onyx?: { host: string; port: number };
+  /** Where the lights are, from before that was a plugin. An older version still uses it. `carried` once the plugin has it. */
+  onyx?: { host: string; port: number; carried?: boolean };
   /** `skip` are inputs that aren't listened to, by name. */
   midi?: { on: boolean; skip?: string[] };
 }
@@ -75,17 +82,28 @@ export interface ControlState { notes: Partial<Record<'http' | 'tcp' | 'udp' | '
 /** A picture for lining up screens. It isn't saved. An empty screen means all of them. */
 export interface TestPicture { on: boolean; names: boolean; screen: string; pattern: 'grid' | 'bars' | 'gray' | 'focus' | 'words' | 'solid' | 'lines' | 'sweep' | 'logo' | 'sync'; color: string; back: string; spacing: number; speed: number; words: string }
 export const TEST_PICTURE: TestPicture = { on: false, names: false, screen: '', pattern: 'grid', color: '#8fd0c0', back: '#000000', spacing: 120, speed: 1, words: '' };
-export interface UpdateNews { state: 'nowhere' | 'none' | 'current' | 'newer' | 'failed'; version?: string; notes?: string; page?: string; date?: string; why?: string }
+export interface UpdateNews { state: 'nowhere' | 'none' | 'current' | 'newer' | 'failed'; why?: string }
+/** A newer version and how far it has come. Without a `size` this copy can't put it in by itself. `closing`: it goes in when the app closes. */
+export interface Update { version: string; notes: string; page: string; date?: string; size?: number; step: 'found' | 'fetching' | 'unpacking' | 'ready' | 'failed'; /** 0 to 1. */ done: number; why?: string; closing: boolean }
 export interface Backup { name: string; at: number }
 
 export interface AppState {
   show: M.ShowConfig; presentations: M.Presentation[]; live: LiveState;
-  displays: DisplayInfo[]; surfaces: Surface[]; surfaceStates: SurfaceState[]; screensOff: string[]; outputsOn: boolean; audible: boolean; ndi: string; prefs: Prefs; test: TestPicture;
+  displays: DisplayInfo[]; surfaces: Surface[]; surfaceStates: SurfaceState[]; advice: Advice; screensOff: string[]; outputsOn: boolean; audible: boolean; ndi: string; prefs: Prefs; test: TestPicture;
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
   /** None when the library was given from outside. */
   rooms: { now: string; list: RoomInfo[] };
-  control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState;
+  control: ControlState; sync: SyncState; /** Which keys and passwords are saved; never what they are. */ keys: string[]; heard?: { at: number; trigger: Trigger }; ai: AIState; turning?: Turning;
+  plugins: PluginInfo[];
+  /** Another computer's outputs, in test windows here. `reach`: messages still go out to equipment. */
+  trial?: { name: string; reach: boolean };
+  /** What was live when the app went down, until it is put back or something else goes live. */
+  again?: { what: string; at: number };
+  /** A newer version, once one is found. */
+  update?: Update;
 }
+/** Playable copies being made of videos this kind of app can't play. `failed` says why, by path. */
+export interface Turning { left: number; done: number; of: number; made: string[]; failed: Record<string, string> }
 /** A change to part of the state; presentations come one at a time. */
 export type Patch = Partial<Omit<AppState, 'presentations'>> & { presentations?: M.Presentation[]; presentation?: M.Presentation; deleted?: string; menu?: string; /** Songs that came from a song site just now. */ arrived?: { added: string[]; failed: string[] }; /** How far an import has come. */ importing?: string; /** Something to tell the operator. */ say?: string };
 
@@ -128,7 +146,17 @@ export interface Commands {
   setSurfaces(s: Surface[]): void;
   setScreenOn(screenID: string, on: boolean): void;
   displaySettings(): void;
+  /** A name of one's own for a display; an empty one gives it the system's back. */
+  nameDisplay(id: number, name: string): void;
+  /** Writes on every display which one it is, for a few seconds. */
+  showDisplayNames(): void;
+  /** Puts back what was live when the app went down, or forgets it. */
+  putBack(yes: boolean): void;
   setPrefs(p: Partial<Prefs>): void;
+  /** This computer's outputs and equipment settings, in a file. Gives its name. */
+  setupSave(): string | undefined; setupOpen(): SetupFound | undefined;
+  /** What was opened: its outputs as test windows, or all of it in place of what is here. Says what was done. */
+  setupUse(how: 'windows' | 'all'): string; setupEnd(): void; setupReach(on: boolean): void;
   backups(): Backup[];
   backupNow(): Backup;
   /** Puts a backup's songs, services and settings in place of the library's, after backing those up. */
@@ -139,6 +167,10 @@ export interface Commands {
   setTest(t: TestPicture): void;
   checkUpdates(): UpdateNews;
   openRelease(page: string): void;
+  /** Downloads the newer version, and stops that. */
+  updateGet(): void; updateCancel(): void;
+  /** Puts it in: now, which starts the app again, or when the app closes. */
+  updateNow(): void; updateWhenClosing(on: boolean): void;
   /** Asks for the shared folder. */
   syncChoose(): void; syncNow(sure?: boolean): void; /** Nothing counts as deleted: what either side has comes back to both. */ syncKeep(): void; syncStop(): void;
   /** Looks for a song in the web browser. */
@@ -188,7 +220,17 @@ export interface Commands {
   aiReady(): AIReady; aiModels(): { id: string; title: string }[]; aiSignIn(): void;
   /** Asks for documents and gives their words. */
   aiFiles(): { name: string; text: string }[];
-  onyxLists(): { lists: { n: number; name: string }[]; reply: string };
+  /** Asks for a plugin's zip file, or for the folder of one being worked on, and adds it if the person agrees. Gives its name. */
+  pluginAdd(folder: boolean): string | undefined;
+  /** The plugins on Stagehand's list, and adding or updating one from there. The person is asked first. */
+  pluginShop(): ShopPlugin[]; pluginGet(id: string): string | undefined;
+  /** Turns a plugin that was added on or off. */
+  pluginOn(id: string, on: boolean): void;
+  /** Its settings, all of them, by the ids in its plugin.json. */
+  pluginSet(id: string, values: Values): void;
+  /** Presses a button on its panel. */
+  pluginPress(id: string, button: string, value: unknown): void;
+  pluginRestart(id: string): void; pluginRemove(id: string): void;
   /** Opens another room. The app starts again with that room's library, shared folder and outputs. */
   roomOpen(id: string): void;
   roomNew(name: string): void; roomRename(id: string, name: string): void;
@@ -200,6 +242,6 @@ export interface Commands {
   /** Asks for a library folder and makes a room of it. */
   roomFrom(): string | undefined;
   chooseLibrary(): void;
-  openLibraryFolder(): void;
+  openLibraryFolder(): void; openLogFolder(): void;
 }
 export type CommandName = keyof Commands;

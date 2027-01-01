@@ -7,27 +7,36 @@ import test from 'node:test';
 import * as M from '../src/core/model.ts';
 import { Live } from '../src/core/live.ts';
 import { laidOver, runTool, TOOLS, type AIContext } from '../src/core/aitools.ts';
+import { FULL, fullTools, typesNamed, type FullApp } from '../src/core/fulltools.ts';
 import type { AIPrefs, AIState } from '../src/core/api.ts';
 import { AI } from '../src/main/ai/ai.ts';
+import { filesFor } from '../src/main/ai/full.ts';
 import { Store } from '../src/main/store.ts';
 import { docxWords } from '../src/main/words.ts';
 
 type Any = any;
+/** The app as full control reaches it, without its windows. */
+const pretend = (store: Store, ai: AIPrefs, dir: string, calls: Any[], stop: () => AbortSignal | undefined, within: <T>(f: () => T) => T): FullApp => ({
+  state: () => ({ show: store.show, prefs: { ai, videoVolume: 1, control: { osc: { on: false, port: 1 } } }, surfaces: [{ id: 's1', name: 'Wall', delay: 0, regions: [] }], keys: ['anthropic'], ai: { turns: [] } }) as Any,
+  commands: ['setPrefs', 'setSurfaces', 'setOutputsOn', 'setKey', 'aiUndo', 'editShow'], command: (n, a) => { calls.push([n, ...a]); if (n === 'editShow') within(() => store.editShow(a[0] as Any)); },
+  types: () => fs.readFileSync(path.join(import.meta.dirname, '../src/core/api.ts'), 'utf8'), see: async () => ({ jpeg: 'QUJD', width: 8, height: 4, controls: '1,1 button "Go"' }), use: async s => { calls.push(['use', ...s]); },
+  files: filesFor({ settings: path.join(dir, 'settings'), library: () => store.root, media: () => store.mediaDir, trash: async f => { calls.push(['trash', f]); }, stop }),
+});
 function room(prefs: AIPrefs = {}, secrets: Record<string, string> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-')), store = new Store(dir);
   const live = new Live({ get show() { return store.show; }, get presentations() { return store.presentations; }, setLook: id => store.editShow({ lookID: id }, false), setArrangement: () => {} });
-  const asked: string[] = []; let yes = true;
+  const asked: string[] = [], calls: Any[] = []; let yes = true;
   const c: AIContext = {
     lib: store, live: () => live.state, now: () => Date.now(), update: p => { store.within('ai:1', () => store.update(p)); live.edited(p.id); }, editShow: p => store.within('ai:1', () => store.editShow(p)), remove: id => store.within('ai:1', () => store.delete(id, async () => {})),
     undo: () => { if (!store.lastStep?.startsWith('ai:')) return false; store.undo(); return true; }, perform: a => live.perform(a), bibles: () => [{ id: 'KJV', abbreviation: 'KJV', name: 'King James' }],
     scripture: async (_, ref) => M.presentation({ name: ref, kind: 'scripture', groups: [M.group({ name: 'Verses', slides: [M.textSlide('Jesus wept.')] })] }), allow: async (k, w) => { asked.push(`${k}: ${w}`); if (!yes) throw new Error('The person said no to this.'); },
   };
   let state: AIState | undefined, told = (_: AIState) => {};
-  const ai = new AI({ store, live, prefs: () => prefs, secret: k => secrets[k], folder: path.join(dir, 'ai'), version: '0', bin: async () => {}, scripture: c.scripture, bibles: c.bibles, changed: s => { state = structuredClone(s); told(state); } });
+  const ai = new AI({ store, live, prefs: () => prefs, secret: k => secrets[k], folder: path.join(dir, 'ai'), version: '0', bin: async () => {}, scripture: c.scripture, bibles: c.bibles, changed: s => { state = structuredClone(s); told(state); }, full: (stop, within) => pretend(store, prefs, dir, calls, stop, within) });
   store.onChange = () => ai.libraryChanged();
   const until = (f: (s: AIState) => boolean) => new Promise<AIState>(r => { const see = (s: AIState) => { if (f(s)) { told = () => {}; r(s); } }; told = see; see(structuredClone(ai.state)); });
   const go = async (n: string, i: Any = {}) => { const r = await runTool(c, n, i); if (r.failed) throw new Error(r.text); return r.text.startsWith('{') ? JSON.parse(r.text) : r.text; };
-  return { store, live, c, go, asked, ai, until, no: () => { yes = false; }, end: () => { ai.close(); store.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { store, live, c, go, asked, calls, dir, ai, until, no: () => { yes = false; }, end: () => { ai.close(); store.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 const GRACE = '[Verse 1]\nAmazing grace how sweet the sound\nThat saved a wretch like me\n\nI once was lost but now am found\nWas blind but now I see\n\n[Verse 2]\nTwas grace that taught my heart to fear\nAnd grace my fears relieved';
 
@@ -118,3 +127,45 @@ for (const kind of ['openai', 'claude'] as const) test(`a whole conversation wit
   } finally { r.end(); m.end(); delete process.env.SCREENS_TEST; }
 });
 test('every tool is written the way models take them', () => { const names = TOOLS.map(t => t.name); assert.equal(new Set(names).size, names.length); for (const t of TOOLS) assert.match(t.name, /^[a-z_]{1,64}$/); assert.ok(JSON.stringify(TOOLS).length < 45_000, `${JSON.stringify(TOOLS).length}`); });
+
+test('full control: settings by path, laid over what is there, and never its own permissions', async () => {
+  const r = room(), t = [...TOOLS, ...fullTools(pretend(r.store, {}, r.dir, r.calls, () => undefined, f => f()))], go = (n: string, i: object) => runTool(r.c, n, i, t);
+  try {
+    assert.equal(new Set(t.map(x => x.name)).size, t.length); for (const x of t) assert.match(x.name, /^[a-z_]{1,64}$/);
+    const a = r.store.show.screens[0], n = r.store.show.screens.length;
+    assert.match((await go('read_app', { path: `show.screens.${a.name}.role` })).text, /audience|stage/); assert.ok(!('ai' in JSON.parse((await go('read_app', {})).text)));
+    assert.ok(!(await go('change_settings', { where: 'library', values: { screens: [{ id: a.id, mediaFit: 'fit' }] } })).failed); assert.equal(r.store.show.screens.length, n); assert.equal(r.store.show.screens[0].mediaFit, 'fit'); assert.equal(r.store.show.screens[0].name, a.name);
+    assert.ok(!(await go('change_settings', { where: 'outputs', values: { surfaces: [{ id: 's1', delay: 250 }] } })).failed); assert.deepEqual(r.calls.at(-1), ['setSurfaces', [{ id: 's1', name: 'Wall', delay: 250, regions: [] }]]);
+    await go('change_settings', { where: 'computer', values: { control: { osc: { port: 53000 } } } }); assert.deepEqual(r.calls.at(-1), ['setPrefs', { control: { osc: { on: false, port: 53000 } } }]);
+    const so = r.calls.length;
+    for (const [name, i] of [['change_settings', { where: 'computer', values: { ai: { full: false } } }], ['app_command', { name: 'setPrefs', args: [{ ai: {} }] }], ['app_command', { name: 'setKey', args: ['anthropic', ''] }], ['app_command', { name: 'aiUndo' }], ['app_command', { name: 'toString' }]] as const) assert.ok((await go(name, i)).failed, name);
+    assert.equal(r.calls.length, so); await go('app_command', { name: 'setOutputsOn', args: [true] }); assert.deepEqual(r.calls.at(-1), ['setOutputsOn', true]);
+    assert.equal((await go('see', { output: 'wall' })).picture, 'QUJD'); assert.ok((await go('see', { output: 'none' })).failed);
+    assert.match((await go('app_help', {})).text, /setOutputsOn\(on: boolean\)[^]*Types: .*Prefs/); const one = typesNamed((await fs.promises.readFile(path.join(import.meta.dirname, '../src/core/api.ts'), 'utf8')), ['AIReady']); assert.match(one, /signIn/); assert.ok(!/BibleInfo/.test(one));
+  } finally { r.end(); }
+});
+test('full control: files anywhere, except keys and what the app has in hand', async () => {
+  const r = room(), f = filesFor({ settings: path.join(r.dir, 'settings'), library: () => r.store.root, media: () => r.store.mediaDir, trash: async x => { r.calls.push(x); }, stop: () => undefined }), out = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-out-')), at = (n: string) => path.join(out, n);
+  try {
+    fs.mkdirSync(path.join(r.dir, 'settings')); const keys = path.join(r.dir, 'settings', 'keys.json'); fs.writeFileSync(keys, '{}');
+    await f.write(at('a/notes.txt'), 'one', false); await f.write(at('a/notes.txt'), ' two', true); assert.equal(await f.read(at('a/notes.txt'), 0), 'one two');
+    assert.match(JSON.stringify(await f.list(out, true, 'note')), /notes\.txt.*"bytes":7/); await f.move(at('a/notes.txt'), at('b.txt'), true); await assert.rejects(f.move(at('a/notes.txt'), at('b.txt'), false), /already/);
+    await f.move(at('b.txt'), at('c.txt'), false); assert.deepEqual(fs.readdirSync(out).sort(), ['a', 'c.txt']); await f.trash(at('c.txt')); assert.deepEqual(r.calls, [at('c.txt')]);
+    for (const g of [() => f.read(keys, 0), () => f.move(keys, at('k'), true), () => f.move(path.join(r.dir, 'settings'), at('s'), true), () => f.write(path.join(r.store.root, 'show.json'), '{}', false), () => f.trash(r.store.root), () => f.write(path.join(r.dir, 'settings', 'plugins', 'x', 'main.js'), '', false), () => f.trash(r.dir), () => f.read('notes.txt', 0)]) await assert.rejects(async () => g());
+    if (process.platform !== 'win32') { fs.symlinkSync(keys, at('link')); await assert.rejects(f.read(at('link'), 0).then(() => {}), /keys/); }
+    await f.write(path.join(r.store.mediaDir, 'x.txt'), 'fine', false);
+    assert.match(await f.run('echo hello', out, 20), /^hello/); assert.match(await f.run(process.platform === 'win32' ? 'Start-Sleep 20' : 'sleep 20', undefined, 1), /stopped after 1 seconds/);
+  } finally { fs.rmSync(out, { recursive: true, force: true }); r.end(); }
+});
+for (const kind of ['openai', 'claude'] as const) test(`full control with ${kind === 'openai' ? 'another model, one that takes no pictures' : 'a Claude key'}: nothing is asked, a backup first, pictures`, async () => {
+  const m = await stub(kind, [{ tool: ['new_song', { name: 'Praise Song', lyrics: 'Praise God' }] }, { tool: ['delete', { what: 'presentation', names: ['Praise Song'] }] }, { tool: ['see', {}] }, ...(kind === 'openai' ? [400] : []), { text: 'It looks right.' }, { tool: ['see', {}] }, { text: 'I need full control for that.' }]);
+  process.env.SCREENS_TEST = '1'; process.env.SCREENS_TEST_CLAUDE = m.url;
+  const prefs: AIPrefs = { ...(kind === 'openai' ? { engine: 'other', url: `${m.url}/v1`, models: { other: 'tiny' } } : { engine: 'claude' }), full: true }, r = room(prefs, { othermodel: 'k', anthropic: 'k' });
+  try {
+    r.ai.say('Check it', [], {}); let s = await r.until(x => !x.busy && x.turns.length > 1);
+    assert.equal(s.turns[1].error, undefined); assert.equal(s.turns[1].text, 'It looks right.'); assert.deepEqual(s.turns[1].steps!.map(x => x.kind), ['did', 'did', 'looked']); assert.ok(r.store.backups().some(b => /before the AI/.test(b.name)));
+    const sent = m.got.map(g => JSON.stringify(g.body)); assert.match(sent[0], /run_command/); assert.ok(sent[0].includes(JSON.stringify(FULL).slice(5, 80))); assert.ok(!/Deleting always asks/.test(sent[0])); assert.match(sent[3], /QUJD/); if (kind === 'openai') assert.ok(!/QUJD/.test(sent[4]));
+    prefs.full = false; r.ai.say('And now', [], {}); s = await r.until(x => !x.busy && x.turns.length > 3);
+    assert.equal(s.turns[3].steps![0].kind, 'failed'); const last = JSON.stringify(m.got.at(-1).body); assert.ok(!/run_command/.test(last)); assert.match(last, /Earlier in this chat/);
+  } finally { r.end(); m.end(); delete process.env.SCREENS_TEST; }
+});

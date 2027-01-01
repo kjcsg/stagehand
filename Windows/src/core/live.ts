@@ -2,7 +2,7 @@
 // `perform`. Nothing here touches a window or a file, so it runs the same in tests.
 import * as M from './model.ts';
 import type { Moved } from './slides.ts';
-import { themeFor } from './view.ts';
+import { stepsOf, themeFor } from './view.ts';
 import { afterOf, courseOf, where } from './playing.ts';
 
 export interface Cue { presentationID: string; index: number; playlistID?: string; itemIndex?: number }
@@ -13,6 +13,8 @@ export interface LiveState {
   /** How much later than it was started a video on another layer really runs, in milliseconds. */
   late?: Record<string, number>;
   media?: M.MediaRef; mediaStartedAt: number; mediaPausedAt?: number;
+  /** When Next was pressed for words on the slide that wait for it. */
+  clicks?: number[];
   /** Goes up each time media is started, so the same file started again counts as new, and a pause or a jump doesn't. */
   mediaPlay: number;
   /** When the live slide moves on by itself. */
@@ -264,7 +266,7 @@ export class Live {
         this.clearAnnouncement();
         if (!s.media && M.showsSame(card, this.state.media)) { this.state = { ...this.state, mediaTransition: words }; this.stopMedia(); }
       }
-      this.state = { ...this.state, slide: cue, slideShownAt: now, focus: cue, off: undefined, themeAt: this.themesUp(p, s, this.state.slide ? this.state.themeAt : undefined, now) };
+      this.state = { ...this.state, slide: cue, slideShownAt: now, clicks: undefined, focus: cue, off: undefined, themeAt: this.themesUp(p, s, this.state.slide ? this.state.themeAt : undefined, now) };
       this.scheduleAdvance(p, cue, s, false);
     }
     if (s.media) this.playMedia(s.media, mediaT);
@@ -287,6 +289,31 @@ export class Live {
     return Object.fromEntries(ids.map(id => [id, was?.[id] ?? now]));
   }
 
+  /**
+   * Takes an edit back, or makes it again. A slide that was live and goes back to the presentation it came from is followed
+   * there, as it was when it was moved away.
+   */
+  through(f: () => void) {
+    const of = (c?: Cue) => c && { c, id: M.ordered(this.pres(c.presentationID) ?? M.presentation({}))[c.index]?.slide.id }, was = { slide: of(this.state.slide), announcement: of(this.state.announcement), focus: of(this.state.focus) }, on = Object.entries(this.state.layers).map(([k, l]) => [k, of(l.cue)] as const);
+    this.hushed = true;
+    try { f(); } finally { this.hushed = false; }
+    const has = (pid: string, id: string) => M.ordered(this.pres(pid) ?? M.presentation({})).find(x => x.slide.id === id);
+    const to = (x: ReturnType<typeof of>, now?: Cue): Cue | undefined => {
+      if (!x?.id || !now || has(x.c.presentationID, x.id)) return now;
+      for (const m of [...this.moves].reverse()) for (const [from, id, pid, as] of [[m.to, m.as, m.from, m.id], [m.from, m.id, m.to, m.as]]) { const at = from === x.c.presentationID && id === x.id && has(pid, as); if (at) return this.beside(x.c, pid, at.index); }
+      return now;
+    };
+    this.state = { ...this.state, slide: to(was.slide, this.state.slide), announcement: to(was.announcement, this.state.announcement), focus: to(was.focus, this.state.focus), layers: { ...this.state.layers, ...Object.fromEntries(on.flatMap(([k, x]) => (this.state.layers[k] ? [[k, { ...this.state.layers[k], cue: to(x, this.state.layers[k].cue) }]] : []))) } };
+    this.onChange();
+  }
+  /** The latest moves between presentations. */
+  private moves: Moved[] = [];
+  /** A place in another presentation: its item nearest in the same service, if it is in it. */
+  private beside(c: Cue, pid: string, index: number): Cue {
+    const items = this.lib.show.playlists.find(l => l.id === c.playlistID)?.items ?? [], near = items.flatMap((x, i) => (x.kind.presentation?._0 === pid ? [i] : [])).sort((a, b) => Math.abs(a - (c.itemIndex ?? 0)) - Math.abs(b - (c.itemIndex ?? 0)))[0];
+    return { presentationID: pid, index, ...(near === undefined ? {} : { playlistID: c.playlistID, itemIndex: near }) };
+  }
+
   /** Sends what a slide has for other layers there. Words leave with their slide unless the layer keeps them; media stays until something replaces it. */
   private fillLayers(cue: Cue, s: M.Slide, now: number, edit = false) {
     const show = this.lib.show, main = this.pres(cue.presentationID)?.kind === 'announcement' ? 'announcements' : M.mainLayer(show), layers: Record<string, LayerLive> = {};
@@ -306,6 +333,21 @@ export class Live {
   }
 
   /** What Next starts when nothing is live. */
+  /** Puts back what was live before the app went down, with everything as far along as it would be by now. No macro runs again. */
+  resume(s: Partial<LiveState>) {
+    this.state = { ...this.state, ...s, focus: s.slide ?? s.announcement ?? this.state.focus, mediaPlay: this.state.mediaPlay + 1 };
+    this.log('put back what was live');
+    for (const [cue, announcements, from] of [[s.slide, false, s.slideShownAt], [s.announcement, true, s.announceShownAt]] as const) {
+      const p = this.pres(cue?.presentationID), x = p && M.ordered(p)[cue!.index]?.slide;
+      if (!p || !x) continue;
+      if (announcements) this.announcementMedia = x.media;
+      // Its time to move on may have passed meanwhile: it stays a moment, rather than jump as soon as it is back.
+      const n = x.autoAdvance ?? (p.slideshow?.on ? p.slideshow.seconds : 0), now = this.now();
+      this.scheduleAdvance(p, cue!, x, announcements, Math.max(from ?? now, now - n * 1000 + 3000));
+    }
+    this.awaitMedia(); this.onChange();
+  }
+
   setFocus(focus?: Cue) { this.state = { ...this.state, focus }; this.onChange(); }
 
   private go(by: number) {
@@ -314,6 +356,9 @@ export class Live {
       if (by > 0 && focus) this.trigger({ ...focus, index: this.firstEnabled(focus.presentationID, 0, 1) ?? 0 });
       return;
     }
+    const clicks = this.state.clicks ?? [];
+    if (by > 0 && clicks.length < stepsOf(this.lib, slide)) return this.set({ clicks: [...clicks, this.now()] });
+    if (by < 0 && clicks.length) return this.set({ clicks: clicks.slice(0, -1) });
     const target = step(this.lib, slide, by, true);
     // Stepping through a slideshow by hand and round again isn't starting it over.
     if (target) this.trigger(target, target.presentationID === slide.presentationID && !!this.pres(slide.presentationID)?.slideshow?.on);
@@ -582,11 +627,11 @@ export class Live {
 
   /** A live slide that went to another presentation is followed there, so the screens stay as they are and Next goes on from its new place. */
   slidesMoved(moves: Moved[]) {
+    this.moves = [...this.moves, ...moves].slice(-500);
     const follow = (c?: Cue): Cue | undefined => {
       const id = c && M.ordered(this.pres(c.presentationID) ?? M.presentation({}))[c.index]?.slide.id, m = c && moves.find(x => x.from === c.presentationID && x.id === id), to = m && this.pres(m.to), at = to && M.ordered(to).find(x => x.slide.id === m.as);
       if (!c || !m || !at) return c;
-      const items = this.lib.show.playlists.find(l => l.id === c.playlistID)?.items ?? [], near = items.flatMap((x, i) => (x.kind.presentation?._0 === m.to ? [i] : [])).sort((a, b) => Math.abs(a - (c.itemIndex ?? 0)) - Math.abs(b - (c.itemIndex ?? 0)))[0];
-      return { presentationID: m.to, index: at.index, ...(near === undefined ? {} : { playlistID: c.playlistID, itemIndex: near }) };
+      return this.beside(c, m.to, at.index);
     };
     this.state = { ...this.state, slide: follow(this.state.slide), announcement: follow(this.state.announcement), layers: Object.fromEntries(Object.entries(this.state.layers).map(([k, l]) => [k, { ...l, cue: follow(l.cue) }])) };
     this.onChange();

@@ -1,8 +1,9 @@
 // The words and first look of an RTF block, which is how ProPresenter keeps slide text.
-import { rgba, type RGBA, type HAlign } from './model.ts';
+import { rgba, type RGBA, type HAlign, type TextSpan } from './model.ts';
+import { tidy } from './spans.ts';
 
-export interface RTFLook { font?: string; size?: number; bold: boolean; italic: boolean; color?: RGBA; align?: HAlign }
-export interface RTFText { text: string; raw: string; look?: RTFLook }
+export interface RTFLook { font?: string; size?: number; bold: boolean; italic: boolean; color?: RGBA; align?: HAlign; under?: boolean; strike?: boolean; raise?: 'up' | 'down' }
+export interface RTFText { text: string; raw: string; /** That of most of the words. */ look?: RTFLook; /** Words that look different from the rest. */ spans?: TextSpan[] }
 
 // The bytes 0x80 to 0x9F of Windows-1252, which Latin-1 leaves out.
 const CP1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
@@ -13,7 +14,8 @@ interface State { skip: boolean; table?: 'font' | 'color'; uc: number; look: RTF
 export function readRTF(data: Uint8Array): RTFText {
   let s = '';
   for (let i = 0; i < data.length; i += 8192) s += String.fromCharCode(...data.subarray(i, i + 8192));
-  let out = '', look: RTFLook | undefined, number = '', eat = 0;
+  const runs: { text: string; look: RTFLook }[] = [];
+  let out = '', number = '', eat = 0;
   const fonts = new Map<number, string>(), colors: (RGBA | undefined)[] = [];
   let rgb: number[] = [], fontName = '', fontNumber = 0;
   let st: State = { skip: false, uc: 1, look: { bold: false, italic: false }, raised: false };
@@ -24,10 +26,10 @@ export function readRTF(data: Uint8Array): RTFText {
     if (st.table === 'font') { fontName += t; if (t.includes(';')) { fonts.set(fontNumber, fontName.replace(/;.*/, '').trim()); fontName = ''; } return; }
     if (st.table === 'color') { if (t.includes(';')) { colors.push(rgb.length ? rgba((rgb[0] ?? 0) / 255, (rgb[1] ?? 0) / 255, (rgb[2] ?? 0) / 255) : undefined); rgb = []; } return; }
     // A raised verse number would run into its verse once it is no longer raised.
-    if (number && !st.raised) { if (/^\S/.test(t)) out += ' '; number = ''; }
+    if (number && !st.raised) { if (/^\S/.test(t)) { out += ' '; runs.push({ text: ' ', look: { ...st.look, font: fonts.get(st.fontId ?? 0) } }); } number = ''; }
     if (st.raised && /^[\d:\-]+$/.test(t)) number += t; else if (st.raised) number = '';
     out += t;
-    if (!look && t.trim()) look = { ...st.look, font: fonts.get(st.fontId ?? 0) };
+    runs.push({ text: t, look: { ...st.look, font: fonts.get(st.fontId ?? 0) } });
   };
 
   let i = 0;
@@ -81,13 +83,43 @@ export function readRTF(data: Uint8Array): RTFText {
       case 'ql': case 'qj': st.look.align = 'leading'; break;
       case 'pard': st.look.align = undefined; break;
       case 'plain': st.look = { bold: false, italic: false, align: st.look.align }; st.raised = false; break;
-      case 'super': st.raised = true; break;
-      case 'up': st.raised = (v ?? 6) > 0; break;
-      case 'nosupersub': st.raised = false; break;
+      case 'super': st.raised = true; st.look.raise = 'up'; break;
+      case 'up': st.raised = (v ?? 6) > 0; st.look.raise = st.raised ? 'up' : undefined; break;
+      case 'sub': st.look.raise = 'down'; break;
+      case 'dn': st.look.raise = (v ?? 6) > 0 ? 'down' : undefined; break;
+      case 'nosupersub': st.raised = false; st.look.raise = undefined; break;
+      case 'ul': st.look.under = on; break;
+      case 'ulnone': st.look.under = false; break;
+      case 'strike': st.look.strike = on; break;
     }
   }
-  return { text: cleanText(out), raw: out, look };
+  const text = cleanText(out), look = usual(runs);
+  return { text, raw: out, look, spans: look && standing(runs, look, text) };
 }
+const same = (a: RTFLook, b: RTFLook) => JSON.stringify(a) === JSON.stringify(b);
+/** The look most of the letters have, or the first of those that tie. */
+function usual(runs: { text: string; look: RTFLook }[]): RTFLook | undefined {
+  const all: { look: RTFLook; n: number }[] = [];
+  for (const r of runs) { const n = r.text.trim().length; if (!n) continue; const a = all.find(x => same(x.look, r.look)); if (a) a.n += n; else all.push({ look: r.look, n }); }
+  return all.reduce<(typeof all)[number] | undefined>((a, b) => (a && a.n >= b.n ? a : b), undefined)?.look;
+}
+const far = (a?: RGBA, b?: RGBA) => { const x = a ?? rgba(0, 0, 0), y = b ?? rgba(0, 0, 0); return Math.max(Math.abs(x.r - y.r), Math.abs(x.g - y.g), Math.abs(x.b - y.b)) > 0.08; };
+/** What stands out from the usual look. Sizes a hair apart and another font are leftovers of pasting more often than they are meant. */
+function standing(runs: { text: string; look: RTFLook }[], base: RTFLook, text: string): TextSpan[] | undefined {
+  const heavy = (l: RTFLook) => l.bold || weightNamed(l.font ?? '') >= 700, k = (l: RTFLook) => (l.size && base.size ? l.size / base.size : 1);
+  const spans = runs.map(({ text, look: l }): TextSpan => ({
+    text, ...(heavy(l) !== heavy(base) ? { bold: heavy(l) } : {}), ...(l.italic !== base.italic ? { italic: l.italic } : {}), ...(!l.under !== !base.under ? { underline: !!l.under } : {}), ...(!l.strike !== !base.strike ? { strike: !!l.strike } : {}),
+    ...(far(l.color, base.color) && l.color ? { color: l.color } : {}), ...(l.raise !== base.raise && l.raise ? { raise: l.raise } : {}), ...(!l.raise && Math.abs(k(l) - 1) >= 0.1 ? { scale: Math.round(k(l) * 100) / 100 } : {}),
+  }));
+  if (!spans.some(s => s.text.trim() && Object.keys(s).length > 1)) return undefined;
+  // The words were cleaned of spaces and marks at the ends of lines. The looks are laid over what is left.
+  const out: TextSpan[] = []; let at = 0;
+  for (const { text: t, ...l } of spans) for (const c of t.replace(/\r\n?|\u2028|\u2029/g, '\n').replace(/\u00a0/g, ' ')) if (text.startsWith(c, at)) { out.push({ ...(c.trim() ? l : blank(l)), text: c }); at += c.length; } else if (c.trim() && !/[\ufffc\u200b-\u200d\ufeff]/.test(c)) return undefined;
+  return at === text.length ? tidy(joined(out)) : undefined;
+}
+const blank = ({ bold: _, italic: __, color: ___, ...l }: Omit<TextSpan, 'text'>) => l;
+/** A space between two words of one look has it too, so that they stay one piece. */
+const joined = (l: TextSpan[]) => l.map((s, i) => { if (s.text.trim()) return s; const before = l.slice(0, i).findLast(x => x.text.trim()), after = l.slice(i + 1).find(x => x.text.trim()), look = ({ text: _, ...x }: TextSpan) => JSON.stringify(x); return before && after && look(before) === look(after) ? { ...before, text: s.text } : s; });
 
 export const cleanText = (s: string) => s.replace(/\r\n?|\u2028|\u2029/g, '\n').replace(/\u00a0/g, ' ').replace(/[\ufffc\u200b-\u200d\ufeff]/g, '')
   .split('\n').map(l => l.trim()).join('\n').trim();
