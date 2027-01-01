@@ -25,6 +25,7 @@ import { ndiProblem } from './ndi.ts';
 import { Bibles } from './bibles.ts';
 import { Feeds } from './feeds.ts';
 import { Sync, hubIn } from './sync.ts';
+import { sameFolder, SYNC_MARK } from './history.ts';
 import { swap } from '../core/merge.ts';
 import { Reach } from './reach.ts';
 import { AI, folderFor } from './ai/ai.ts';
@@ -94,6 +95,8 @@ async function start() {
     return app.quit();
   }
   store.lock();
+  // Before the library was noted beside the shared folder, it was the one this computer opens.
+  if (settings.prefs.sync && !settings.prefs.sync.library && !process.env.CUESCREENS_LIBRARY) { settings.prefs.sync = { ...settings.prefs.sync, library: root }; saveSettings(); }
   if (settings.outputs) {
     // The first version kept one display for each screen.
     for (const [screenID, o] of Object.entries(settings.outputs)) {
@@ -155,7 +158,7 @@ async function start() {
   for (const e of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.on(e as 'display-added', () => setTimeout(() => { outputs.sync(); push({}); }, 300));
 
   sync = new Sync({
-    store: () => store, hub: () => settings.prefs.sync?.folder, auto: () => !!settings.prefs.sync?.auto, changed: () => push({}),
+    store: () => store, hub: () => shared()?.folder, auto: () => !!shared()?.auto, changed: () => push({}),
     busy: () => { const l = live.state; return outputs.states().some(o => o.open) && !!(l.slide || l.media || l.announcement || l.audio); },
     done: at => { if (settings.prefs.sync) { settings.prefs = { ...settings.prefs, sync: { ...settings.prefs.sync, at } }; saveSettings(); } },
     rename: ids => { live.setFocus(undefined); settings.surfaces = swap(settings.surfaces, ids); settings.screensOff = swap(settings.screensOff, ids); saveSettings(); },
@@ -168,6 +171,9 @@ async function start() {
   openOperator();
   reach.server.apply();
 }
+
+/** The shared folder, if it was chosen for the library that is open. Syncing any other would mix the two. */
+const shared = () => { const y = settings.prefs.sync; return y?.library && sameFolder(y.library, store.root) ? y : undefined; };
 
 /** Keeps the library's screens matching what this computer sends out. */
 let arranging = false;
@@ -195,7 +201,7 @@ function push(p: Patch) {
   win.webContents.send('patch', { ...p, ...around() } satisfies Patch);
 }
 const around = () => ({
-  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: settings.prefs, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
+  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: shared() ? settings.prefs : { ...settings.prefs, sync: undefined }, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
   library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
 
@@ -274,7 +280,7 @@ async function chooseLibrary() {
   const has = fs.existsSync(path.join(f, 'show.json')) || fs.existsSync(path.join(f, 'Presentations')), empty = !fs.readdirSync(f).some(x => !x.startsWith('.'));
   const target = has || empty ? f : path.join(f, 'Stagehand');
   const { response } = await dialog.showMessageBox(win!, {
-    type: 'question', message: has ? 'Open this library?' : 'Start a new library here?', detail: `${target}\n\nStagehand will restart. Your current library stays where it is.`, buttons: ['Restart', 'Cancel'], cancelId: 1, noLink: true,
+    type: 'question', message: has ? 'Open this library?' : 'Start a new library here?', detail: `${target}\n\nStagehand will restart. Your current library stays where it is.${shared() ? ' Syncing stays with it: choose a shared folder for this one too if you want it synced.' : ''}`, buttons: ['Restart', 'Cancel'], cancelId: 1, noLink: true,
   });
   if (response) return;
   if (!fs.existsSync(target)) fs.mkdirSync(target, { recursive: true });
@@ -407,12 +413,12 @@ function handleCommands() {
       const has = fs.existsSync(path.join(folder, 'sync.json')), { response } = await dialog.showMessageBox(win!, { type: 'question', buttons: [has ? 'Join it' : 'Start it', 'Cancel'], cancelId: 1, noLink: true, message: has ? 'Join the library that is shared there?' : 'Start a shared library there?',
         detail: has ? `${folder}\n\nWhat is there and what is here are put together, on both. This library is backed up first.` : `${folder}\n\nThis library is copied there. Then choose the same folder on the other computers.` });
       if (response) return;
-      if (settings.prefs.sync?.folder !== folder) sync.forget();
+      if (shared()?.folder !== folder) sync.forget();
       if (!store.readOnly) store.backupNow('before syncing');
-      settings.prefs = { ...settings.prefs, sync: { folder, auto: settings.prefs.sync?.auto ?? true } }; saveSettings(); push({});
+      settings.prefs = { ...settings.prefs, sync: { folder, auto: settings.prefs.sync?.auto ?? true, library: store.root } }; saveSettings(); push({});
       void sync.run();
     },
-    syncNow: sure => sync.run(sure), syncStop: () => { const { sync: _, ...rest } = settings.prefs; settings.prefs = rest; saveSettings(); sync.forget(); push({}); },
+    syncNow: sure => sync.run(sure), syncKeep: () => sync.keepAll(), syncStop: () => { const { sync: _, ...rest } = settings.prefs; settings.prefs = rest; saveSettings(); sync.forget(); push({}); },
     findSong: (site, words) => { const host = { songselect: 'songselect.ccli.com', multitracks: 'multitracks.com', hymnary: 'hymnary.org' }[site]; if (host) void shell.openExternal(`https://www.google.com/search?q=${encodeURIComponent(`site:${host} ${words}`.trim())}`); },
     planTypes: () => planTypes(), plans: t => plans(t), planImport: async (t, p) => { const r = await bringPlan(store, t, p); live.setFocus(undefined); return r; },
     frameRate: async p => {
@@ -434,7 +440,7 @@ function handleCommands() {
         to = copyTarget(r.filePaths[0]);
       }
       store.saveNow();
-      const done = await copyLibrary(store.root, to, [LOCK]);
+      const done = await copyLibrary(store.root, to, [LOCK, SYNC_MARK]);
       settings.prefs = { ...settings.prefs, copyFolder: to, copiedAt: Date.now() }; saveSettings(); push({});
       return done;
     },

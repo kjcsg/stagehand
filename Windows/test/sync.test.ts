@@ -7,12 +7,14 @@ import * as M from '../src/core/model.ts';
 import { Store } from '../src/main/store.ts';
 import { round, type Outcome } from '../src/main/syncwork.ts';
 import { merge, swap } from '../src/core/merge.ts';
+import { historyOf, readHistory, sameFolder, SYNC_MARK, writeHistory } from '../src/main/history.ts';
+import { copyLibrary } from '../src/main/copy.ts';
 
 function place() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-')), hub = path.join(dir, 'hub');
-  const pc = (host: string) => { const store = new Store(path.join(dir, host)), base = path.join(dir, `${host}.json`); return { store, base, go: (sure = false) => {
-    store.saveNow(); const sent = { show: store.show, presentations: store.presentations }, t = round({ hub, host, base, mediaDir: store.mediaDir, mine: structuredClone(sent), sure });
-    if ('done' in t) { const o = t.done as Outcome, ids = new Map(o.ids); store.take(merge(swap(sent, ids), swap(sent, ids), o.result!, 'x')); store.saveNow(); fs.writeFileSync(base, JSON.stringify({ base: o.result, stamp: o.stamp })); }
+  const pc = (host: string) => { const store = new Store(path.join(dir, host)), base = historyOf(path.join(dir, 'history'), store.root); return { store, base, go: (sure = false) => {
+    store.saveNow(); const sent = { show: store.show, presentations: store.presentations }, t = round({ hub, host, base, root: store.root, mediaDir: store.mediaDir, mine: structuredClone(sent), sure });
+    if ('done' in t) { const o = t.done as Outcome, ids = new Map(o.ids); store.take(merge(swap(sent, ids), swap(sent, ids), o.result!, 'x')); store.saveNow(); writeHistory(base, store.root, { base: o.result!, stamp: o.stamp }); }
     return t; } }; };
   return { dir, hub, pc };
 }
@@ -43,7 +45,25 @@ test('trouble with the shared folder never looks like a deletion', () => {
 });
 test('many deletions are asked about first', () => {
   const { dir, pc } = place(), a = pc('A'), b = pc('B'); for (let i = 0; i < 30; i++) a.store.update(M.presentation({ name: `Song ${i}` }));
-  done(a.go()); done(b.go()); for (const p of b.store.presentations.filter(p => /^Song/.test(p.name))) b.store.delete(p.id, async () => {}); done(b.go());
+  done(a.go()); done(b.go()); for (const p of b.store.presentations.filter(p => /^Song/.test(p.name))) b.store.delete(p.id, async () => {});
+  assert.deepEqual(b.go(), { many: 30, here: true }, 'where they were deleted, before the shared library loses them'); done(b.go(true));
   assert.deepEqual(a.go(), { many: 30 }); assert.ok(a.store.presentations.length > 30); done(a.go(true)); assert.ok(a.store.presentations.length < 30);
   assert.equal(fs.readdirSync(path.join(a.store.root, 'Deleted')).length, 30); fs.rmSync(dir, { recursive: true });
+});
+test('another library opened on the same computer never empties the shared folder', () => {
+  const { dir, hub, pc } = place(), chapel = pc('chapel'); for (let i = 0; i < 40; i++) chapel.store.update(M.presentation({ name: `Chapel ${i}` }));
+  done(chapel.go()); const there = () => fs.readdirSync(path.join(hub, 'Presentations')).filter(f => /^Chapel/.test(f)).length; assert.equal(there(), 40);
+  // Even pointed at the wrong shared folder, the other library has no history with it, so nothing there is taken for deleted.
+  const youth = pc('youth'); assert.notEqual(youth.base, chapel.base); done(youth.go()); assert.equal(there(), 40);
+  // Nor when its folder is put where the first one was.
+  const spare = pc('spare'); done(spare.go()); spare.store.close(); fs.rmSync(spare.store.root, { recursive: true }); const fresh = pc('spare'); assert.equal(fresh.base, spare.base); done(fresh.go()); assert.equal(there(), 40);
+  fs.rmSync(dir, { recursive: true });
+});
+test('a history is only for the library it was written for', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'history-')), lib = path.join(dir, 'a'), file = historyOf(path.join(dir, 'h'), lib); fs.mkdirSync(lib);
+  const h = { base: { show: {} as M.ShowConfig, presentations: [] }, stamp: { id: 'x', rev: 'y' } }; assert.equal(readHistory(file, lib), undefined);
+  writeHistory(file, lib, h); assert.deepEqual(readHistory(file, lib), h); const older = fs.readFileSync(path.join(lib, SYNC_MARK));
+  writeHistory(file, lib, h); assert.deepEqual(readHistory(file, lib), h); fs.writeFileSync(path.join(lib, SYNC_MARK), older); assert.equal(readHistory(file, lib), undefined, 'an older copy of the folder');
+  assert.ok(sameFolder(lib + path.sep, lib)); assert.ok(!sameFolder(lib, lib + 'b')); assert.equal(historyOf('h', lib + path.sep), historyOf('h', lib));
+  await copyLibrary(lib, path.join(dir, 'copy'), [SYNC_MARK]); assert.ok(!fs.existsSync(path.join(dir, 'copy', SYNC_MARK)), 'a copy starts afresh'); fs.rmSync(dir, { recursive: true });
 });

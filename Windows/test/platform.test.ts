@@ -41,7 +41,7 @@ test('hidden twins a Mac leaves on a share are not songs', () => {
 test('media named on a Mac reaches a Windows computer', { skip: process.platform === 'win32' }, () => {
   const dir = tmp(), hub = path.join(dir, 'hub'), s = new Store(path.join(dir, 'mac')), f = path.join(s.mediaDir, 'Loop 16:9?.mp4'); fs.writeFileSync(f, 'loop');
   s.editShow({ media: [...s.show.media, M.mediaFromFile(f)!] }); s.saveNow();
-  const t = round({ hub, host: 'Mac', base: path.join(dir, 'base.json'), mediaDir: s.mediaDir, mine: { show: s.show, presentations: s.presentations } }); assert.ok('done' in t, JSON.stringify(t).slice(0, 200));
+  const t = round({ hub, root: s.root, host: 'Mac', base: path.join(dir, 'base.json'), mediaDir: s.mediaDir, mine: { show: s.show, presentations: s.presentations } }); assert.ok('done' in t, JSON.stringify(t).slice(0, 200));
   assert.deepEqual(fs.readdirSync(path.join(hub, 'Media')), ['Loop 16-9-.mp4']); assert.ok((t as any).done.result.show.media.some((m: M.MediaRef) => m.path.endsWith('/Media/Loop 16-9-.mp4'))); assert.ok(fs.existsSync(f), 'the first one stays');
   const add = path.join(dir, 'a:b.png'); fs.writeFileSync(add, 'x'); assert.equal(path.basename(s.addMedia(add)), 'a-b.png'); fs.rmSync(dir, { recursive: true });
 });

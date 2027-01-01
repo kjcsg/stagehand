@@ -41,7 +41,7 @@ export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?:
   /** Where video sound and music come out, when it isn't simply left and right. */
   routes?: { video?: Route; music?: Route };
   /** The folder this computer keeps in step with. */
-  sync?: { folder: string; auto: boolean; at?: number };
+  sync?: { folder: string; auto: boolean; at?: number; /** The library it is for. Another one opened on this computer isn't synced with it. */ library?: string };
   /** The AI: which way it is reached, which model, and whether it may run the screens. */
   ai?: AIPrefs;
   /** What works video out. It counts from the next start. */
@@ -94,7 +94,7 @@ export interface SyncState {
   /** What it is doing now; empty when it isn't. */
   doing: string; error?: string; /** Another computer is at it. */ wait?: string;
   /** This many presentations were deleted on another computer, which is enough to ask first. */
-  many?: number; missing?: number; copied?: { up: number; down: number }; notes: { at: number; text: string }[];
+  many?: number; /** They were deleted on this one, and the shared library still has them. */ manyHere?: boolean; missing?: number; copied?: { up: number; down: number }; notes: { at: number; text: string }[];
 }
 export type SongSite = 'songselect' | 'multitracks' | 'hymnary';
 
@@ -133,7 +133,7 @@ export interface Commands {
   checkUpdates(): UpdateNews;
   openRelease(page: string): void;
   /** Asks for the shared folder. */
-  syncChoose(): void; syncNow(sure?: boolean): void; syncStop(): void;
+  syncChoose(): void; syncNow(sure?: boolean): void; /** Nothing counts as deleted: what either side has comes back to both. */ syncKeep(): void; syncStop(): void;
   /** Looks for a song in the web browser. */
   findSong(site: SongSite, words: string): void;
   planTypes(): PlanType[]; plans(type: string): PlanInfo[]; planImport(type: PlanType, plan: PlanInfo): PlanResult;

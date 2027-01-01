@@ -41,7 +41,7 @@ Scripture, at the top, or Ctrl+B. King James is built in. Free Bibles can be dow
 ## Importing from ProPresenter
 Import, From ProPresenter. Choose the whole folder or a backup. Songs are saved at the very end, so let it finish. Importing again skips what is there already and doesn't copy media twice. A checkbox there brings text sizing to what was imported before 0.6.0.
 ## Syncing
-Settings, Sync. Every computer keeps its own library, and they stay in step through one shared folder. Changes in different places are put together. When the same thing was changed in two places both versions are kept, and an edit wins over a deletion. Outputs aren't synced.
+Settings, Sync. Every computer keeps its own library, and they stay in step through one shared folder. Changes in different places are put together. When the same thing was changed in two places both versions are kept, and an edit wins over a deletion. Outputs aren't synced. The shared folder belongs to the library it was chosen for: another library opened on the same computer isn't synced with it. When many songs would be deleted, here or there, it asks first.
 ## Backups
 Settings, Backups. One is made each day before the first change and kept for two weeks. Media isn't in them.
 ## Remote, MIDI, OSC and lights

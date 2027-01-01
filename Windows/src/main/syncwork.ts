@@ -8,12 +8,12 @@ import { parentPort, workerData } from 'node:worker_threads';
 import * as M from '../core/model.ts';
 import { starterShow } from '../core/defaults.ts';
 import { alike, files, merge, swap, type Library } from '../core/merge.ts';
+import { readHistory, type Stamp } from './history.ts';
 import { onDisk, resolveIn, Store, writeWhole } from './store.ts';
 
-export interface Job { hub: string; mediaDir: string; base: string; host: string; mine: Library; /** The person has seen that a lot would go, and said yes. */ sure?: boolean }
-export type Told = { doing: string } | { wait: string } | { many: number } | { failed: string } | { done: Outcome };
+export interface Job { hub: string; /** The library's folder, and the file with what it was like when it was last in step. */ root: string; mediaDir: string; base: string; host: string; mine: Library; /** The person has seen that a lot would go, and said yes. */ sure?: boolean }
+export type Told = { doing: string } | { wait: string } | { many: number; /** They were deleted here, and the shared library still has them. */ here?: boolean } | { failed: string } | { done: Outcome };
 export interface Outcome { result?: Library; ids: [string, string][]; stamp: Stamp; notes: string[]; copied: { up: number; down: number }; missing: number }
-export interface Stamp { id: string; rev: string }
 
 const NOTE = 'sync.json', LOCK = 'sync.lock', FORMAT = 1;
 const tell = (t: Told) => parentPort?.postMessage(t);
@@ -21,8 +21,7 @@ const tell = (t: Told) => parentPort?.postMessage(t);
 export function round(job: Job): Told {
   const { hub, host } = job, note = path.join(hub, NOTE);
   if (!fs.existsSync(path.dirname(hub))) return { failed: "The shared folder can't be reached right now." };
-  let known: { base: Library; stamp: Stamp } | undefined;
-  try { known = JSON.parse(fs.readFileSync(job.base, 'utf8')); } catch { /* the first time */ }
+  let known = readHistory(job.base, job.root);
   // A folder that was there and now isn't is a share that dropped out or something gone wrong, not a new start.
   if (known && !fs.existsSync(note)) return { failed: `The shared library isn't in ${hub} any more. If it was moved, choose its folder again. Nothing here was changed.` };
   fs.mkdirSync(hub, { recursive: true });
@@ -45,8 +44,10 @@ export function round(job: Job): Told {
     const checked = new Set(known ? files(known.base).keys() : []);
     mine = apart(mine, job, checked);
     const base = known?.base ?? { show: starterShow(), presentations: [] };
-    const r = stamp ? merge(base, mine, theirs, host, known ? 'mine' : 'theirs') : { ...mine, notes: [], removed: 0 };
+    const r = stamp ? merge(base, mine, theirs, host, known ? 'mine' : 'theirs') : { ...mine, notes: [], removed: 0, dropped: 0 };
     if (!job.sure && known && r.removed > 10 && r.removed > mine.presentations.length / 4) return { many: r.removed };
+    // The same the other way: a library that lost its songs, or isn't the one that was synced before, must not empty the shared one.
+    if (!job.sure && known && r.dropped > 10 && r.dropped > theirs.presentations.length / 4) return { many: r.dropped, here: true };
     // The files go first, so nothing in the shared library speaks of one that isn't there yet.
     const media = carry(r, job, checked, free.touch);
     tell({ doing: 'Saving…' }); free.touch();

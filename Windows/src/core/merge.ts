@@ -4,7 +4,7 @@
 import * as M from './model.ts';
 
 export interface Library { show: M.ShowConfig; presentations: M.Presentation[] }
-export interface Merged extends Library { notes: string[]; removed: number }
+export interface Merged extends Library { notes: string[]; /** Presentations of mine that the other deleted, and of theirs that were deleted here. */ removed: number; dropped: number }
 type Any = any;
 
 const plain = (v: Any) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -42,11 +42,11 @@ function pieces(b: Any, m: Any, t: Any, clash: (at: string) => void, at = ''): A
 }
 
 /** Lists of things with ids. `both` settles one that is in both and gives what to put in its place. */
-function items<T extends { id: string }>(b: T[], m: T[], t: T[], both: (b: T | undefined, m: T, t: T) => T[], gone?: (x: T) => void): T[] {
+function items<T extends { id: string }>(b: T[], m: T[], t: T[], both: (b: T | undefined, m: T, t: T) => T[], gone?: (x: T) => void, left?: (y: T) => void): T[] {
   const of = (l: T[]) => new Map(l.map(x => [x.id, x])), B = of(b), Mine = of(m), T = of(t);
   const keep = new Map<string, T[]>();
   for (const x of m) { const y = T.get(x.id), z = B.get(x.id); if (y) keep.set(x.id, both(z, x, y)); else if (!z || !same(z, x)) keep.set(x.id, [x]); else gone?.(x); }
-  for (const y of t) if (!Mine.has(y.id)) { const z = B.get(y.id); if (!z || !same(z, y)) keep.set(y.id, [y]); }
+  for (const y of t) if (!Mine.has(y.id)) { const z = B.get(y.id); if (!z || !same(z, y)) keep.set(y.id, [y]); else left?.(y); }
   // The order follows whoever moved things; what only the other has goes after what it followed there.
   const shared = (l: T[]) => l.filter(x => B.has(x.id) && Mine.has(x.id) && T.has(x.id)).map(x => x.id).join(), [first, second] = shared(m) === shared(b) ? [t, m] : [m, t];
   const order = first.map(x => x.id);
@@ -65,7 +65,7 @@ const opened = (l: M.Look): Any => ({ ...l, screens: Object.fromEntries(l.screen
 const closed = (l: Any): M.Look => ({ ...l, screens: Object.entries(l.screens).flat() as M.Look['screens'] });
 
 export function merge(base: Library | undefined, mine: Library, theirs: Library, from: string, prefer: 'mine' | 'theirs' = 'mine'): Merged {
-  const notes: string[] = [], B: Any = base?.show ?? {}, S: Any = mine.show, T: Any = theirs.show; let removed = 0;
+  const notes: string[] = [], B: Any = base?.show ?? {}, S: Any = mine.show, T: Any = theirs.show; let removed = 0, dropped = 0;
   /** One named thing both have. When both changed the same part, theirs keeps its place and mine stays beside it. */
   const settle = <X extends { id: string }>(kind: string, taken: () => string[]) => (b: X | undefined, m: X, t: X): X[] => {
     if (same(m, t)) return [m];
@@ -92,11 +92,11 @@ export function merge(base: Library | undefined, mine: Library, theirs: Library,
     else if (prefer === 'theirs') v = pieces(b, t, m, () => {}); else v = pieces(b, m, t, () => {});
     if (v === undefined) delete show[k]; else show[k] = v;
   }
-  const presentations = items(base?.presentations ?? [], mine.presentations, theirs.presentations, settle('presentation', () => [...mine.presentations, ...theirs.presentations].map(p => p.name)), () => { removed++; });
+  const presentations = items(base?.presentations ?? [], mine.presentations, theirs.presentations, settle('presentation', () => [...mine.presentations, ...theirs.presentations].map(p => p.name)), () => { removed++; }, () => { dropped++; });
   // A service may still name a presentation the other computer deleted.
   const here = new Set(presentations.map(p => p.id)), before = new Set([...mine.presentations, ...theirs.presentations, ...(base?.presentations ?? [])].map(p => p.id));
   if (show.playlists) show.playlists = show.playlists.map((p: M.Playlist) => { const l = p.items.filter(i => { const id = i.kind.presentation?._0; return !id || here.has(id) || !before.has(id); }); return l.length === p.items.length ? p : { ...p, items: l }; });
-  return { show, presentations, notes, removed };
+  return { show, presentations, notes, removed, dropped };
 }
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
