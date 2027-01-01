@@ -45,11 +45,11 @@ function StageNow({ s, screen }: { s: AppState; screen: M.ScreenConfig }) {
 /** Each output on or off, and the way to set them up. */
 export function OutputsMenu({ s, outputs, looks, stage }: { s: AppState; outputs: () => void; looks: () => void; stage: () => void }) {
   const open = (o: Surface) => s.surfaceStates.some(x => x.id === o.id && x.open), sent = (o: Surface, id: string) => open(o) && !s.screensOff.includes(id), live = s.surfaces.filter(o => o.regions.some(r => sent(o, r.screenID))).length;
-  const trouble = s.surfaceStates.flatMap(x => x.notes);
+  const trouble = [...new Set(s.surfaceStates.flatMap(x => x.notes))];
   const line = (o: Surface, id: string, name: string, part: boolean) => { const c = s.show.screens.find(x => x.id === id); return <div key={id} className={part ? 'part' : ''}><div className="row"><label className="switch"><input type="checkbox" checked={o.on && !s.screensOff.includes(id)} disabled={!o.on} onChange={e => void call('setScreenOn', id, e.target.checked)} /><i /><span>{name}</span></label><span className="grow" />{!o.on && <small className="muted">{o.kind === 'display' && !o.display ? 'no display chosen' : 'off in Outputs'}</small>}{sent(o, id) && <i className="dot on" />}</div>{c?.role === 'stage' && <StageNow s={s} screen={c} />}</div>; };
   return <Popover right className={live ? 'on-air' : ''} label={live ? `Outputs: ${live} on ▾` : 'Outputs ▾'}>{close => <div className="screens-menu">
     {s.surfaces.map(o => (o.regions.length === 1 ? line(o, o.regions[0].screenID, o.name, false) : <div key={o.id}><div className="row muted">{o.name}</div>{o.regions.map(r => line(o, r.screenID, r.name ?? '', true))}</div>))}
-    {trouble.map(t => <p key={t} className="error">{t}</p>)}
+    {trouble.map(t => <p key={t} className="error">{t}</p>)}{s.advice.rate && <p className="muted">{s.advice.rate}</p>}
     <hr /><Check label="All outputs on" on={s.outputsOn} set={v => void call('setOutputsOn', v)} />
     <button className="row-button" onClick={() => { close(); outputs(); }}>Set up outputs…</button><button className="row-button" onClick={() => { close(); looks(); }}>Looks and layers…</button><button className="row-button" onClick={() => { close(); stage(); }}>Stage display layouts…</button></div>}</Popover>;
 }

@@ -44,6 +44,8 @@ Displays that sit side by side at the same scale in Windows, with no gap and awa
 
 Where one window covers several displays, each frame of a video is copied to all of them at the refresh it is due, so that all frames stay up equally long. NDI feeds are paced by NDI itself.
 
+On Windows the main display's refresh rate sets the pace of every output. Give it 120 Hz, or the same rate as the outputs: at 59.95 Hz, outputs of 30 or 60 Hz miss a frame now and then. The Outputs window says so when they don't fit.
+
 NDI needs the free NDI Tools installed on the computer. Sound can be sent with it.
 
 ## On a Mac

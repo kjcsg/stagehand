@@ -245,7 +245,7 @@ function push(p: Patch) {
   win.webContents.send('patch', { ...p, ...around() } satisfies Patch);
 }
 const around = () => ({
-  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: shared() ? settings.prefs : { ...settings.prefs, sync: undefined }, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
+  displays: outputs.displays(), surfaces: settings.surfaces, surfaceStates: outputs.states(), advice: outputs.advice, screensOff: settings.screensOff, outputsOn: outputs.on, audible: outputs.audible, ndi: settings.surfaces.some(s => s.kind === 'ndi') ? ndiProblem() : '', prefs: shared() ? settings.prefs : { ...settings.prefs, sync: undefined }, test, control: reach.server.state(), sync: sync?.state ?? { doing: '', notes: [] }, keys: secretsSet(), heard: reach.heard, canUndo: store.canUndo, canRedo: store.canRedo,
   trial: settings.trial && { name: settings.trial.name, reach: settings.trial.reach }, rooms: rooms(), library: { path: store.root, readOnly: store.readOnly, problems: store.problems, unsaved: store.unsaved },
 });
 

@@ -34,6 +34,8 @@ export interface Surface {
 export interface RoomInfo { id: string; name: string; library: string; shared?: string }
 /** A shared room found in a folder, and whether this computer has it. */
 export interface RoomFound { folder: string; name: string; have: boolean }
+/** Things about the displays that are worth knowing but aren't wrong. */
+export interface Advice { /** About refresh rates, which show in how videos move. */ rate?: string; /** About displays drawn in windows of their own. */ apart?: string }
 export interface SurfaceState { id: string; open: boolean; notes: string[] }
 export interface Prefs { videoVolume: number; musicVolume: number; soundDevice?: string; previewDevice?: string; previewVolume?: number;
   outputsAtLaunch?: boolean; frameRate?: boolean; checkUpdates?: boolean; testVersions?: boolean; searchFolders?: string[]; keepFolders?: boolean; importFolder?: string;
@@ -84,7 +86,7 @@ export interface Backup { name: string; at: number }
 
 export interface AppState {
   show: M.ShowConfig; presentations: M.Presentation[]; live: LiveState;
-  displays: DisplayInfo[]; surfaces: Surface[]; surfaceStates: SurfaceState[]; screensOff: string[]; outputsOn: boolean; audible: boolean; ndi: string; prefs: Prefs; test: TestPicture;
+  displays: DisplayInfo[]; surfaces: Surface[]; surfaceStates: SurfaceState[]; advice: Advice; screensOff: string[]; outputsOn: boolean; audible: boolean; ndi: string; prefs: Prefs; test: TestPicture;
   library: { path: string; readOnly: boolean; problems: string[]; unsaved: boolean }; canUndo: boolean; canRedo: boolean; version: string;
   /** None when the library was given from outside. */
   rooms: { now: string; list: RoomInfo[] };

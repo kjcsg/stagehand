@@ -4,9 +4,9 @@ import { noteChange } from './log.ts';
 import { MAC, SYSTEM } from '../core/platform.ts';
 import { separateSpaces } from './mac.ts';
 import { BrowserWindow, powerSaveBlocker, screen, type Display } from 'electron';
-import type { DisplayInfo, DisplayRef, Surface, SurfaceState, TestPicture } from '../core/api.ts';
+import type { Advice, DisplayInfo, DisplayRef, Surface, SurfaceState, TestPicture } from '../core/api.ts';
 import type { ScreenView, Sound, SurfaceView, WallView } from '../core/view.ts';
-import { around, walls, type Rect } from '../core/wall.ts';
+import { around, rateAdvice, walls, type Rect } from '../core/wall.ts';
 import { NdiSender } from './ndi.ts';
 import { Mixer } from '../core/mix.ts';
 
@@ -17,6 +17,7 @@ const ALL: Place = { x: 0, y: 0, w: 1, h: 1 };
 
 export class Outputs {
   on = true;
+  advice: Advice = {};
   private wins = new Map<string, Open>();
   private notes = new Map<string, string[]>();
   private awake?: number;
@@ -80,7 +81,14 @@ export class Outputs {
       const id = 'wall:' + set.map(d => d.id).sort().join();
       if (this.open(id, 'display', parts, area, () => {})) keep.add(id);
     }
-    if (sets.length > 1) for (const { surface } of used.values()) note(surface)(SPACES ?? `Displays that go out as separate windows can be a frame apart. Put them side by side at the same scale in ${SYSTEM}, away from this one, to lock them together.`);
+    // Neither is trouble, so they are said once and quietly.
+    const resting = this.deps.surfaces().flatMap(s => (s.kind === 'display' ? [s.display, s.keying === 'keyfill' ? s.keyDisplay : undefined] : [])).flatMap(o => (o && this.find(o)) ?? []).filter((d, i, l) => d.id !== here && !used.has(d.id) && l.findIndex(x => x.id === d.id) === i);
+    const spots = [...used.values()].map(u => u.d).concat(resting).map(d => ({ ...d.bounds, id: d.id, scale: d.scaleFactor })), gap = resting.length > 0 && walls(spots, pairs, separateSpaces()).length === 1;
+    const main = screen.getPrimaryDisplay(), hz = (d: Display) => ({ name: d.label || 'this one', hz: Math.round(d.displayFrequency) });
+    this.advice = {
+      ...(sets.length > 1 ? { apart: SPACES ?? (gap ? 'An output that is off sits between others, so those are drawn in separate windows and can be a frame apart. Turn it on to lock them together again.' : `Some displays are drawn in separate windows and can be a frame apart. Side by side at the same scale in ${SYSTEM}, away from this one, they are locked together.`) } : {}),
+      ...(MAC ? {} : { rate: rateAdvice(hz(main), [...used.values()].map(u => hz(u.d))) }),
+    };
     for (const [id, w] of [...this.wins]) if (!keep.has(id)) this.shut(id, w);
     // The computer must not dim or lock a screen that is showing something.
     if (this.wins.size && this.awake === undefined) this.awake = powerSaveBlocker.start('prevent-display-sleep');
@@ -166,7 +174,7 @@ export class Outputs {
   /** What is sent where, for the log. */
   private record() {
     const on = this.states().filter(x => x.open || x.notes.length).map(x => { const s = this.deps.surfaces().find(y => y.id === x.id)!; return `${s.name} (${s.kind}${s.display && s.kind === 'display' ? ` ${s.display.name}` : ''} ${s.width}x${s.height}, ${s.fps} fps${s.keying === 'none' ? '' : `, ${s.keying}`}${s.delay ? `, ${Math.round(s.delay)} ms late` : ''})${x.open ? '' : ' not open'}${x.notes.length ? `: ${x.notes.join('; ')}` : ''}`; });
-    noteChange(`Displays: ${this.displays().map(d => `${d.name} ${d.width}x${d.height} ${d.hz} Hz`).join(', ')}. Outputs: ${on.join(', ') || 'none'}`);
+    noteChange(`Displays: ${this.displays().map(d => `${d.name} ${d.width}x${d.height} ${d.hz} Hz`).join(', ')}. Outputs: ${on.join(', ') || 'none'}${this.advice.rate ? '. The main display runs at a rate that does not suit them' : ''}`);
   }
   closeAll() { for (const [id, w] of [...this.wins]) this.shut(id, w); }
 }
