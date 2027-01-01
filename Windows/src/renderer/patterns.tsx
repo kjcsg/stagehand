@@ -3,15 +3,15 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import type { TestPicture } from '../core/api.ts';
 import { mediaURL } from './slide.tsx';
 
-/** Something drawn again on every frame. */
-function Moving({ w, h, draw }: { w: number; h: number; draw: (c: CanvasRenderingContext2D, seconds: number) => void }) {
-  const ref = useRef<HTMLCanvasElement>(null), now = useRef(draw); now.current = draw;
-  useEffect(() => { let id = 0; const f = () => { const c = ref.current?.getContext('2d'); if (c) { c.clearRect(0, 0, w, h); now.current(c, Date.now() / 1000); } id = requestAnimationFrame(f); }; f(); return () => cancelAnimationFrame(id); }, [w, h]);
+/** Something drawn again on every frame, as it was so many seconds ago. */
+function Moving({ w, h, by, draw }: { w: number; h: number; by: number; draw: (c: CanvasRenderingContext2D, seconds: number) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null), now = useRef({ draw, by }); now.current = { draw, by };
+  useEffect(() => { let id = 0; const f = () => { const c = ref.current?.getContext('2d'); if (c) { c.clearRect(0, 0, w, h); now.current.draw(c, Date.now() / 1000 - now.current.by); } id = requestAnimationFrame(f); }; f(); return () => cancelAnimationFrame(id); }, [w, h]);
   return <canvas ref={ref} width={w} height={h} className="fill" />;
 }
 const bounce = (v: number, room: number) => { const m = ((v % (2 * room)) + 2 * room) % (2 * room); return m > room ? 2 * room - m : m; };
 
-export function Pattern({ t, w, h, logo }: { t: TestPicture; w: number; h: number; logo?: string }) {
+export function Pattern({ t, w, h, logo, delay = 0 }: { /** The output's own delay in seconds, so that timing can be lined up by eye. */ delay?: number; t: TestPicture; w: number; h: number; logo?: string }) {
   const all: CSSProperties = { background: t.back }, step = Math.max(8, t.spacing), lines = (n: number) => Array.from({ length: Math.ceil(n / 2 / step) * 2 + 1 }, (_, i) => n / 2 + (i - Math.ceil(n / 2 / step)) * step);
   const grid = (color: string, o = 1) => <g stroke={color} strokeWidth={Math.max(1, h / 1080)} opacity={o}>{lines(w).map(x => <line key={'x' + x} x1={x} x2={x} y1={0} y2={h} />)}{lines(h).map(y => <line key={'y' + y} y1={y} y2={y} x1={0} x2={w} />)}</g>;
   const svg = (inside: React.ReactNode) => <svg className="fill" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">{inside}</svg>, thick = Math.max(2, h / 360);
@@ -22,10 +22,10 @@ export function Pattern({ t, w, h, logo }: { t: TestPicture; w: number; h: numbe
     case 'focus': return <div className="fill" style={{ background: '#fff' }}>{svg(<>{[[0, 0], [w, 0], [0, h], [w, h], [w / 2, h / 2]].map(([x, y], k) => <g key={k} transform={`translate(${x} ${y})`} fill="none" stroke="#000" strokeWidth={Math.max(1, h / 540)}>{Array.from({ length: 24 }, (_, i) => <circle key={i} r={((i + 1) * h) / 90} />)}{Array.from({ length: 36 }, (_, i) => <line key={'l' + i} x1={0} y1={0} x2={Math.cos((i * Math.PI) / 18) * h * 0.4} y2={Math.sin((i * Math.PI) / 18) * h * 0.4} />)}</g>)}</>)}</div>;
     case 'solid': return <div className="fill" style={{ background: t.color }} />;
     case 'words': return <div className="fill" style={{ background: t.back, color: t.color, overflow: 'hidden', padding: '3%', lineHeight: 1.25, whiteSpace: 'nowrap', fontFamily: 'Figtree' }}>{[2, 2.5, 3, 4, 5, 7, 9, 12, 16].map(p => <div key={p} style={{ fontSize: (h * p) / 100 }}>{t.words || 'The quick brown fox'} <small>{Math.round((h * p) / 100)} px</small></div>)}</div>;
-    case 'lines': return <div className="fill" style={all}><Moving w={w} h={h} draw={(c, s) => { c.fillStyle = t.color; const p = s * t.speed; c.fillRect(((p * w) / 4) % w, 0, thick, h); c.fillRect(0, ((p * h) / 4) % h, w, thick); }} /></div>;
-    case 'sweep': return <div className="fill" style={all}>{svg(grid(t.color, 0.3))}<Moving w={w} h={h} draw={(c, s) => { const a = s * t.speed * 1.5, g = c.createConicGradient(a, w / 2, h / 2); g.addColorStop(0, 'transparent'); g.addColorStop(0.75, 'transparent'); g.addColorStop(1, t.color); c.fillStyle = g; c.fillRect(0, 0, w, h); }} /></div>;
-    case 'logo': return <div className="fill" style={all}>{logo ? <Logo src={mediaURL(logo)} w={w} h={h} speed={t.speed} /> : <Moving w={w} h={h} draw={(c, s) => { const z = h / 6; c.fillStyle = t.color; c.fillRect(bounce(s * t.speed * w * 0.12, w - z), bounce(s * t.speed * h * 0.17, h - z), z, z); }} />}</div>;
-    case 'sync': return <div className="fill" style={{ background: '#000' }}><Moving w={w} h={h} draw={(c, s) => {
+    case 'lines': return <div className="fill" style={all}><Moving w={w} h={h} by={delay} draw={(c, s) => { c.fillStyle = t.color; const p = s * t.speed; c.fillRect(((p * w) / 4) % w, 0, thick, h); c.fillRect(0, ((p * h) / 4) % h, w, thick); }} /></div>;
+    case 'sweep': return <div className="fill" style={all}>{svg(grid(t.color, 0.3))}<Moving w={w} h={h} by={delay} draw={(c, s) => { const a = s * t.speed * 1.5, g = c.createConicGradient(a, w / 2, h / 2); g.addColorStop(0, 'transparent'); g.addColorStop(0.75, 'transparent'); g.addColorStop(1, t.color); c.fillStyle = g; c.fillRect(0, 0, w, h); }} /></div>;
+    case 'logo': return <div className="fill" style={all}>{logo ? <Logo src={mediaURL(logo)} w={w} h={h} speed={t.speed} by={delay} /> : <Moving w={w} h={h} by={delay} draw={(c, s) => { const z = h / 6; c.fillStyle = t.color; c.fillRect(bounce(s * t.speed * w * 0.12, w - z), bounce(s * t.speed * h * 0.17, h - z), z, z); }} />}</div>;
+    case 'sync': return <div className="fill" style={{ background: '#000' }}><Moving w={w} h={h} by={delay} draw={(c, s) => {
       // Once every two seconds the bar meets the middle and the picture flashes, with a click from this computer.
       const at = s % 2, near = at < 1 ? at : at - 2, y = h * 0.6; c.fillStyle = '#fff';
       if (Math.abs(near) < 0.035) c.fillRect(0, 0, w, h * 0.3);
@@ -35,9 +35,9 @@ export function Pattern({ t, w, h, logo }: { t: TestPicture; w: number; h: numbe
     }} /></div>;
   }
 }
-function Logo({ src, w, h, speed }: { src: string; w: number; h: number; speed: number }) {
+function Logo({ src, w, h, speed, by }: { by: number; src: string; w: number; h: number; speed: number }) {
   const ref = useRef<HTMLImageElement>(null);
-  useEffect(() => { let id = 0; const f = () => { const i = ref.current; if (i) { const s = (Date.now() / 1000) * speed, k = i.parentElement!.clientWidth / w; i.style.transform = `translate(${bounce(s * w * 0.12, w - i.clientWidth / k) * k}px, ${bounce(s * h * 0.17, h - i.clientHeight / k) * k}px)`; } id = requestAnimationFrame(f); }; f(); return () => cancelAnimationFrame(id); }, [w, h, speed]);
+  useEffect(() => { let id = 0; const f = () => { const i = ref.current; if (i) { const s = (Date.now() / 1000 - by) * speed, k = i.parentElement!.clientWidth / w; i.style.transform = `translate(${bounce(s * w * 0.12, w - i.clientWidth / k) * k}px, ${bounce(s * h * 0.17, h - i.clientHeight / k) * k}px)`; } id = requestAnimationFrame(f); }; f(); return () => cancelAnimationFrame(id); }, [w, h, speed, by]);
   return <img ref={ref} src={src} style={{ position: 'absolute', left: 0, top: 0, width: '25%', maxHeight: '40%', objectFit: 'contain' }} />;
 }
 

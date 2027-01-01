@@ -15,9 +15,10 @@ const pc = (n: number) => `${n * 100}%`;
 const box = (r: { x: number; y: number; w: number; h: number }): CSSProperties => ({ position: 'absolute', left: pc(r.x), top: pc(r.y), width: pc(r.w), height: pc(r.h) });
 
 /** The same picture, some seconds later. */
+/** All of it some seconds later. A video is then another showing, as outputs drawn in one window share the player of the same one. */
 function later(v: ScreenView, by: number): ScreenView {
   const ms = by * 1000, s = (x?: ShownSlide) => x && { ...x, start: x.start + ms, ...(x.themeStart ? { themeStart: x.themeStart + ms } : {}) };
-  return { ...v, layers: v.layers.map(l => ({ ...l, media: l.media && { ...l.media, startedAt: l.media.startedAt + ms, pausedAt: l.media.pausedAt && l.media.pausedAt + ms }, slide: s(l.slide), announcement: s(l.announcement), extra: s(l.extra), themed: s(l.themed) })) };
+  return { ...v, layers: v.layers.map(l => ({ ...l, media: l.media && { ...l.media, play: `${l.media.play ?? l.media.startedAt} ${by}`, startedAt: l.media.startedAt + ms, pausedAt: l.media.pausedAt && l.media.pausedAt + ms }, slide: s(l.slide), announcement: s(l.announcement), extra: s(l.extra), themed: s(l.themed) })) };
 }
 function useDelayed(p: SurfaceView): SurfaceView {
   const [shown, set] = useState(p), waiting = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -52,7 +53,7 @@ function Part({ part, sound, size, n, logo }: { part: SurfaceView; sound: Sound;
       {k && <><feOffset in="white" dx={dx} dy={dy} result="moved" /><feMerge><feMergeNode in="moved" /><feMergeNode in={p.straight ? 'whole' : 'SourceGraphic'} /></feMerge></>}
     </filter></svg>}
     <div data-part={p.id} style={{ ...box(at), overflow: 'hidden', filter: k || p.key || p.straight ? `url(#${id})` : undefined }}><Fitted p={p} w={W} h={H} id={`tint${n}`}>
-      {p.regions.map((r, i) => <div key={i} style={{ ...box(r), overflow: 'hidden' }}>{r.view && <Screen v={r.view} transparent={p.transparent} sound={r.audible ? { volume: sound.video, device: sound.device, mix: sound.mix } : undefined} />}{(r.test || r.name) && <div className="fill" style={{ zIndex: 99, isolation: 'isolate' }}>{r.test && <Pattern t={r.test} w={r.w0} h={r.h0} logo={logo} />}{r.name && <ScreenName name={r.name} w={r.w0} h={r.h0} />}</div>}</div>)}
+      {p.regions.map((r, i) => <div key={i} style={{ ...box(r), overflow: 'hidden' }}>{r.view && <Screen v={r.view} transparent={p.transparent} sound={r.audible ? { volume: sound.video, device: sound.device, mix: sound.mix } : undefined} />}{(r.test || r.name) && <div className="fill" style={{ zIndex: 99, isolation: 'isolate' }}>{r.test && <Pattern t={r.test} w={r.w0} h={r.h0} logo={logo} delay={part.delay} />}{r.name && <ScreenName name={r.name} w={r.w0} h={r.h0} />}</div>}</div>)}
     </Fitted></div></>;
 }
 
