@@ -18,20 +18,20 @@
 - [ ] Undoing a move of the slide that is live shows the slide that takes its place, not the one that went back
 - [ ] Turned boxes from ProPresenter, and theme backgrounds past the 16:9 area on other shapes
 - [ ] ProPresenter import: looks (made as copies for now), chord charts on the stage
-- [ ] DeckLink, edge-blended canvases (streaming isn't needed: the ATEM does it)
+- [ ] DeckLink, edge-blended canvases (streaming isn't needed: the video switcher does it)
 - [ ] Find the smoothest way to bring songs in from MultiTracks and SongSelect
 - [ ] Choosing hardware or software decoding for one video: the player gives no such choice
 
 ## To check on real equipment and accounts
 
-- [ ] Rooms on the church's share: three of them, each from its own computer, and one opened from another computer. Restarting into another room on Windows and on a Mac
-- [ ] Key and fill on the ATEM, frame for frame
+- [ ] Rooms on a real shared folder: several, each from its own computer, and one opened from another computer. Restarting into another room on Windows and on a Mac
+- [ ] Key and fill on a real switcher, frame for frame
 - [ ] The upper third on the left and right LED walls, spread to their shape
 - [ ] LED wall: one 2304 x 960 NDI feed split into left and right, and NDI sound
 - [ ] Center and stage displays over HDMI
 - [ ] Sound on looping videos with several outputs on
 - [ ] Planning Center, ESV and API.Bible with real keys
-- [ ] Syncing over the church's share with two computers
+- [ ] Syncing over a real shared folder with two computers
 - [ ] MIDI devices, Onyx, a camera or capture card
 - [ ] The AI window with a real Claude Code sign-in on Windows
 - [ ] The phone remote (Windows Firewall asks the first time)
