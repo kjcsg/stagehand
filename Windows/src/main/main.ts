@@ -25,7 +25,7 @@ import { ndiProblem } from './ndi.ts';
 import { Bibles } from './bibles.ts';
 import { Feeds } from './feeds.ts';
 import { Sync, hubIn } from './sync.ts';
-import { sameFolder, SYNC_MARK } from './history.ts';
+import { sameFolder, SYNC_MARK, wasFor } from './history.ts';
 import { swap } from '../core/merge.ts';
 import { addRoom, enter, fitting, lookFor, nameOf, openRoom, roomFolder, startFrom, withLibrary, withShared, type Rooms } from './rooms.ts';
 import { Reach } from './reach.ts';
@@ -97,8 +97,16 @@ async function start() {
     return app.quit();
   }
   store.lock();
-  // Before the library was noted beside the shared folder, it was the one this computer opens.
-  if (settings.prefs.sync && !settings.prefs.sync.library && !process.env.CUESCREENS_LIBRARY) { settings.prefs.sync = { ...settings.prefs.sync, library: root }; saveSettings(); }
+  // Before the library was noted beside the shared folder, it was the one this computer opens, unless the library was changed since.
+  const before = settings.prefs.sync;
+  if (before && !before.library && !process.env.CUESCREENS_LIBRARY) {
+    if (wasFor(path.join(app.getPath('userData'), 'sync-base.json'), store.presentations)) settings.prefs.sync = { ...before, library: root };
+    else {
+      delete settings.prefs.sync;
+      if (!TEST) void dialog.showMessageBox({ type: 'info', message: 'Syncing is off for this library', detail: `The shared folder ${before.folder} was used with another library, and the two would have been mixed. If it is this library's, choose it again in Settings, Sync.`, buttons: ['OK'] });
+    }
+    saveSettings();
+  }
   if (!process.env.CUESCREENS_LIBRARY && !settings.room) { openRoom(settings); saveSettings(); }
   if (settings.outputs) {
     // The first version kept one display for each screen.
