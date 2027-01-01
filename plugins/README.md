@@ -15,6 +15,7 @@ Plugins belong to the computer they are added on. They aren't synced. A macro th
 | Plugin | What it does |
 | --- | --- |
 | [Projector power](projector-power) | Turns projectors on and off, and shows how each one is |
+| [ATEM switcher](atem) | Runs a Blackmagic ATEM: sources, transitions, keys, aux, media, macros and sound |
 | [Onyx lighting](onyx) | Starts, pauses and releases cuelists in Obsidian Onyx |
 | [Companion](companion) | Presses buttons in Bitfocus Companion, for whatever it controls |
 | [Schedule](schedule) | Runs macros at set days and times |
@@ -66,7 +67,7 @@ To try it, choose its folder under **Settings, Plugins, Try a folder you're work
 | `id` | Small letters, numbers and hyphens. It is also the folder's name, and never changes |
 | `name`, `version`, `author`, `description` | What people see. The version is like `1.0.0` |
 | `license` | Needed to be on the list |
-| `api` | `1` |
+| `api` | `1`, or `2` to use `datagrams`, which needs Stagehand 0.12 |
 | `main` | The file to start, if it isn't `main.js` |
 | `network` | What it may connect to: `"settings"` for the addresses typed into its own settings, and names such as `"api.example.com"`. Without it, nothing |
 | `show` | `"read"` to see what is live and the names in the library, `"run"` to run the screens as well |
@@ -89,7 +90,9 @@ Each plugin runs by itself, shut in. It has the language and its own files, whic
 
 Equipment that closes its network when it is off can often be turned on with `stagehand.wake(mac)`. Ask for the hardware address in a `text` setting: only those typed in there can be woken.
 
-An `Error` thrown in an action or a button is shown to the operator with the plugin's name in front, so write it to be read during a service: "the sign didn't answer", not a code. Anything that takes the operator by surprise, such as turning something off, should have a `confirm` on its button.
+An `Error` thrown in an action or a button is shown to the operator with the plugin's name in front, so write it to be read during a service: "the sign didn't answer", not a code. Actions whose titles begin alike, such as "Sound: set a level" and "Sound: set a balance", share a menu.
+
+Anything that takes the operator by surprise, such as turning something off, should have a `confirm` on its button.
 
 Plugins can't yet draw on the screens, or add and change songs.
 
@@ -101,6 +104,6 @@ Plugins can't yet draw on the screens, or add and change songs.
 
 For a new version, raise `version` and do the same. People are offered it in Settings, and are asked again if it wants to do more than before.
 
-It is read before it goes on the list, so keep it readable: no packed or minified code. Build only from what a maker publishes for its equipment, use made-up addresses (`192.0.2.x`) in what you write, and keep other people's names, passwords and song lyrics out of it. Once it is on the list, it is used under the license in its `plugin.json`.
+It is read before it goes on the list, so keep it readable: no packed or minified code. A library can be in a file of its own, as it was written, with its license and how the file was made. Say where you learned how equipment is talked to, use made-up addresses (`192.0.2.x`) in what you write, and keep other people's names, passwords and song lyrics out of it. Once it is on the list, it is used under the license in its `plugin.json`.
 
 You can also share one yourself, without the list: zip the folder and hand it over, or put it on GitHub and people can add the zip from there. Stagehand tells them that nobody here has looked at it.

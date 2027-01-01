@@ -67,6 +67,17 @@ test('lighting from before it was a plugin is the plugin\'s, and stays as it was
   assert.match(pluginWords(light('GQL 5'))!, /^onyx: go .*isn't on this computer/);
 });
 
+test('packets go both ways with the one computer asked for', async () => {
+  const k = dgram.createSocket('udp4'), other = dgram.createSocket('udp4'); await new Promise<void>(ok => k.bind(0, '127.0.0.1', ok)); const port = k.address().port;
+  k.on('message', (b, from) => { other.send('stranger', from.port, from.address, () => k.send(Buffer.concat([b, Buffer.from([1])]), from.port, from.address)); });
+  const heard: [number, number[] | undefined][] = [], lines = new Lines(h => (h === '127.0.0.1' ? 'typed' : undefined), (m: any) => heard.push([m.data ?? m.closed, m.bytes && [...m.bytes]]));
+  try {
+    await assert.rejects(lines.talk(1, '127.0.0.2', port), /may not connect/); await lines.talk(1, '127.0.0.1', port); await lines.send(1, new Uint8Array([7])); await lines.send(1, new Uint8Array([8]));
+    for (let i = 0; i < 50 && heard.length < 2; i++) await new Promise(r => setTimeout(r, 20)); assert.deepEqual(heard, [[1, [7, 1]], [1, [8, 1]]]);
+    lines.close(1); await assert.rejects(async () => lines.send(1, new Uint8Array([9])), /closed/);
+  } finally { lines.stop(); k.close(); other.close(); }
+});
+
 /** A plugin's own side joined to the app's side of the network, as they are in the app. */
 function joined(hosts: string[]) {
   let to: (m: any) => void = () => {}; const done: unknown[] = [], lines = new Lines(h => (hosts.includes(h) ? 'typed' : h === 'localhost' ? 'named' : undefined), m => to(m));

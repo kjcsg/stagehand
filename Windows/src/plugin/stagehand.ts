@@ -1,6 +1,6 @@
 // What a plugin is given, made on top of the one line it has to the app. It runs in the plugin's own shut-in page, so
 // nothing here is trusted: the app checks again whatever is asked for.
-import type { Connection, PanelRow, Stagehand, Values } from '../../../plugins/stagehand.d.ts';
+import type { Connection, Datagrams, PanelRow, Stagehand, Values } from '../../../plugins/stagehand.d.ts';
 
 export interface Line { call(name: string, ...args: unknown[]): Promise<any>; on(f: (m: any) => void): void }
 type Work = (v: any) => unknown;
@@ -50,6 +50,16 @@ export function makeStagehand(line: Line): { stagehand: Stagehand; begin(first: 
     };
   }
 
+  async function datagrams({ host, port }: Parameters<Stagehand['datagrams']>[0]): Promise<Datagrams> {
+    const id = ++serial, heard: Work[] = [], over: (() => void)[] = []; let early: Uint8Array[] = [], ended = false;
+    open.set(id, { data(b) { if (heard.length) tell(heard, b); else if (early.push(b) > 1000) early.shift(); }, closed() { open.delete(id); ended = true; tell(over, undefined); } });
+    try { await call('talk', id, host, port); } catch (e) { open.delete(id); throw e; }
+    return {
+      send: d => call('send', id, bytes(d)), onData(f) { heard.push(f); const l = early; early = []; for (const b of l) tell([f], b); }, onClose(f) { if (ended) tell([f], undefined); else over.push(f); },
+      close() { open.delete(id); void call('close', id).catch(() => {}); },
+    };
+  }
+
   const stagehand: Stagehand = {
     get settings() { return settings; },
     onSettings: f => void onSettings.push(f), onLive: f => { onLive.push(f); void call('live').then(v => tell([f], v), log); },
@@ -57,7 +67,7 @@ export function makeStagehand(line: Line): { stagehand: Stagehand; begin(first: 
     panel: (rows: PanelRow[]) => void call('panel', JSON.parse(JSON.stringify(rows ?? []))).catch(log), offer: (list, l) => void call('offer', String(list), JSON.parse(JSON.stringify(l ?? []))).catch(log), say: t => void call('say', String(t)).catch(log), log,
     save: v => call('save', JSON.stringify(v) ?? 'null'), load: () => call('load').then(t => (t === undefined ? undefined : JSON.parse(t))),
     wake: mac => call('wake', mac),
-    connect, udp: ({ host, port, data }) => call('udp', host, port, bytes(data)), http: ask => call('http', { ...ask }), hash: (kind, t) => call('hash', kind, t),
+    connect, datagrams, udp: ({ host, port, data }) => call('udp', host, port, bytes(data)), http: ask => call('http', { ...ask }), hash: (kind, t) => call('hash', kind, t),
     live: () => call('live'), library: () => call('library'), run: c => call('run', c),
   };
   return { stagehand: Object.freeze(stagehand), begin(first) { settings = first.settings; } };

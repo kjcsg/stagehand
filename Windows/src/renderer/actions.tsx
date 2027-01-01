@@ -69,6 +69,11 @@ export function ActionFields({ a, show, set }: { a: M.Action; show: M.ShowConfig
   return null;
 }
 
+/** "Sound: set a level" and "Sound: set a balance" go together in a menu called Sound. */
+function inGroups(l: MenuItem[]): MenuItem[] {
+  const parts = l.map(m => /^([^:]+): (.+)$/.exec(m.title)), many = (g?: string) => !!g && parts.filter(p => p?.[1] === g).length > 1, done = new Set<string>();
+  return l.flatMap((m, i) => { const g = parts[i]?.[1]; if (!many(g)) return [m]; if (done.has(g!)) return []; done.add(g!); return [{ title: g!, items: l.flatMap((x, k) => (parts[k]?.[1] === g ? [{ ...x, title: parts[k]![2][0].toUpperCase() + parts[k]![2].slice(1) }] : [])) }]; });
+}
 /** Everything that can be added, as menus. */
 export function actionMenu(s: M.ShowConfig, add: (a: M.Action) => void): MenuItem[] {
   const each = (l: { id: string; name: string }[], f: (id: string) => M.Action): MenuItem[] => l.map(x => ({ title: x.name, run: () => add(f(x.id)) }));
@@ -83,7 +88,7 @@ export function actionMenu(s: M.ShowConfig, add: (a: M.Action) => void): MenuIte
     { title: 'Stage layout', items: az(s.stageLayouts).map(l => ({ title: l.name, items: [one('On every stage display', { setStageLayout: { layout: l.id } }), ...az(s.screens.filter(c => c.role === 'stage')).map(c => one(`On ${c.name}`, { setStageLayout: { screen: c.id, layout: l.id } }))] })) },
     { title: 'Media', items: [...ordered(s.media, 'az', M.mediaName).map(m => one(M.mediaName(m), { playMedia: { _0: m } })), one('Pause', { pauseMedia: {} }), one('Resume', { resumeMedia: {} }), one('Stop music', { stopAudio: {} })] },
     { title: 'Music', items: [...az(M.audioLists(s)).map(l => one(l.name, { playAudioPlaylist: { _0: l.id } })), one('Next track', { nextTrack: {} }), one('Stop music', { stopAudio: {} })] },
-    ...pluginsHere().filter(p => p.on && p.actions.length).map(p => ({ title: p.name, items: p.actions.map(x => one(x.title, pluginAction(p.id, x.id, valuesFor(x.fields, {})))) })),
+    ...pluginsHere().filter(p => p.on && p.actions.length).map(p => ({ title: p.name, items: inGroups(p.actions.map(x => one(x.title, pluginAction(p.id, x.id, valuesFor(x.fields, {}))))) })),
     { title: 'Send', items: [one('MIDI', { sendMIDI: { port: '', kind: 'noteOn', channel: 1, number: 60, value: 127 } }), one('OSC', { sendOSC: { host: '', port: 8000, address: '/', args: [] } }), one('Text over TCP', { sendTCP: { host: '', port: 9000, text: '' } }), one('Text over UDP', { sendUDP: { host: '', port: 9000, text: '' } }), one('RossTalk', { sendRossTalk: { host: '', port: 7788, command: 'GPI 1' } }), one('Web address', { http: { method: 'GET', url: '', body: '' } })] },
     { title: 'Go to', items: [one('Next slide', { next: {} }), one('Previous slide', { previous: {} }), one('Next item', { nextItem: {} }), one('A group', { triggerGroup: { name: 'Chorus' } })] },
     { title: 'Stage message', items: [one('Show words', { stageMessage: { _0: 'Words for the stage' } }), one('Hide', { hideStageMessage: {} })] },

@@ -2,6 +2,1671 @@
   "plugins": [
     {
       "spec": {
+        "id": "atem",
+        "name": "ATEM switcher",
+        "version": "1.0.0",
+        "api": 2,
+        "author": "Stagehand contributors",
+        "description": "Runs a Blackmagic ATEM switcher from macros, slides, controls and the Plugins tab, and shows what is on air: sources, transitions, keys, aux outputs, media players, macros and sound.",
+        "license": "Apache-2.0",
+        "network": [
+          "settings"
+        ],
+        "settings": [
+          {
+            "id": "host",
+            "type": "address",
+            "title": "The ATEM's address",
+            "note": "On the network, like 192.0.2.10. ATEM Setup shows it"
+          },
+          {
+            "id": "me",
+            "type": "number",
+            "title": "Mix effect",
+            "default": 1,
+            "min": 1,
+            "max": 4,
+            "note": "Which one to run, on models with several"
+          },
+          {
+            "id": "sources",
+            "type": "switch",
+            "title": "Show program and preview in the Plugins tab",
+            "default": true
+          },
+          {
+            "id": "keys",
+            "type": "switch",
+            "title": "Show the keys",
+            "default": true
+          },
+          {
+            "id": "auxes",
+            "type": "switch",
+            "title": "Show the aux outputs",
+            "default": true
+          },
+          {
+            "id": "media",
+            "type": "switch",
+            "title": "Show the media players",
+            "default": false
+          },
+          {
+            "id": "macros",
+            "type": "switch",
+            "title": "Show the macros",
+            "default": true
+          },
+          {
+            "id": "sound",
+            "type": "switch",
+            "title": "Show the sound",
+            "default": false
+          }
+        ],
+        "actions": [
+          {
+            "id": "take",
+            "title": "Take a source, with the transition",
+            "fields": [
+              {
+                "id": "source",
+                "type": "number",
+                "title": "Source",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              }
+            ]
+          },
+          {
+            "id": "program",
+            "title": "Cut a source to program",
+            "fields": [
+              {
+                "id": "source",
+                "type": "number",
+                "title": "Source",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              }
+            ]
+          },
+          {
+            "id": "preview",
+            "title": "Put a source on preview",
+            "fields": [
+              {
+                "id": "source",
+                "type": "number",
+                "title": "Source",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              }
+            ]
+          },
+          {
+            "id": "cut",
+            "title": "Cut"
+          },
+          {
+            "id": "auto",
+            "title": "Auto"
+          },
+          {
+            "id": "black",
+            "title": "Fade to black",
+            "fields": [
+              {
+                "id": "to",
+                "type": "choice",
+                "title": "Fade",
+                "default": "black",
+                "options": [
+                  {
+                    "id": "black",
+                    "title": "To black"
+                  },
+                  {
+                    "id": "back",
+                    "title": "Back from black"
+                  },
+                  {
+                    "id": "toggle",
+                    "title": "The other way"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "blackRate",
+            "title": "Fade to black: set how long it takes",
+            "fields": [
+              {
+                "id": "frames",
+                "type": "number",
+                "title": "Frames",
+                "default": 25,
+                "min": 1,
+                "max": 250
+              }
+            ]
+          },
+          {
+            "id": "style",
+            "title": "Transition: choose the kind",
+            "fields": [
+              {
+                "id": "style",
+                "type": "choice",
+                "title": "Kind",
+                "options": [
+                  {
+                    "id": "0",
+                    "title": "Mix"
+                  },
+                  {
+                    "id": "1",
+                    "title": "Dip"
+                  },
+                  {
+                    "id": "2",
+                    "title": "Wipe"
+                  },
+                  {
+                    "id": "3",
+                    "title": "DVE"
+                  },
+                  {
+                    "id": "4",
+                    "title": "Stinger"
+                  }
+                ]
+              },
+              {
+                "id": "frames",
+                "type": "number",
+                "title": "Frames, or 0 to leave them",
+                "default": 0,
+                "min": 0,
+                "max": 250
+              }
+            ]
+          },
+          {
+            "id": "changes",
+            "title": "Transition: choose what it changes",
+            "fields": [
+              {
+                "id": "background",
+                "type": "switch",
+                "title": "Background",
+                "default": true
+              },
+              {
+                "id": "key1",
+                "type": "switch",
+                "title": "Key 1",
+                "default": false
+              },
+              {
+                "id": "key2",
+                "type": "switch",
+                "title": "Key 2",
+                "default": false
+              },
+              {
+                "id": "key3",
+                "type": "switch",
+                "title": "Key 3",
+                "default": false
+              },
+              {
+                "id": "key4",
+                "type": "switch",
+                "title": "Key 4",
+                "default": false
+              }
+            ]
+          },
+          {
+            "id": "dip",
+            "title": "Transition: source to dip through",
+            "fields": [
+              {
+                "id": "source",
+                "type": "number",
+                "title": "Source",
+                "default": 2001,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              }
+            ]
+          },
+          {
+            "id": "wipe",
+            "title": "Transition: set up the wipe",
+            "fields": [
+              {
+                "id": "pattern",
+                "type": "choice",
+                "title": "Shape",
+                "options": [
+                  {
+                    "id": "0",
+                    "title": "Left to right"
+                  },
+                  {
+                    "id": "1",
+                    "title": "Top to bottom"
+                  },
+                  {
+                    "id": "2",
+                    "title": "Horizontal barn door"
+                  },
+                  {
+                    "id": "3",
+                    "title": "Vertical barn door"
+                  },
+                  {
+                    "id": "4",
+                    "title": "Four corners"
+                  },
+                  {
+                    "id": "5",
+                    "title": "Rectangle"
+                  },
+                  {
+                    "id": "6",
+                    "title": "Diamond"
+                  },
+                  {
+                    "id": "7",
+                    "title": "Circle"
+                  },
+                  {
+                    "id": "8",
+                    "title": "Box from top left"
+                  },
+                  {
+                    "id": "9",
+                    "title": "Box from top right"
+                  },
+                  {
+                    "id": "10",
+                    "title": "Box from bottom right"
+                  },
+                  {
+                    "id": "11",
+                    "title": "Box from bottom left"
+                  },
+                  {
+                    "id": "12",
+                    "title": "Box from the top"
+                  },
+                  {
+                    "id": "13",
+                    "title": "Box from the right"
+                  },
+                  {
+                    "id": "14",
+                    "title": "Box from the bottom"
+                  },
+                  {
+                    "id": "15",
+                    "title": "Box from the left"
+                  },
+                  {
+                    "id": "16",
+                    "title": "Diagonal from top left"
+                  },
+                  {
+                    "id": "17",
+                    "title": "Diagonal from top right"
+                  }
+                ]
+              },
+              {
+                "id": "softness",
+                "type": "number",
+                "title": "Soft edge %",
+                "default": 0,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "border",
+                "type": "number",
+                "title": "Border %",
+                "default": 0,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "source",
+                "type": "number",
+                "title": "Border from",
+                "default": 2001,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              },
+              {
+                "id": "reverse",
+                "type": "switch",
+                "title": "Reversed",
+                "default": false
+              },
+              {
+                "id": "flipflop",
+                "type": "switch",
+                "title": "Back and forth",
+                "default": false
+              }
+            ]
+          },
+          {
+            "id": "tryIt",
+            "title": "Transition: preview it",
+            "fields": [
+              {
+                "id": "on",
+                "type": "switch",
+                "title": "On",
+                "default": true
+              }
+            ]
+          },
+          {
+            "id": "bar",
+            "title": "Move the transition bar",
+            "fields": [
+              {
+                "id": "position",
+                "type": "number",
+                "title": "Position %",
+                "default": 100,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              }
+            ]
+          },
+          {
+            "id": "dsk",
+            "title": "Downstream key: on or off",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Downstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "dsks"
+              },
+              {
+                "id": "to",
+                "type": "choice",
+                "title": "Turn it",
+                "default": "on",
+                "options": [
+                  {
+                    "id": "on",
+                    "title": "On"
+                  },
+                  {
+                    "id": "off",
+                    "title": "Off"
+                  },
+                  {
+                    "id": "toggle",
+                    "title": "The other way"
+                  }
+                ]
+              },
+              {
+                "id": "how",
+                "type": "choice",
+                "title": "How",
+                "options": [
+                  {
+                    "id": "auto",
+                    "title": "Fade"
+                  },
+                  {
+                    "id": "cut",
+                    "title": "Cut"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "dskTie",
+            "title": "Downstream key: tie to the next transition",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Downstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "dsks"
+              },
+              {
+                "id": "to",
+                "type": "choice",
+                "title": "Turn it",
+                "default": "on",
+                "options": [
+                  {
+                    "id": "on",
+                    "title": "On"
+                  },
+                  {
+                    "id": "off",
+                    "title": "Off"
+                  },
+                  {
+                    "id": "toggle",
+                    "title": "The other way"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "dskRate",
+            "title": "Downstream key: set how long its fade takes",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Downstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "dsks"
+              },
+              {
+                "id": "frames",
+                "type": "number",
+                "title": "Frames",
+                "default": 25,
+                "min": 1,
+                "max": 250
+              }
+            ]
+          },
+          {
+            "id": "dskSource",
+            "title": "Downstream key: choose its fill and key",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Downstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "dsks"
+              },
+              {
+                "id": "fill",
+                "type": "number",
+                "title": "Fill",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              },
+              {
+                "id": "cut",
+                "type": "number",
+                "title": "Key",
+                "default": 2,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              }
+            ]
+          },
+          {
+            "id": "dskLuma",
+            "title": "Downstream key: set how it keys",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Downstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "dsks"
+              },
+              {
+                "id": "premultiplied",
+                "type": "switch",
+                "title": "Pre-multiplied",
+                "default": false
+              },
+              {
+                "id": "clip",
+                "type": "number",
+                "title": "Clip %",
+                "default": 50,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "gain",
+                "type": "number",
+                "title": "Gain %",
+                "default": 70,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "invert",
+                "type": "switch",
+                "title": "Inverted",
+                "default": false
+              }
+            ]
+          },
+          {
+            "id": "dskMask",
+            "title": "Downstream key: mask",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Downstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "dsks"
+              },
+              {
+                "id": "on",
+                "type": "switch",
+                "title": "Masked",
+                "default": true
+              },
+              {
+                "id": "top",
+                "type": "number",
+                "title": "Top",
+                "default": 9,
+                "min": -9,
+                "max": 9,
+                "step": 0.01
+              },
+              {
+                "id": "bottom",
+                "type": "number",
+                "title": "Bottom",
+                "default": -9,
+                "min": -9,
+                "max": 9,
+                "step": 0.01
+              },
+              {
+                "id": "left",
+                "type": "number",
+                "title": "Left",
+                "default": -16,
+                "min": -16,
+                "max": 16,
+                "step": 0.01
+              },
+              {
+                "id": "right",
+                "type": "number",
+                "title": "Right",
+                "default": 16,
+                "min": -16,
+                "max": 16,
+                "step": 0.01
+              }
+            ]
+          },
+          {
+            "id": "usk",
+            "title": "Upstream key: on or off",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "to",
+                "type": "choice",
+                "title": "Turn it",
+                "default": "on",
+                "options": [
+                  {
+                    "id": "on",
+                    "title": "On"
+                  },
+                  {
+                    "id": "off",
+                    "title": "Off"
+                  },
+                  {
+                    "id": "toggle",
+                    "title": "The other way"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "uskSource",
+            "title": "Upstream key: choose its fill and key",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "fill",
+                "type": "number",
+                "title": "Fill",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              },
+              {
+                "id": "cut",
+                "type": "number",
+                "title": "Key",
+                "default": 2,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              }
+            ]
+          },
+          {
+            "id": "uskKind",
+            "title": "Upstream key: choose the kind",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "kind",
+                "type": "choice",
+                "title": "Kind",
+                "options": [
+                  {
+                    "id": "0",
+                    "title": "Luma"
+                  },
+                  {
+                    "id": "1",
+                    "title": "Chroma"
+                  },
+                  {
+                    "id": "2",
+                    "title": "Shape"
+                  },
+                  {
+                    "id": "3",
+                    "title": "DVE"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "uskLuma",
+            "title": "Upstream key: luma",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "premultiplied",
+                "type": "switch",
+                "title": "Pre-multiplied",
+                "default": false
+              },
+              {
+                "id": "clip",
+                "type": "number",
+                "title": "Clip %",
+                "default": 50,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "gain",
+                "type": "number",
+                "title": "Gain %",
+                "default": 70,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "invert",
+                "type": "switch",
+                "title": "Inverted",
+                "default": false
+              }
+            ]
+          },
+          {
+            "id": "uskChroma",
+            "title": "Upstream key: chroma",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "hue",
+                "type": "number",
+                "title": "Hue",
+                "default": 120,
+                "min": 0,
+                "max": 360,
+                "step": 0.1
+              },
+              {
+                "id": "gain",
+                "type": "number",
+                "title": "Gain %",
+                "default": 50,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "suppress",
+                "type": "number",
+                "title": "Y suppress %",
+                "default": 50,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "lift",
+                "type": "number",
+                "title": "Lift %",
+                "default": 0,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "narrow",
+                "type": "switch",
+                "title": "Narrow",
+                "default": false
+              }
+            ]
+          },
+          {
+            "id": "uskShape",
+            "title": "Upstream key: shape",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "pattern",
+                "type": "choice",
+                "title": "Shape",
+                "options": [
+                  {
+                    "id": "0",
+                    "title": "Left to right"
+                  },
+                  {
+                    "id": "1",
+                    "title": "Top to bottom"
+                  },
+                  {
+                    "id": "2",
+                    "title": "Horizontal barn door"
+                  },
+                  {
+                    "id": "3",
+                    "title": "Vertical barn door"
+                  },
+                  {
+                    "id": "4",
+                    "title": "Four corners"
+                  },
+                  {
+                    "id": "5",
+                    "title": "Rectangle"
+                  },
+                  {
+                    "id": "6",
+                    "title": "Diamond"
+                  },
+                  {
+                    "id": "7",
+                    "title": "Circle"
+                  },
+                  {
+                    "id": "8",
+                    "title": "Box from top left"
+                  },
+                  {
+                    "id": "9",
+                    "title": "Box from top right"
+                  },
+                  {
+                    "id": "10",
+                    "title": "Box from bottom right"
+                  },
+                  {
+                    "id": "11",
+                    "title": "Box from bottom left"
+                  },
+                  {
+                    "id": "12",
+                    "title": "Box from the top"
+                  },
+                  {
+                    "id": "13",
+                    "title": "Box from the right"
+                  },
+                  {
+                    "id": "14",
+                    "title": "Box from the bottom"
+                  },
+                  {
+                    "id": "15",
+                    "title": "Box from the left"
+                  },
+                  {
+                    "id": "16",
+                    "title": "Diagonal from top left"
+                  },
+                  {
+                    "id": "17",
+                    "title": "Diagonal from top right"
+                  }
+                ]
+              },
+              {
+                "id": "size",
+                "type": "number",
+                "title": "Size %",
+                "default": 50,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "symmetry",
+                "type": "number",
+                "title": "Symmetry %",
+                "default": 50,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "softness",
+                "type": "number",
+                "title": "Soft edge %",
+                "default": 0,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "x",
+                "type": "number",
+                "title": "Across",
+                "default": 0.5,
+                "min": 0,
+                "max": 1,
+                "step": 0.01
+              },
+              {
+                "id": "y",
+                "type": "number",
+                "title": "Down",
+                "default": 0.5,
+                "min": 0,
+                "max": 1,
+                "step": 0.01
+              },
+              {
+                "id": "invert",
+                "type": "switch",
+                "title": "Inverted",
+                "default": false
+              }
+            ]
+          },
+          {
+            "id": "uskMask",
+            "title": "Upstream key: mask",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "on",
+                "type": "switch",
+                "title": "Masked",
+                "default": true
+              },
+              {
+                "id": "top",
+                "type": "number",
+                "title": "Top",
+                "default": 9,
+                "min": -9,
+                "max": 9,
+                "step": 0.01
+              },
+              {
+                "id": "bottom",
+                "type": "number",
+                "title": "Bottom",
+                "default": -9,
+                "min": -9,
+                "max": 9,
+                "step": 0.01
+              },
+              {
+                "id": "left",
+                "type": "number",
+                "title": "Left",
+                "default": -16,
+                "min": -16,
+                "max": 16,
+                "step": 0.01
+              },
+              {
+                "id": "right",
+                "type": "number",
+                "title": "Right",
+                "default": 16,
+                "min": -16,
+                "max": 16,
+                "step": 0.01
+              }
+            ]
+          },
+          {
+            "id": "uskPlace",
+            "title": "Upstream key: size and place (DVE)",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "width",
+                "type": "number",
+                "title": "Width %",
+                "default": 50,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "height",
+                "type": "number",
+                "title": "Height %",
+                "default": 50,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "x",
+                "type": "number",
+                "title": "Across",
+                "default": 0,
+                "min": -32,
+                "max": 32,
+                "step": 0.01
+              },
+              {
+                "id": "y",
+                "type": "number",
+                "title": "Up",
+                "default": 0,
+                "min": -18,
+                "max": 18,
+                "step": 0.01
+              },
+              {
+                "id": "turn",
+                "type": "number",
+                "title": "Turned",
+                "default": 0,
+                "min": -3600,
+                "max": 3600,
+                "step": 0.1
+              }
+            ]
+          },
+          {
+            "id": "uskFly",
+            "title": "Upstream key: fly to (DVE)",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "place",
+                "type": "choice",
+                "title": "Where",
+                "options": [
+                  {
+                    "id": "1",
+                    "title": "Key frame A"
+                  },
+                  {
+                    "id": "2",
+                    "title": "Key frame B"
+                  },
+                  {
+                    "id": "3",
+                    "title": "Full"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "uskStore",
+            "title": "Upstream key: keep its place as a key frame (DVE)",
+            "fields": [
+              {
+                "id": "key",
+                "type": "number",
+                "title": "Upstream key",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "keys"
+              },
+              {
+                "id": "place",
+                "type": "choice",
+                "title": "As",
+                "options": [
+                  {
+                    "id": "1",
+                    "title": "Key frame A"
+                  },
+                  {
+                    "id": "2",
+                    "title": "Key frame B"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "aux",
+            "title": "Send a source to an aux output",
+            "fields": [
+              {
+                "id": "aux",
+                "type": "number",
+                "title": "Aux",
+                "default": 1,
+                "min": 1,
+                "max": 48,
+                "offers": "auxes"
+              },
+              {
+                "id": "source",
+                "type": "number",
+                "title": "Source",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "outputs"
+              }
+            ]
+          },
+          {
+            "id": "color",
+            "title": "Change a color source",
+            "fields": [
+              {
+                "id": "which",
+                "type": "choice",
+                "title": "Color",
+                "options": [
+                  {
+                    "id": "0",
+                    "title": "Color 1"
+                  },
+                  {
+                    "id": "1",
+                    "title": "Color 2"
+                  }
+                ]
+              },
+              {
+                "id": "hue",
+                "type": "number",
+                "title": "Hue",
+                "default": 0,
+                "min": 0,
+                "max": 360,
+                "step": 0.1
+              },
+              {
+                "id": "saturation",
+                "type": "number",
+                "title": "Saturation %",
+                "default": 100,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "brightness",
+                "type": "number",
+                "title": "Brightness %",
+                "default": 50,
+                "min": 0,
+                "max": 100,
+                "step": 0.1
+              }
+            ]
+          },
+          {
+            "id": "still",
+            "title": "Media player: show a still",
+            "fields": [
+              {
+                "id": "player",
+                "type": "number",
+                "title": "Media player",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "players"
+              },
+              {
+                "id": "still",
+                "type": "number",
+                "title": "Still",
+                "default": 1,
+                "min": 1,
+                "max": 99,
+                "offers": "stills"
+              }
+            ]
+          },
+          {
+            "id": "clip",
+            "title": "Media player: load a clip",
+            "fields": [
+              {
+                "id": "player",
+                "type": "number",
+                "title": "Media player",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "players"
+              },
+              {
+                "id": "clip",
+                "type": "number",
+                "title": "Clip",
+                "default": 1,
+                "min": 1,
+                "max": 8,
+                "offers": "clips"
+              }
+            ]
+          },
+          {
+            "id": "play",
+            "title": "Media player: play or stop a clip",
+            "fields": [
+              {
+                "id": "player",
+                "type": "number",
+                "title": "Media player",
+                "default": 1,
+                "min": 1,
+                "max": 4,
+                "offers": "players"
+              },
+              {
+                "id": "to",
+                "type": "choice",
+                "title": "Do",
+                "options": [
+                  {
+                    "id": "play",
+                    "title": "Play"
+                  },
+                  {
+                    "id": "stop",
+                    "title": "Stop"
+                  },
+                  {
+                    "id": "start",
+                    "title": "Go to the start"
+                  }
+                ]
+              },
+              {
+                "id": "loop",
+                "type": "switch",
+                "title": "Over and over",
+                "default": false
+              }
+            ]
+          },
+          {
+            "id": "capture",
+            "title": "Keep what is on program as a still"
+          },
+          {
+            "id": "macro",
+            "title": "Run an ATEM macro",
+            "fields": [
+              {
+                "id": "macro",
+                "type": "number",
+                "title": "Macro",
+                "default": 1,
+                "min": 1,
+                "max": 100,
+                "offers": "macros"
+              },
+              {
+                "id": "loop",
+                "type": "switch",
+                "title": "Over and over",
+                "default": false
+              }
+            ]
+          },
+          {
+            "id": "macroGo",
+            "title": "ATEM macro: go on, or stop",
+            "fields": [
+              {
+                "id": "to",
+                "type": "choice",
+                "title": "Do",
+                "options": [
+                  {
+                    "id": "go",
+                    "title": "Go on"
+                  },
+                  {
+                    "id": "stop",
+                    "title": "Stop"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "sound",
+            "title": "Sound: on, off or with its picture",
+            "fields": [
+              {
+                "id": "channel",
+                "type": "number",
+                "title": "Sound of",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "sounds"
+              },
+              {
+                "id": "to",
+                "type": "choice",
+                "title": "Turn it",
+                "options": [
+                  {
+                    "id": "on",
+                    "title": "On"
+                  },
+                  {
+                    "id": "off",
+                    "title": "Off"
+                  },
+                  {
+                    "id": "follow",
+                    "title": "With its picture"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "level",
+            "title": "Sound: set a level",
+            "fields": [
+              {
+                "id": "channel",
+                "type": "number",
+                "title": "Sound of",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "sounds"
+              },
+              {
+                "id": "level",
+                "type": "number",
+                "title": "Level in dB, -60 for silence",
+                "default": 0,
+                "min": -60,
+                "max": 6,
+                "step": 0.1
+              }
+            ]
+          },
+          {
+            "id": "balance",
+            "title": "Sound: set a balance",
+            "fields": [
+              {
+                "id": "channel",
+                "type": "number",
+                "title": "Sound of",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "sounds"
+              },
+              {
+                "id": "balance",
+                "type": "number",
+                "title": "Balance, left to right",
+                "default": 0,
+                "min": -50,
+                "max": 50
+              }
+            ]
+          },
+          {
+            "id": "master",
+            "title": "Sound: set the program level",
+            "fields": [
+              {
+                "id": "level",
+                "type": "number",
+                "title": "Level in dB, -60 for silence",
+                "default": 0,
+                "min": -60,
+                "max": 6,
+                "step": 0.1
+              }
+            ]
+          },
+          {
+            "id": "fadesWithBlack",
+            "title": "Sound: fade with fade to black",
+            "fields": [
+              {
+                "id": "on",
+                "type": "switch",
+                "title": "On",
+                "default": true
+              }
+            ]
+          },
+          {
+            "id": "window",
+            "title": "Multiview: put a source in a window",
+            "fields": [
+              {
+                "id": "view",
+                "type": "number",
+                "title": "Multiview",
+                "default": 1,
+                "min": 1,
+                "max": 4
+              },
+              {
+                "id": "window",
+                "type": "number",
+                "title": "Window",
+                "default": 3,
+                "min": 1,
+                "max": 16
+              },
+              {
+                "id": "source",
+                "type": "number",
+                "title": "Source",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "outputs"
+              }
+            ]
+          },
+          {
+            "id": "rename",
+            "title": "Rename a source",
+            "fields": [
+              {
+                "id": "source",
+                "type": "number",
+                "title": "Source",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "outputs"
+              },
+              {
+                "id": "long",
+                "type": "text",
+                "title": "Name"
+              },
+              {
+                "id": "short",
+                "type": "text",
+                "title": "Short name, 4 letters"
+              }
+            ]
+          },
+          {
+            "id": "box",
+            "title": "SuperSource: set a box",
+            "fields": [
+              {
+                "id": "box",
+                "type": "number",
+                "title": "Box",
+                "default": 1,
+                "min": 1,
+                "max": 4
+              },
+              {
+                "id": "on",
+                "type": "switch",
+                "title": "On",
+                "default": true
+              },
+              {
+                "id": "source",
+                "type": "number",
+                "title": "Source",
+                "default": 1,
+                "min": 0,
+                "max": 99999,
+                "offers": "sources"
+              },
+              {
+                "id": "size",
+                "type": "number",
+                "title": "Size %",
+                "default": 50,
+                "min": 7,
+                "max": 100,
+                "step": 0.1
+              },
+              {
+                "id": "x",
+                "type": "number",
+                "title": "Across",
+                "default": 0,
+                "min": -48,
+                "max": 48,
+                "step": 0.01
+              },
+              {
+                "id": "y",
+                "type": "number",
+                "title": "Up",
+                "default": 0,
+                "min": -34,
+                "max": 34,
+                "step": 0.01
+              }
+            ]
+          },
+          {
+            "id": "record",
+            "title": "Record (models that can)",
+            "fields": [
+              {
+                "id": "to",
+                "type": "choice",
+                "title": "Do",
+                "options": [
+                  {
+                    "id": "start",
+                    "title": "Start"
+                  },
+                  {
+                    "id": "stop",
+                    "title": "Stop"
+                  },
+                  {
+                    "id": "disk",
+                    "title": "Change disk"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "stream",
+            "title": "Stream (models that can)",
+            "fields": [
+              {
+                "id": "to",
+                "type": "choice",
+                "title": "Do",
+                "options": [
+                  {
+                    "id": "start",
+                    "title": "Start"
+                  },
+                  {
+                    "id": "stop",
+                    "title": "Stop"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "keep",
+            "title": "Keep its settings for when it is turned on"
+          }
+        ]
+      },
+      "files": {
+        "actions.js": "b9d373006e94c70f99d7933ee7bba2ce60146dfaff7365a90e710cf808134af3",
+        "library.js": "514d0a5d5ccb0c1bcdbb11b2eaea19157559cb45e092e8034ba5424823a63cee",
+        "main.js": "4d345d1a5e38a1b7307790b62274ac38b5bc9e64bb1cf4b71311ad8510cef983",
+        "panel.js": "687a18b75a55f85e4b1ecea57dbb8f6f006ab3936ff71245eebf36b01a2cbec7",
+        "plugin.json": "faeb9840f0227ac78ec0790aa516faa4c9fcc3a1fbeca4574b3322539daf366d"
+      }
+    },
+    {
+      "spec": {
         "id": "companion",
         "name": "Companion",
         "version": "1.0.0",

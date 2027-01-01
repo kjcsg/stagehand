@@ -53,5 +53,5 @@ export function PluginPanels({ s, toast }: { s: AppState; toast: (t: string) => 
   return <>{s.plugins.filter(p => p.on && (p.panel.length || p.state !== 'running')).map(p => <section key={p.id} className="plugin-panel" aria-label={p.name}><h3>{p.name}</h3>
     {p.state !== 'running' && <p className={p.error ? 'error' : 'muted'}>{state(p)}</p>}
     {p.panel.map((r, i) => <div key={i} className="plugin-row">{r.light && <i className={`light ${r.light}`} role="img" aria-label={r.light} />}<div className="grow"><div>{r.title}</div>{r.note && <small className="muted">{r.note}</small>}</div>
-      {r.buttons?.map(b => { const key = JSON.stringify([p.id, b.id, b.value]); return <button key={key} disabled={b.off || busy.includes(key)} onClick={() => press(p, b, key)}>{b.title}</button>; })}</div>)}</section>)}</>;
+      {r.buttons?.map(b => { const key = JSON.stringify([p.id, b.id, b.value]); return <button key={key} className={b.lit ? `lit ${b.lit}` : ''} aria-pressed={b.lit ? true : undefined} disabled={b.off || busy.includes(key)} onClick={() => press(p, b, key)}>{b.title}</button>; })}</div>)}</section>)}</>;
 }

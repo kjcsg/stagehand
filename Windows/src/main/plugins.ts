@@ -126,6 +126,7 @@ export class Plugins {
       case 'load': return unseal(p.saved.kept);
       case 'hash': if (!['md5', 'sha1', 'sha256'].includes(a[0])) throw new Error(`there is no ${a[0]} here`); return createHash(a[0]).update(String(a[1])).digest('hex');
       case 'open': return r.lines.open(a[0], a[1], a[2], a[3]);
+      case 'talk': return r.lines.talk(a[0], a[1], a[2]);
       case 'send': return r.lines.send(a[0], a[1]);
       case 'close': return r.lines.close(a[0]);
       case 'udp': return r.lines.udp(a[0], a[1], a[2]);
@@ -254,7 +255,7 @@ export function rows(v: unknown): PanelRow[] {
   const t = (x: unknown, n: number) => String(x ?? '').slice(0, n);
   return (Array.isArray(v) ? v : []).slice(0, 100).filter(r => r && typeof r === 'object').map((r): PanelRow => ({
     title: t(r.title, 200), ...(r.note ? { note: t(r.note, 1000) } : {}), ...(['green', 'amber', 'red', 'gray'].includes(r.light) ? { light: r.light } : {}),
-    ...(Array.isArray(r.buttons) ? { buttons: r.buttons.slice(0, 20).filter((b: any) => b && typeof b === 'object').map((b: any) => ({ id: t(b.id, 60), title: t(b.title, 60), ...(b.confirm ? { confirm: t(b.confirm, 300) } : {}), ...(b.value !== undefined ? { value: b.value } : {}), ...(b.off === true ? { off: true } : {}) })) } : {}),
+    ...(Array.isArray(r.buttons) ? { buttons: r.buttons.slice(0, 20).filter((b: any) => b && typeof b === 'object').map((b: any) => ({ id: t(b.id, 60), title: t(b.title, 60), ...(b.confirm ? { confirm: t(b.confirm, 300) } : {}), ...(b.value !== undefined ? { value: b.value } : {}), ...(b.off === true ? { off: true } : {}), ...(['green', 'amber', 'red'].includes(b.lit) ? { lit: b.lit } : {}) })) } : {}),
   }));
 }
 

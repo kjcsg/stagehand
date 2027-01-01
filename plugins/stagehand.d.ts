@@ -32,6 +32,8 @@ export interface Stagehand {
 
   /** Opens a TCP connection, and fails when nothing answers there. `timeout` is for connecting, and what `read` waits unless it is told otherwise. Needs "network". */
   connect(to: { host: string; port: number; encoding?: 'utf8' | 'latin1' | 'bytes'; /** Milliseconds; 5000 unless said. */ timeout?: number }): Promise<Connection>;
+  /** Opens a way to send UDP packets to one computer and hear what it sends back. Needs "network", and "api": 2. */
+  datagrams(to: { host: string; port: number }): Promise<Datagrams>;
   /** Sends one UDP packet. Needs "network". */
   udp(to: { host: string; port: number; data: string | Uint8Array }): Promise<void>;
   /** Wakes equipment that turns on from the network (wake-on-LAN), by its hardware address, such as 00:00:5E:00:53:01. The address has to be typed into the plugin's own settings. Needs "network": ["settings"]. */
@@ -54,7 +56,7 @@ export interface Stagehand {
 export interface PanelRow {
   title: string; note?: string;
   light?: 'green' | 'amber' | 'red' | 'gray';
-  buttons?: { id: string; title: string; /** A question to ask first. */ confirm?: string; /** Handed to the button's function. */ value?: unknown; off?: boolean }[];
+  buttons?: { id: string; title: string; /** A question to ask first. */ confirm?: string; /** Handed to the button's function. */ value?: unknown; off?: boolean; /** Colored in, for what is on now. Since Stagehand 0.12. */ lit?: 'green' | 'amber' | 'red' }[];
 }
 
 export interface Connection {
@@ -63,6 +65,14 @@ export interface Connection {
   read(how?: { until?: string; timeout?: number }): Promise<any>;
   /** Called with each piece as it comes. Use this or `read`, not both. */
   onData(f: (data: any) => void): void;
+  onClose(f: () => void): void;
+  close(): void;
+}
+
+/** Packets, each as it was sent. As always with UDP, one can be lost or come twice. */
+export interface Datagrams {
+  send(data: string | Uint8Array): Promise<void>;
+  onData(f: (data: Uint8Array) => void): void;
   onClose(f: () => void): void;
   close(): void;
 }

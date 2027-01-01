@@ -4,8 +4,8 @@ import type { PanelRow, Values } from '../../../plugins/stagehand.d.ts';
 import type { Action } from './model.ts';
 
 export type { PanelRow, Values };
-/** Raised only when a plugin made for an earlier one would stop working. */
-export const API = 1;
+/** What a plugin can be given. Raised when there is more, and a plugin that needs it says so. 2 has `datagrams`. */
+export const API = 2;
 
 export interface Field {
   id: string; title: string; note?: string; type: 'text' | 'number' | 'switch' | 'choice' | 'address' | 'password' | 'list'; default?: unknown;

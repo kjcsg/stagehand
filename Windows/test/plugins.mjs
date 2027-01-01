@@ -8,6 +8,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron } from 'playwright-core';
+import { pretendAtem } from './pretend-atem.mjs';
 
 const exe = process.argv[2], dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plugins-')), shots = path.resolve('test-pictures'), list = path.resolve('../plugins');
 fs.mkdirSync(shots, { recursive: true });
@@ -130,6 +131,15 @@ try {
     await until(async () => { const v = (await call('state')).show.macros.at(-1).actions[0].sendTCP; return v.device === 'onyx' && v.text === 'GQL 3'; }); await page.getByRole('button', { name: 'Done' }).click();
     // Taken away, it stays away.
     await call('pluginRemove', 'onyx'); await again(); app = await open(); await ready(); await until(async () => (await plugin('projector-power'))?.state === 'running'); assert.equal(await plugin('onyx'), undefined); desk.close();
+  });
+  await step('an ATEM is run from its panel and a macro', async () => {
+    const atem = await pretendAtem(); await call('pluginGet', 'atem'); await until(async () => (await plugin('atem'))?.state === 'running'); await call('pluginSet', 'atem', { ...(await plugin('atem')).values, host: '127.0.0.1' });
+    await page.getByRole('tab', { name: 'Plugins' }).click(); const panel = page.getByRole('region', { name: 'ATEM switcher' }); await panel.getByText('Camera 1 is live').waitFor();
+    await panel.getByRole('button', { name: 'On air' }).nth(1).click(); await until(() => atem.s.dsk[0] === 1); await panel.locator('button.lit.red', { hasText: 'On air' }).waitFor(); await page.screenshot({ path: path.join(shots, 'plugins-atem.png') });
+    const show = (await call('state')).show, id = crypto.randomUUID(); await call('editShow', { macros: [...show.macros, { ...show.macros[0], id, name: 'Words off air', moment: false, actions: [{ sendTCP: { host: '', port: 1, text: 'plugin:atem/dsk {"key":1,"to":"off","how":"auto"}' } }] }] });
+    await call('perform', { macro: { _0: id } }); await until(() => atem.s.dsk[0] === 0);
+    await page.getByRole('tab', { name: 'Macros' }).click(); await page.locator('.macro-grid button', { hasText: 'Words off air' }).click({ button: 'right' }); await page.getByText('Edit…').click(); await page.getByLabel('Downstream key, by name').waitFor();
+    await page.getByRole('button', { name: 'Add an action' }).click(); await page.getByText('ATEM switcher', { exact: true }).click(); await page.screenshot({ path: path.join(shots, 'plugins-atem-macro.png') }); await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Done' }).click().catch(() => {}); atem.close();
   });
   await app.close();
 } catch (e) { console.error(e); try { await page.screenshot({ path: path.join(shots, 'plugins-failed.png') }); } catch { /* gone */ } await app.close().catch(() => {}); process.exit(1); }

@@ -44,7 +44,7 @@ export async function wake(mac: string, at = 9, ways = Object.values(os.networkI
 
 /** One plugin's connections. They all close with it. */
 export class Lines {
-  private all = new Map<number, net.Socket>(); private may: May; private tell: (m: object) => void; private closed = false;
+  private all = new Map<number, net.Socket>(); private talks = new Map<number, dgram.Socket>(); private may: May; private tell: (m: object) => void; private closed = false;
   constructor(may: May, tell: (m: object) => void) { this.may = may; this.tell = tell; }
   open(id: number, to: unknown, at: unknown, timeout: unknown): Promise<void> {
     const { host, lookup } = way(this.may, to), p = port(at);
@@ -60,14 +60,31 @@ export class Lines {
       k.on('close', () => { clearTimeout(t); this.all.delete(id); if (up) { if (!this.closed) this.tell({ closed: id, why: last?.message }); } else no(last ?? new Error(`${host} closed the connection`)); });
     });
   }
+  /** Packets both ways with one computer, for equipment that talks over UDP. Only what comes from there is passed on. */
+  async talk(id: number, to: unknown, at: unknown): Promise<void> {
+    const { host, lookup } = way(this.may, to), p = port(at);
+    if (!Number.isInteger(id) || this.all.has(id) || this.talks.has(id)) throw new Error('Not allowed');
+    if (this.all.size + this.talks.size >= MOST) throw new Error(`${MOST} connections are open already. Close those that are done with.`);
+    const k = dgram.createSocket({ type: net.isIPv6(host) ? 'udp6' : 'udp4', lookup: lookup as never, recvBufferSize: 1 << 20 }); this.talks.set(id, k);
+    await new Promise<void>((ok, no) => {
+      let up = false, last: Error | undefined;
+      k.on('message', bytes => this.tell({ data: id, bytes: new Uint8Array(bytes) }));
+      k.on('error', e => { if (up && (e as NodeJS.ErrnoException).code === 'ECONNREFUSED') return; last = why(e, host); try { k.close(); } catch { /* closed already */ } });
+      k.on('close', () => { this.talks.delete(id); if (up) { if (!this.closed) this.tell({ closed: id, why: last?.message }); } else no(last ?? new Error('the connection was closed')); });
+      k.connect(p, host, ((e?: Error) => { if (e) { last = why(e, host); k.close(); } else { up = true; ok(); } }) as () => void);
+    });
+  }
   send(id: number, d: unknown): Promise<void> {
+    const u = this.talks.get(id);
+    // Nobody there shows as a refusal. It can be a moment of starting up, and the next packet tells.
+    if (u) { if (!(d instanceof Uint8Array) || d.length > 65_507) throw new Error('that is too much for one packet'); return new Promise((ok, no) => u.send(d, e => (e && (e as NodeJS.ErrnoException).code !== 'ECONNREFUSED' ? no(why(e, 'the other side')) : ok()))); }
     const k = this.all.get(id); if (!k || !k.writable) throw new Error('the connection is closed');
     if (!(d instanceof Uint8Array) || d.length > LARGEST || k.writableLength > LARGEST) throw new Error('that is too much to send at once');
     return new Promise((ok, no) => k.write(d, e => (e ? no(new Error('the connection was closed')) : ok())));
   }
   /** What was sent still goes out. */
-  close(id: number) { const k = this.all.get(id); if (k) { k.end(); setTimeout(() => k.destroy(), 2000).unref(); } }
-  stop() { this.closed = true; for (const k of this.all.values()) k.destroy(); this.all.clear(); }
+  close(id: number) { const u = this.talks.get(id); if (u) { this.talks.delete(id); u.close(); return; } const k = this.all.get(id); if (k) { k.end(); setTimeout(() => k.destroy(), 2000).unref(); } }
+  stop() { this.closed = true; for (const k of this.all.values()) k.destroy(); this.all.clear(); for (const u of this.talks.values()) try { u.close(); } catch { /* closed already */ } this.talks.clear(); }
 
   udp(to: unknown, at: unknown, d: unknown): Promise<void> {
     const { host, lookup } = way(this.may, to), p = port(at);
